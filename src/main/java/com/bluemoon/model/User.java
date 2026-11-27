@@ -1,37 +1,49 @@
 package com.bluemoon.model;
 
+import java.time.Instant;
+
 /**
- * Thực thể Người dùng (Ánh xạ bảng users - Hỗ trợ RBAC và khóa sai 5 lần).
+ * Thực thể Tài khoản (Ánh xạ bảng users - UC001 đến UC004).
  */
 public class User {
-    private int id;
+    private long id;
     private String username;
     private String passwordHash;
     private String fullName;
-    private String roleCode; // ADMIN_BQT, THU_QUY, CU_DAN
-    private Integer householdId;
-    private int failedAttempts;
-    private boolean locked;
-    private boolean active;
+    private String email;
+    private String phone;
+    private String role; // ADMIN_BQT, THU_QUY, CU_DAN
+    private String status; // PENDING, ACTIVE, LOCKED, DISABLED, REJECTED
+    private Long householdId;
+    private int failedLoginAttempts;
+    private Instant createdAt;
 
     public User() {}
 
-    public int getId() { return id; }
-    public void setId(int id) { this.id = id; }
+    public long getId() { return id; }
+    public void setId(long id) { this.id = id; }
     public String getUsername() { return username; }
     public void setUsername(String username) { this.username = username; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
-    public String getRoleCode() { return roleCode; }
-    public void setRoleCode(String roleCode) { this.roleCode = roleCode; }
-    public Integer getHouseholdId() { return householdId; }
-    public void setHouseholdId(Integer householdId) { this.householdId = householdId; }
-    public int getFailedAttempts() { return failedAttempts; }
-    public void setFailedAttempts(int failedAttempts) { this.failedAttempts = failedAttempts; }
-    public boolean isLocked() { return locked; }
-    public void setLocked(boolean locked) { this.locked = locked; }
-    public boolean isActive() { return active; }
-    public void setActive(boolean active) { this.active = active; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role = role; }
+    public String getRoleCode() { return role; }
+    public void setRoleCode(String roleCode) { this.role = roleCode; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public Long getHouseholdId() { return householdId; }
+    public void setHouseholdId(Long householdId) { this.householdId = householdId; }
+    public int getFailedLoginAttempts() { return failedLoginAttempts; }
+    public void setFailedLoginAttempts(int failedLoginAttempts) { this.failedLoginAttempts = failedLoginAttempts; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public boolean isLocked() { return "LOCKED".equalsIgnoreCase(status); }
+    public boolean isActive() { return "ACTIVE".equalsIgnoreCase(status); }
 }

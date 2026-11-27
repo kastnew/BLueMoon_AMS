@@ -1,33 +1,36 @@
 package com.bluemoon.model;
 
-import java.time.LocalDate;
-
 /**
- * Thực thể Hộ gia đình (Ánh xạ bảng households).
+ * Thực thể Hộ gia đình (Ánh xạ bảng households - UC005, UC006).
  */
 public class Household {
-    private int id;
+    private long id;
     private String householdCode;
-    private int apartmentId;
-    private String headOfHousehold;
-    private String phoneNumber;
-    private LocalDate moveInDate;
-    private boolean active;
+    private long apartmentId;
+    private Long headResidentId;
+    private String phone;
+    private String status; // ACTIVE, MOVED_OUT, INACTIVE
+
+    // Trường hỗ trợ hiển thị khi JOIN
+    private String apartmentNumber;
+    private String headResidentName;
 
     public Household() {}
 
-    public int getId() { return id; }
-    public void setId(int id) { this.id = id; }
+    public long getId() { return id; }
+    public void setId(long id) { this.id = id; }
     public String getHouseholdCode() { return householdCode; }
     public void setHouseholdCode(String householdCode) { this.householdCode = householdCode; }
-    public int getApartmentId() { return apartmentId; }
-    public void setApartmentId(int apartmentId) { this.apartmentId = apartmentId; }
-    public String getHeadOfHousehold() { return headOfHousehold; }
-    public void setHeadOfHousehold(String headOfHousehold) { this.headOfHousehold = headOfHousehold; }
-    public String getPhoneNumber() { return phoneNumber; }
-    public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
-    public LocalDate getMoveInDate() { return moveInDate; }
-    public void setMoveInDate(LocalDate moveInDate) { this.moveInDate = moveInDate; }
-    public boolean isActive() { return active; }
-    public void setActive(boolean active) { this.active = active; }
+    public long getApartmentId() { return apartmentId; }
+    public void setApartmentId(long apartmentId) { this.apartmentId = apartmentId; }
+    public Long getHeadResidentId() { return headResidentId; }
+    public void setHeadResidentId(Long headResidentId) { this.headResidentId = headResidentId; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public String getApartmentNumber() { return apartmentNumber; }
+    public void setApartmentNumber(String apartmentNumber) { this.apartmentNumber = apartmentNumber; }
+    public String getHeadResidentName() { return headResidentName; }
+    public void setHeadResidentName(String headResidentName) { this.headResidentName = headResidentName; }
 }
