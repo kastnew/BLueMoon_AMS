@@ -76,7 +76,7 @@ Bảng phân tích **IPO (Input – Process – Output)** dưới đây chuẩn 
 
 Sơ đồ phân rã chức năng dưới đây mô tả cấu trúc 3 tầng từ hệ thống tổng thể đến 03 Module chính và 12 nhóm chức năng chi tiết của **BlueMoon v1.0**:
 
-![Sơ đồ phân rã chức năng FOD](file:///D:/CNPM/diagrams/01_So_do_phan_ra_chuc_nang_FOD.png)
+![Sơ đồ phân rã chức năng FOD](./diagrams/01_So_do_phan_ra_chuc_nang_FOD.png)
 
 ---
 
@@ -85,12 +85,12 @@ Sơ đồ phân rã chức năng dưới đây mô tả cấu trúc 3 tầng t�
 ### 4.1. Quy trình Nghiệp vụ: Tính phí Tự động, Thu phí & Chốt sổ Công nợ
 Quy trình này số hóa toàn bộ Bước 2 và Bước 3 trong hiện trạng (*As-Is Scenario*), loại bỏ việc bấm máy tính Casio và viết tay biên lai giấy 2 liên:
 
-![Quy trình nghiệp vụ Tính phí và Thu phí](file:///D:/CNPM/diagrams/06_Quy_trinh_nghiep_vu_Tinh_va_Thu_phi.png)
+![Quy trình nghiệp vụ Tính phí và Thu phí](./diagrams/06_Quy_trinh_nghiep_vu_Tinh_va_Thu_phi.png)
 
 ### 4.2. Quy trình Nghiệp vụ: Cập nhật Nhân khẩu, Đăng ký Tạm trú & Phản ánh (Cơ chế Maker-Checker)
 Quy trình này giải quyết triệt để mâu thuẫn giữa nhu cầu tự cập nhật của Cư dân (`RAW-002`, `RAW-004`) và yêu cầu kiểm soát dữ liệu pháp lý của BQT (`RAW-009`, `RAW-010`, `RAW-017`):
 
-![Quy trình nghiệp vụ Nhân khẩu và Tạm trú](file:///D:/CNPM/diagrams/07_Quy_trinh_nghiep_vu_Nhan_khau_Tam_tru.png)
+![Quy trình nghiệp vụ Nhân khẩu và Tạm trú](./diagrams/07_Quy_trinh_nghiep_vu_Nhan_khau_Tam_tru.png)
 
 ---
 

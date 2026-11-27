@@ -60,26 +60,26 @@ Hệ thống BlueMoon v1.0 có **05 tác nhân** tương tác trực tiếp:
 ### 2.2. Biểu đồ Use Case tổng quan
 Biểu đồ dưới đây mô tả bức tranh tổng thể các tác nhân và 13 nhóm Use Case chính của hệ thống BlueMoon v1.0:
 
-![Biểu đồ Use Case tổng quan](file:///D:/CNPM/diagrams/02_Use_Case_Tong_quan.png)
+![Biểu đồ Use Case tổng quan](./diagrams/02_Use_Case_Tong_quan.png)
 
 ### 2.3. Biểu đồ Use Case phân rã
 
 #### 2.3.1. Phân rã Use Case “Quản lý Căn hộ, Hộ gia đình & Nhân khẩu”
-![Biểu đồ Use Case phân rã Hộ gia đình và Nhân khẩu](file:///D:/CNPM/diagrams/03_Use_Case_Phan_ra_Ho_gia_dinh.png)
+![Biểu đồ Use Case phân rã Hộ gia đình và Nhân khẩu](./diagrams/03_Use_Case_Phan_ra_Ho_gia_dinh.png)
 
 #### 2.3.2. Phân rã Use Case “Quản lý Danh mục khoản thu, Tính phí & Thu phí”
-![Biểu đồ Use Case phân rã Thu phí](file:///D:/CNPM/diagrams/04_Use_Case_Phan_ra_Thu_phi.png)
+![Biểu đồ Use Case phân rã Thu phí](./diagrams/04_Use_Case_Phan_ra_Thu_phi.png)
 
 #### 2.3.3. Phân rã Use Case “Quản lý Người dùng, Thông báo & Hệ thống”
-![Biểu đồ Use Case phân rã Người dùng và Hệ thống](file:///D:/CNPM/diagrams/05_Use_Case_Phan_ra_Nguoi_dung_Bao_cao.png)
+![Biểu đồ Use Case phân rã Người dùng và Hệ thống](./diagrams/05_Use_Case_Phan_ra_Nguoi_dung_Bao_cao.png)
 
 ### 2.4. Quy trình nghiệp vụ
 
 #### 2.4.1. Quy trình Tính phí tự động, Ghi nhận thu phí & Chốt sổ công nợ
-![Quy trình nghiệp vụ Tính phí và Thu phí](file:///D:/CNPM/diagrams/06_Quy_trinh_nghiep_vu_Tinh_va_Thu_phi.png)
+![Quy trình nghiệp vụ Tính phí và Thu phí](./diagrams/06_Quy_trinh_nghiep_vu_Tinh_va_Thu_phi.png)
 
 #### 2.4.2. Quy trình Cập nhật nhân khẩu, Đăng ký tạm trú & Xử lý phản ánh (Maker-Checker)
-![Quy trình nghiệp vụ Nhân khẩu và Tạm trú](file:///D:/CNPM/diagrams/07_Quy_trinh_nghiep_vu_Nhan_khau_Tam_tru.png)
+![Quy trình nghiệp vụ Nhân khẩu và Tạm trú](./diagrams/07_Quy_trinh_nghiep_vu_Nhan_khau_Tam_tru.png)
 
 ---
 

@@ -18,14 +18,13 @@
 
 ### 2. Đội ngũ thực hiện
 
-| Vai trò | Họ và tên | Nơi công tác | Điện thoại | E-mail |
-| :--- | :--- | :--- | :--- | :--- |
-| **Người quản lý dự án:** | Nguyễn Văn An (PM / Scrum Master) | Nhóm dự án CNPM – SoICT/HUST | 0912.345.101 | `an.nv@sis.hust.edu.vn` |
-| **Thành viên dự án:** | Trần Thị Bình (Trưởng nhóm BA) | Nhóm dự án CNPM – SoICT/HUST | 0912.345.102 | `binh.tt@sis.hust.edu.vn` |
-| **Thành viên dự án:** | Lê Hoàng Cường (Tech Lead / Backend) | Nhóm dự án CNPM – SoICT/HUST | 0912.345.103 | `cuong.lh@sis.hust.edu.vn` |
-| **Thành viên dự án:** | Phạm Minh Đức (Backend / Database Dev) | Nhóm dự án CNPM – SoICT/HUST | 0912.345.104 | `duc.pm@sis.hust.edu.vn` |
-| **Thành viên dự án:** | Hoàng Thu Hà (Frontend / UI-UX Dev) | Nhóm dự án CNPM – SoICT/HUST | 0912.345.105 | `ha.ht@sis.hust.edu.vn` |
-| **Thành viên dự án:** | Vũ Quốc Khánh (QA / Tester Lead) | Nhóm dự án CNPM – SoICT/HUST | 0912.345.106 | `khanh.vq@sis.hust.edu.vn` |
+| Vai trò | Họ và tên | MSSV | E-mail |
+| :--- | :--- | :---: | :--- |
+| **Thành viên dự án:** | Phạm Duy Hiếu | — | — |
+| **Thành viên dự án:** | Hoàng Trọng Đức Anh | — | — |
+| **Thành viên dự án:** | Nguyễn Trung Ngạn | — | — |
+| **Thành viên dự án:** | Lê Quang Dũng | — | — |
+| **Thành viên dự án:** | Nguyễn Lê Nam | — | — |
 
 ---
 
@@ -111,7 +110,7 @@ Dự án được thực hiện trong **Quý IV năm 2026** (kéo dài 12 tuần
 | **Rủi ro chi phí & tiến độ:**<br>- Ước tính thời gian và chi phí quá lạc quan dẫn đến nguy cơ chậm mốc UAT 1 (30/11/2026).<br>- Nhân sự trong nhóm phải tham gia nhiều dự án/môn học cùng lúc. | Vừa (2) | Vừa (2) |
 | **Rủi ro phạm vi & yêu cầu:**<br>- Các bên liên quan thay đổi yêu cầu hoặc đề xuất đưa các tính năng của phiên bản v2.0 (phí gửi xe, thu hộ điện/nước, quản lý khách vãng lai `RAW-018`, sự cố an ninh `RAW-019`) vào phiên bản v1.0. | Vừa (2) | Vừa (2) |
 | **Rủi ro dữ liệu & nghiệm thu:**<br>- Dữ liệu lịch sử trên sổ giấy và file Excel cũ của BQT không đồng nhất, trùng số CCCD hoặc lệch công nợ.<br>- Người dùng lớn tuổi (BQT, Tổ dân phố) gặp khó khăn khi thao tác nếu giao diện phức tạp (`NFR-04`). | Thấp (1) | Vừa (2) |
-| **Giả định về nhân lực:**<br>- Toàn bộ 06 thành viên đội dự án cam kết dành tối thiểu 15–20 giờ/tuần cho dự án và nắm vững quy trình Scrum cũng như kiến trúc phân tầng `UI – Service – DAO`. | — | — |
+| **Giả định về nhân lực:**<br>- Toàn bộ 05 thành viên đội dự án cam kết dành tối thiểu 15–20 giờ/tuần cho dự án và nắm vững quy trình Scrum cũng như kiến trúc phân tầng `UI – Service – DAO`. | — | — |
 | **Giả định về máy móc thiết bị:**<br>- Văn phòng Ban quản trị chung cư BlueMoon có sẵn máy tính chạy Windows 10+ và kết nối mạng ổn định để cài đặt, vận hành hệ thống và thực hiện sao lưu dữ liệu hàng ngày. | — | — |
 | **Giả định về khách hàng:**<br>- Đại diện BQT, Thủ quỹ và Cư dân sẵn sàng tham gia các buổi phỏng vấn Elicitation, Workshop đồng bộ và sẽ dùng thử phần mềm phiên bản thử nghiệm (30/11/2026), đóng góp ý kiến để hoàn thiện phiên bản chính thức (15/12/2026). | — | — |
 | **Giả định về phạm vi:**<br>- Phạm vi dự án BlueMoon v1.0 sẽ không thay đổi sau khi các bên liên quan đã thống nhất Product Backlog (MoSCoW) và ký kết Tuyên ngôn dự án; các tính năng mở rộng sẽ được chuyển sang lộ trình v2.0. | — | — |
