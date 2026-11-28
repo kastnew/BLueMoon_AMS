@@ -24,3 +24,10 @@ Thumbs.db
 # Local environment / DB credentials
 .env
 config/local.properties
+
+# Python & Web App runtime (bluemoon-web)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+bluemoon-web/data/

@@ -1,0 +1,1226 @@
+/**
+ * Màn hình Quản lý Thu phí, Thu nhanh <= 3 bước, Đối soát, Lập kỳ, Chốt sổ & Danh mục (UC010 - UC015)
+ */
+
+import { apiRequest, buildQuery, downloadFile } from "../api.js";
+import {
+  clearFormErrors,
+  closeModal,
+  debounce,
+  escapeHtml,
+  formatArea,
+  formatDate,
+  formatDateTime,
+  formatVnd,
+  openConfirm,
+  openModal,
+  renderBadge,
+  renderPagination,
+  renderReceiptModal,
+  showFormError,
+  showToast,
+} from "../utils.js";
+
+export async function renderBillingView(container, { user }) {
+  if (user.role === "CU_DAN") {
+    await renderResidentBillingView(container, user);
+    return;
+  }
+
+  const isAdmin = user.role === "ADMIN_BQT";
+  const state = {
+    tab: "quick_collect",
+    inv: { keyword: "", billing_month: "", status: "", page: 1 },
+    pay: { keyword: "", status: "", method: "", page: 1 },
+    selectedHouseholdId: null,
+  };
+
+  container.innerHTML = `
+    <div class="tabs-bar" role="tablist">
+      <button type="button" class="tab-btn active" data-btab="quick_collect">Thu phí nhanh (≤ 3 bước)</button>
+      <button type="button" class="tab-btn" data-btab="invoices">Khoản phải thu &amp; Công nợ</button>
+      <button type="button" class="tab-btn" data-btab="reconcile">Đối soát &amp; Lịch sử thu</button>
+      <button type="button" class="tab-btn" data-btab="issue">Lập kỳ &amp; Tính phí tự động</button>
+      <button type="button" class="tab-btn" data-btab="closing">Chốt sổ &amp; Nhắc nợ</button>
+      <button type="button" class="tab-btn" data-btab="categories">Danh mục khoản thu</button>
+    </div>
+    <div id="billing-tab-content"></div>
+  `;
+
+  const tabBody = document.getElementById("billing-tab-content");
+  const tabs = container.querySelectorAll("[data-btab]");
+  tabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tab = btn.dataset.btab;
+      tabs.forEach((b) => b.classList.toggle("active", b === btn));
+      renderActiveTab();
+    });
+  });
+
+  async function renderActiveTab() {
+    if (state.tab === "quick_collect") await renderQuickCollectTab();
+    else if (state.tab === "invoices") await renderInvoicesTab();
+    else if (state.tab === "reconcile") await renderReconcileTab();
+    else if (state.tab === "issue") await renderIssueBillingTab();
+    else if (state.tab === "closing") await renderClosingTab();
+    else if (state.tab === "categories") await renderCategoriesTab();
+  }
+
+  // --- TAB 1: THU PHÍ NHANH (<= 3 BƯỚC CLICK - NFR-010) ---
+  async function renderQuickCollectTab() {
+    const [hhRes, feeRes] = await Promise.all([
+      apiRequest("/api/households?status=ACTIVE&page_size=200"),
+      apiRequest("/api/fee-categories?status=ACTIVE"),
+    ]);
+    const households = hhRes.items;
+    const voluntaryFunds = feeRes.items.filter((f) => f.type === "TU_NGUYEN");
+
+    tabBody.innerHTML = `
+      <div class="grid-2" style="grid-template-columns: 1fr 1.55fr;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Bước 1: Chọn hộ gia đình nộp tiền</h3>
+              <p class="card-subtitle">Nhập mã căn hộ, mã hộ hoặc tên chủ hộ để tra cứu nhanh</p>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <input type="text" id="qc-hh-filter" placeholder="Tìm nhanh: 1201, H1202, Nguyễn Văn An..." />
+          </div>
+          <div id="qc-hh-list" style="display:flex;flex-direction:column;gap:6px;max-height:420px;overflow-y:auto;"></div>
+        </div>
+
+        <div class="card" id="qc-detail-panel">
+          <div class="empty-state">Chọn một hộ gia đình ở cột bên trái để xem khoản nợ &amp; ghi nhận thu tiền.</div>
+        </div>
+      </div>
+    `;
+
+    const listEl = document.getElementById("qc-hh-list");
+    const detailEl = document.getElementById("qc-detail-panel");
+
+    function renderHouseholdList(filterText = "") {
+      const kw = filterText.trim().toLowerCase();
+      const filtered = households.filter(
+        (h) =>
+          !kw ||
+          h.household_code.toLowerCase().includes(kw) ||
+          h.apartment_number.toLowerCase().includes(kw) ||
+          (h.head_name || "").toLowerCase().includes(kw)
+      );
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="empty-state">Không tìm thấy hộ phù hợp.</div>`;
+        return;
+      }
+      listEl.innerHTML = filtered
+        .map(
+          (h) => `
+        <button type="button" class="btn ${state.selectedHouseholdId === h.id ? "btn-primary" : "btn-outline"}"
+          style="justify-content:space-between;width:100%;text-align:left;" data-qc-hh="${h.id}">
+          <span><strong>Căn ${escapeHtml(h.apartment_number)}</strong> (${escapeHtml(h.household_code)}) — ${escapeHtml(h.head_name || "Chủ hộ")}</span>
+          <span class="muted" style="color:inherit;opacity:0.85;">${formatArea(h.area)} m²</span>
+        </button>`
+        )
+        .join("");
+
+      listEl.querySelectorAll("[data-qc-hh]").forEach((btn) => {
+        btn.onclick = () => {
+          state.selectedHouseholdId = Number(btn.dataset.qcHh);
+          renderHouseholdList(document.getElementById("qc-hh-filter").value);
+          loadHouseholdObligations(state.selectedHouseholdId);
+        };
+      });
+    }
+
+    async function loadHouseholdObligations(hhId) {
+      const hh = households.find((x) => x.id === hhId);
+      const invRes = await apiRequest(`/api/invoices?household_id=${hhId}&status=OUTSTANDING&page_size=100`);
+      const unpaid = invRes.items;
+
+      detailEl.innerHTML = `
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Bước 2–3: Thu phí Hộ ${escapeHtml(hh.household_code)} (Căn ${escapeHtml(hh.apartment_number)})</h3>
+            <p class="card-subtitle">Chủ hộ: ${escapeHtml(hh.head_name || "—")} • Diện tích: ${formatArea(hh.area)} m²</p>
+          </div>
+          <button type="button" class="btn btn-success btn-sm" id="qc-donate-btn">+ Ghi nhận Quỹ tự nguyện</button>
+        </div>
+
+        <h4 style="margin:0 0 8px;">Khoản phí bắt buộc chưa đóng đủ (${unpaid.length})</h4>
+        <div class="table-wrap" style="margin-bottom:14px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Kỳ</th>
+                <th>Khoản thu</th>
+                <th class="num">Phải thu (đ)</th>
+                <th class="num">Đã nộp (đ)</th>
+                <th class="num">Còn nợ (đ)</th>
+                <th>Hạn nộp</th>
+                <th style="text-align:right;">Thu nhanh</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                unpaid.length
+                  ? unpaid
+                      .map(
+                        (inv) => `
+                  <tr>
+                    <td class="mono">${escapeHtml(inv.billing_month)}</td>
+                    <td class="fw-600">${escapeHtml(inv.fee_name)}</td>
+                    <td class="num">${formatVnd(inv.amount)}</td>
+                    <td class="num">${formatVnd(inv.paid_amount)}</td>
+                    <td class="num text-danger fw-700">${formatVnd(inv.remaining_amount)}</td>
+                    <td>${formatDate(inv.due_date)} ${inv.is_overdue ? `<span class="badge badge-danger">Quá hạn</span>` : ""}</td>
+                    <td style="text-align:right;">
+                      <button type="button" class="btn btn-primary btn-sm" data-pay-inv='${escapeHtml(JSON.stringify(inv))}'>Thu tiền</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+                  : `<tr><td colspan="7" class="empty-state text-success">Hộ gia đình đã hoàn thành 100% các khoản phí bắt buộc.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      detailEl.querySelectorAll("[data-pay-inv]").forEach((btn) => {
+        btn.onclick = () => openQuickPayModal(hh, JSON.parse(btn.dataset.payInv), null, () => loadHouseholdObligations(hhId));
+      });
+      document.getElementById("qc-donate-btn").onclick = () => {
+        if (!voluntaryFunds.length) {
+          showToast("Hiện không có quỹ tự nguyện nào đang mở.", "warning");
+          return;
+        }
+        openQuickPayModal(hh, null, voluntaryFunds, () => loadHouseholdObligations(hhId));
+      };
+    }
+
+    document.getElementById("qc-hh-filter").addEventListener(
+      "input",
+      debounce((e) => renderHouseholdList(e.target.value), 120)
+    );
+    if (!state.selectedHouseholdId && households.length) {
+      state.selectedHouseholdId = households[0].id;
+    }
+    renderHouseholdList();
+    if (state.selectedHouseholdId) {
+      await loadHouseholdObligations(state.selectedHouseholdId);
+    }
+  }
+
+  function openQuickPayModal(hh, invoice, voluntaryFunds, onSuccess) {
+    const isVoluntary = !invoice;
+    openModal({
+      title: isVoluntary
+        ? `Ghi nhận đóng góp tự nguyện — Hộ ${hh.household_code}`
+        : `Thu phí ${invoice.fee_name} (${invoice.billing_month})`,
+      bodyHtml: `
+        <form id="quick-pay-form" class="form-stack" novalidate>
+          <div class="form-alert" hidden></div>
+          <div class="banner banner-info">
+            Hộ: <strong>${escapeHtml(hh.household_code)}</strong> (Căn ${escapeHtml(hh.apartment_number)}) — Chủ hộ: <strong>${escapeHtml(hh.head_name || "—")}</strong>
+            ${invoice ? `<div>Dư nợ hiện tại: <strong class="text-danger">${formatVnd(invoice.remaining_amount)} đ</strong></div>` : ""}
+          </div>
+          ${
+            isVoluntary
+              ? `<div class="form-group">
+                  <label>Chọn Quỹ vận động tự nguyện <span class="req">*</span></label>
+                  <select name="fee_category_id">
+                    ${voluntaryFunds.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")}
+                  </select>
+                </div>`
+              : ""
+          }
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label>Số tiền thực nhận (VNĐ) <span class="req">*</span></label>
+              <input name="amount" type="number" step="100" min="1" value="${invoice ? escapeHtml(invoice.remaining_amount) : "200000"}" required />
+              <span class="field-error" data-error-for="amount"></span>
+            </div>
+            <div class="form-group">
+              <label>Phương thức thanh toán <span class="req">*</span></label>
+              <select name="method" id="qp-method">
+                <option value="CASH">Tiền mặt tại quầy</option>
+                <option value="BANK_TRANSFER">Chuyển khoản (đã đối soát)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" id="qp-ref-group" hidden>
+            <label>Mã tham chiếu giao dịch ngân hàng <span class="req">*</span></label>
+            <input name="reference_code" type="text" placeholder="Ví dụ: FT2633012345" />
+            <span class="field-error" data-error-for="reference_code"></span>
+          </div>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" id="qp-cancel-btn">Hủy</button>
+        <button type="submit" form="quick-pay-form" class="btn btn-success">Xác nhận đã thu &amp; In biên lai</button>
+      `,
+    });
+
+    document.getElementById("qp-cancel-btn").onclick = closeModal;
+    const methodSel = document.getElementById("qp-method");
+    const refGroup = document.getElementById("qp-ref-group");
+    methodSel.onchange = () => {
+      refGroup.hidden = methodSel.value !== "BANK_TRANSFER";
+    };
+
+    const form = document.getElementById("quick-pay-form");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+      try {
+        const res = await apiRequest("/api/payments/record", {
+          method: "POST",
+          body: {
+            household_id: hh.id,
+            invoice_id: invoice ? invoice.id : null,
+            fee_category_id: invoice ? invoice.fee_category_id : form.fee_category_id.value,
+            amount: form.amount.value,
+            method: form.method.value,
+            reference_code: form.method.value === "BANK_TRANSFER" ? form.reference_code.value : null,
+          },
+        });
+        closeModal();
+        showToast(res.message, "success");
+        await onSuccess();
+        renderReceiptModal(res.payment);
+      } catch (err) {
+        showFormError(form, err.message, err.field);
+      }
+    };
+  }
+
+  // --- TAB 2: KHOẢN PHẢI THU & CÔNG NỢ ---
+  async function renderInvoicesTab() {
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <div class="form-group" style="min-width:220px;">
+              <label>Tìm hộ / căn hộ / khoản thu</label>
+              <input type="text" id="inv-search" value="${escapeHtml(state.inv.keyword)}" placeholder="1201, H1201, Phí quản lý..." />
+            </div>
+            <div class="form-group">
+              <label>Kỳ thu (Tháng)</label>
+              <input type="month" id="inv-month" value="${escapeHtml(state.inv.billing_month)}" />
+            </div>
+            <div class="form-group">
+              <label>Trạng thái</label>
+              <select id="inv-status">
+                <option value="">Tất cả</option>
+                <option value="OUTSTANDING" ${state.inv.status === "OUTSTANDING" ? "selected" : ""}>Còn nợ (Chưa / Thiếu)</option>
+                <option value="PAID" ${state.inv.status === "PAID" ? "selected" : ""}>Đã đóng đủ</option>
+                <option value="PARTIAL" ${state.inv.status === "PARTIAL" ? "selected" : ""}>Đóng một phần</option>
+                <option value="UNPAID" ${state.inv.status === "UNPAID" ? "selected" : ""}>Chưa đóng</option>
+              </select>
+            </div>
+          </div>
+          <div id="inv-summary-badges" class="toolbar-actions"></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kỳ</th>
+                <th>Hộ / Căn hộ</th>
+                <th>Khoản thu</th>
+                <th class="num">DT (m²)</th>
+                <th class="num">Phí kỳ này (đ)</th>
+                <th class="num">Nợ trước (đ)</th>
+                <th class="num">Đã nộp (đ)</th>
+                <th class="num">Còn nợ kỳ (đ)</th>
+                <th>Hạn nộp</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="inv-tbody"></tbody>
+          </table>
+        </div>
+        <div class="pagination" id="inv-pagination"></div>
+      </div>
+    `;
+
+    async function loadInvoices() {
+      const res = await apiRequest(`/api/invoices${buildQuery({ ...state.inv, page_size: 15 })}`);
+      document.getElementById("inv-summary-badges").innerHTML = `
+        <span class="badge badge-info">Phải thu: ${formatVnd(res.summary.total_amount)} đ</span>
+        <span class="badge badge-success">Đã thu: ${formatVnd(res.summary.total_paid)} đ</span>
+        <span class="badge badge-danger">Còn nợ: ${formatVnd(res.summary.total_remaining)} đ</span>
+      `;
+      const tbody = document.getElementById("inv-tbody");
+      tbody.innerHTML = res.items.length
+        ? res.items
+            .map(
+              (i) => `
+          <tr>
+            <td class="mono">${escapeHtml(i.billing_month)}</td>
+            <td><strong>${escapeHtml(i.household_code)}</strong> (Căn ${escapeHtml(i.apartment_number)})</td>
+            <td>${escapeHtml(i.fee_name)}</td>
+            <td class="num">${formatArea(i.area)}</td>
+            <td class="num">${formatVnd(i.amount)}</td>
+            <td class="num">${formatVnd(i.previous_debt)}</td>
+            <td class="num text-success">${formatVnd(i.paid_amount)}</td>
+            <td class="num fw-700 ${Number(i.remaining_amount) > 0 ? "text-danger" : ""}">${formatVnd(i.remaining_amount)}</td>
+            <td>${formatDate(i.due_date)} ${i.is_overdue ? `<span class="badge badge-danger">Quá hạn</span>` : ""}</td>
+            <td>${renderBadge(i.status)}</td>
+          </tr>`
+            )
+            .join("")
+        : `<tr><td colspan="10" class="empty-state">Không có khoản phải thu phù hợp.</td></tr>`;
+
+      renderPagination(document.getElementById("inv-pagination"), {
+        page: res.page,
+        pageSize: res.page_size,
+        total: res.total,
+        onPageChange: (p) => {
+          state.inv.page = p;
+          loadInvoices();
+        },
+      });
+    }
+
+    document.getElementById("inv-search").addEventListener(
+      "input",
+      debounce((e) => {
+        state.inv.keyword = e.target.value;
+        state.inv.page = 1;
+        loadInvoices();
+      })
+    );
+    document.getElementById("inv-month").addEventListener("change", (e) => {
+      state.inv.billing_month = e.target.value;
+      state.inv.page = 1;
+      loadInvoices();
+    });
+    document.getElementById("inv-status").addEventListener("change", (e) => {
+      state.inv.status = e.target.value;
+      state.inv.page = 1;
+      loadInvoices();
+    });
+
+    await loadInvoices();
+  }
+
+  // --- TAB 3: ĐỐI SOÁT CHUYỂN KHOẢN & LỊCH SỬ THU ---
+  async function renderReconcileTab() {
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <div class="form-group" style="min-width:220px;">
+              <label>Tìm mã biên lai / mã tham chiếu / hộ</label>
+              <input type="text" id="pay-search" value="${escapeHtml(state.pay.keyword)}" placeholder="CK-, BL-, FT..." />
+            </div>
+            <div class="form-group">
+              <label>Trạng thái đối soát</label>
+              <select id="pay-status">
+                <option value="">Tất cả</option>
+                <option value="PENDING_RECONCILIATION" ${state.pay.status === "PENDING_RECONCILIATION" ? "selected" : ""}>Chờ đối soát</option>
+                <option value="CONFIRMED" ${state.pay.status === "CONFIRMED" ? "selected" : ""}>Đã xác nhận</option>
+                <option value="REJECTED" ${state.pay.status === "REJECTED" ? "selected" : ""}>Đã từ chối</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Phương thức</label>
+              <select id="pay-method">
+                <option value="">Tất cả</option>
+                <option value="CASH" ${state.pay.method === "CASH" ? "selected" : ""}>Tiền mặt</option>
+                <option value="BANK_TRANSFER" ${state.pay.method === "BANK_TRANSFER" ? "selected" : ""}>Chuyển khoản</option>
+              </select>
+            </div>
+          </div>
+          <div id="pay-pending-badge"></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã biên lai</th>
+                <th>Hộ / Căn hộ</th>
+                <th>Khoản thu / Quỹ</th>
+                <th>Phương thức &amp; Tham chiếu</th>
+                <th class="num">Số tiền (đ)</th>
+                <th>Thời gian</th>
+                <th>Trạng thái</th>
+                <th style="text-align:right;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="pay-tbody"></tbody>
+          </table>
+        </div>
+        <div class="pagination" id="pay-pagination"></div>
+      </div>
+    `;
+
+    async function loadPayments() {
+      const res = await apiRequest(`/api/payments${buildQuery({ ...state.pay, page_size: 15 })}`);
+      document.getElementById("pay-pending-badge").innerHTML =
+        res.pending_reconciliation_count > 0
+          ? `<span class="badge badge-warning">Có ${res.pending_reconciliation_count} giao dịch chờ đối soát</span>`
+          : `<span class="badge badge-success">Không còn giao dịch tồn đọng</span>`;
+
+      const tbody = document.getElementById("pay-tbody");
+      tbody.innerHTML = res.items.length
+        ? res.items
+            .map(
+              (p) => `
+          <tr>
+            <td class="mono fw-700">${escapeHtml(p.receipt_code)}</td>
+            <td>${escapeHtml(p.household_code)} (Căn ${escapeHtml(p.apartment_number)})</td>
+            <td>${escapeHtml(p.fee_name)} ${p.billing_month ? `<span class="muted">(${escapeHtml(p.billing_month)})</span>` : ""}</td>
+            <td>${renderBadge(p.method)} ${p.reference_code ? `<div class="mono muted" style="font-size:12px;">${escapeHtml(p.reference_code)}</div>` : ""}</td>
+            <td class="num fw-700">${formatVnd(p.amount)}</td>
+            <td>${formatDateTime(p.paid_at)}</td>
+            <td>${renderBadge(p.status)}</td>
+            <td>
+              <div class="row-actions">
+                ${
+                  p.status === "PENDING_RECONCILIATION"
+                    ? `<button type="button" class="btn btn-success btn-sm" data-rec-ok="${p.id}">Xác nhận đã nhận</button>
+                       <button type="button" class="btn btn-danger btn-sm" data-rec-no="${p.id}">Từ chối</button>`
+                    : `<button type="button" class="btn btn-outline btn-sm" data-rec-view="${p.id}">Biên lai</button>`
+                }
+              </div>
+            </td>
+          </tr>`
+            )
+            .join("")
+        : `<tr><td colspan="8" class="empty-state">Không có giao dịch phù hợp.</td></tr>`;
+
+      tbody.querySelectorAll("[data-rec-ok]").forEach((btn) => {
+        btn.onclick = async () => {
+          const ok = await openConfirm({
+            title: "Xác nhận đối soát chuyển khoản",
+            message: "Xác nhận tiền chuyển khoản đã vào tài khoản chung cư và khấu trừ công nợ cho hộ gia đình?",
+          });
+          if (!ok) return;
+          try {
+            const out = await apiRequest(`/api/payments/${btn.dataset.recOk}/reconcile`, {
+              method: "POST",
+              body: { approve: true, note: "Đã đối soát sao kê ngân hàng" },
+            });
+            showToast(out.message, "success");
+            loadPayments();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        };
+      });
+      tbody.querySelectorAll("[data-rec-no]").forEach((btn) => {
+        btn.onclick = () => openRejectTransferModal(Number(btn.dataset.recNo), loadPayments);
+      });
+      tbody.querySelectorAll("[data-rec-view]").forEach((btn) => {
+        btn.onclick = async () => {
+          const out = await apiRequest(`/api/payments/${btn.dataset.recView}/receipt`);
+          renderReceiptModal(out.payment);
+        };
+      });
+
+      renderPagination(document.getElementById("pay-pagination"), {
+        page: res.page,
+        pageSize: res.page_size,
+        total: res.total,
+        onPageChange: (p) => {
+          state.pay.page = p;
+          loadPayments();
+        },
+      });
+    }
+
+    document.getElementById("pay-search").addEventListener(
+      "input",
+      debounce((e) => {
+        state.pay.keyword = e.target.value;
+        state.pay.page = 1;
+        loadPayments();
+      })
+    );
+    document.getElementById("pay-status").addEventListener("change", (e) => {
+      state.pay.status = e.target.value;
+      state.pay.page = 1;
+      loadPayments();
+    });
+    document.getElementById("pay-method").addEventListener("change", (e) => {
+      state.pay.method = e.target.value;
+      state.pay.page = 1;
+      loadPayments();
+    });
+
+    await loadPayments();
+  }
+
+  function openRejectTransferModal(paymentId, onDone) {
+    openModal({
+      title: "Từ chối giao dịch chuyển khoản",
+      bodyHtml: `
+        <form id="rej-tr-form" class="form-stack" novalidate>
+          <div class="form-alert" hidden></div>
+          <div class="form-group">
+            <label>Lý do từ chối đối soát <span class="req">*</span></label>
+            <textarea name="note" rows="3" placeholder="Ví dụ: Không tìm thấy giao dịch trên sao kê ngân hàng hoặc sai mã tham chiếu..." required></textarea>
+            <span class="field-error" data-error-for="note"></span>
+          </div>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" id="rej-tr-cancel">Hủy</button>
+        <button type="submit" form="rej-tr-form" class="btn btn-danger">Xác nhận từ chối</button>
+      `,
+    });
+    document.getElementById("rej-tr-cancel").onclick = closeModal;
+    const form = document.getElementById("rej-tr-form");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+      try {
+        const res = await apiRequest(`/api/payments/${paymentId}/reconcile`, {
+          method: "POST",
+          body: { approve: false, note: form.note.value },
+        });
+        closeModal();
+        showToast(res.message, "info");
+        onDone();
+      } catch (err) {
+        showFormError(form, err.message, err.field);
+      }
+    };
+  }
+
+  // --- TAB 4: LẬP KỲ & TÍNH PHÍ TỰ ĐỘNG (UC011) ---
+  async function renderIssueBillingTab() {
+    const feeRes = await apiRequest("/api/fee-categories?type=BAT_BUOC_DIEN_TICH&status=ACTIVE");
+    const defaultMonth = new Date().toISOString().slice(0, 7);
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Lập kỳ &amp; Tính phí tự động toàn tòa nhà (UC011)</h3>
+            <p class="card-subtitle">Công thức: Phí kỳ này = Diện tích (m²) × Đơn giá (VNĐ/m²); Nợ kỳ trước được hiển thị tách biệt để kiểm soát</p>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <div class="form-group">
+              <label>Tháng lập kỳ <span class="req">*</span></label>
+              <input type="month" id="iss-month" value="${defaultMonth}" />
+            </div>
+            <div class="form-group" style="min-width:260px;">
+              <label>Khoản thu bắt buộc áp dụng</label>
+              <select id="iss-fee">
+                <option value="ALL">Tất cả khoản phí bắt buộc đang hiệu lực</option>
+                ${feeRes.items.map((f) => `<option value="${f.id}">${escapeHtml(f.name)} (${formatVnd(f.unit_price)} đ/m²)</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" class="btn btn-outline" id="iss-preview-btn">Tính thử &amp; Xem trước</button>
+            <button type="button" class="btn btn-primary" id="iss-confirm-btn" disabled>Phát hành hóa đơn &amp; Gửi thông báo</button>
+          </div>
+        </div>
+        <div id="iss-preview-area">
+          <div class="banner banner-info">Chọn kỳ tháng và nhấn <strong>Tính thử &amp; Xem trước</strong> để kiểm tra bảng tính phí trước khi phát hành.</div>
+        </div>
+      </div>
+    `;
+
+    const previewBtn = document.getElementById("iss-preview-btn");
+    const confirmBtn = document.getElementById("iss-confirm-btn");
+    const areaEl = document.getElementById("iss-preview-area");
+
+    previewBtn.onclick = async () => {
+      confirmBtn.disabled = true;
+      try {
+        const res = await apiRequest("/api/billing/preview", {
+          method: "POST",
+          body: {
+            billing_month: document.getElementById("iss-month").value,
+            fee_category_id: document.getElementById("iss-fee").value,
+          },
+        });
+        confirmBtn.disabled = res.count === 0;
+        areaEl.innerHTML = `
+          <div class="banner ${res.count > 0 ? "banner-success" : "banner-warning"}" style="margin-bottom:12px;">
+            Kỳ <strong>${escapeHtml(res.billing_month)}</strong>: Sẽ phát hành <strong>${res.count}</strong> hóa đơn mới
+            (Bỏ qua ${res.skipped_existing} hóa đơn đã tồn tại).
+            • Tổng phí kỳ mới: <strong>${formatVnd(res.total_current)} đ</strong>
+            • Tổng nợ kỳ trước: <strong class="text-danger">${formatVnd(res.total_previous_debt)} đ</strong>
+          </div>
+          ${
+            res.items.length
+              ? `<div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Hộ / Căn hộ</th>
+                        <th>Khoản thu</th>
+                        <th class="num">Diện tích (m²)</th>
+                        <th class="num">Đơn giá (đ/m²)</th>
+                        <th class="num">Phí kỳ này (đ)</th>
+                        <th class="num">Nợ trước (đ)</th>
+                        <th class="num">Tổng cần thu (đ)</th>
+                        <th>Hạn nộp</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${res.items
+                        .map(
+                          (it) => `<tr>
+                            <td><strong>${escapeHtml(it.household_code)}</strong> (Căn ${escapeHtml(it.apartment_number)})</td>
+                            <td>${escapeHtml(it.fee_name)}</td>
+                            <td class="num">${formatArea(it.area)}</td>
+                            <td class="num">${formatVnd(it.unit_price)}</td>
+                            <td class="num fw-600">${formatVnd(it.amount)}</td>
+                            <td class="num text-danger">${formatVnd(it.previous_debt)}</td>
+                            <td class="num fw-700">${formatVnd(it.total_payable)}</td>
+                            <td>${formatDate(it.due_date)}</td>
+                          </tr>`
+                        )
+                        .join("")}
+                    </tbody>
+                  </table>
+                </div>`
+              : ""
+          }
+        `;
+      } catch (err) {
+        areaEl.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+      }
+    };
+
+    confirmBtn.onclick = async () => {
+      const month = document.getElementById("iss-month").value;
+      const ok = await openConfirm({
+        title: "Xác nhận phát hành kỳ thu phí",
+        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(month)}</strong> và gửi thông báo tự động tới cư dân?`,
+      });
+      if (!ok) return;
+      try {
+        const res = await apiRequest("/api/billing/issue", {
+          method: "POST",
+          body: {
+            billing_month: month,
+            fee_category_id: document.getElementById("iss-fee").value,
+          },
+        });
+        showToast(res.message, "success");
+        previewBtn.click();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    };
+  }
+
+  // --- TAB 5: CHỐT SỔ CÔNG NỢ & NHẮC NỢ (UC015) ---
+  async function renderClosingTab() {
+    const closingsRes = await apiRequest("/api/debt-closings");
+    const defaultMonth = "2026-11";
+    tabBody.innerHTML = `
+      <div class="grid-2" style="grid-template-columns: 1.3fr 1fr;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Chốt sổ công nợ cuối kỳ &amp; Gửi nhắc nợ</h3>
+              <p class="card-subtitle">Tổng hợp số phải thu, thực thu, còn nợ bắt buộc (không tính quỹ tự nguyện)</p>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div class="form-group">
+                <label>Chọn kỳ chốt sổ</label>
+                <input type="month" id="cls-month" value="${defaultMonth}" />
+              </div>
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-outline" id="cls-preview-btn">Kiểm tra số liệu</button>
+              <button type="button" class="btn btn-outline" id="cls-export-btn">Xuất CSV nợ tồn</button>
+              <button type="button" class="btn btn-warning" id="cls-confirm-btn" disabled>Chốt sổ &amp; Gửi nhắc nợ</button>
+            </div>
+          </div>
+          <div id="cls-preview-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Lịch sử các kỳ đã chốt sổ</h3>
+              <p class="card-subtitle">Số liệu lưu trữ đối chiếu theo từng tháng</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Kỳ</th><th class="num">Phải thu (đ)</th><th class="num">Đã thu (đ)</th><th class="num">Còn nợ (đ)</th><th>Người chốt</th></tr></thead>
+              <tbody>
+                ${
+                  closingsRes.items.length
+                    ? closingsRes.items
+                        .map(
+                          (c) => `<tr>
+                            <td class="mono fw-700">${escapeHtml(c.billing_month)}</td>
+                            <td class="num">${formatVnd(c.total_receivable)}</td>
+                            <td class="num text-success">${formatVnd(c.total_collected)}</td>
+                            <td class="num text-danger">${formatVnd(c.total_remaining)}</td>
+                            <td>${escapeHtml(c.closed_by_name || "—")}</td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="5" class="empty-state">Chưa có kỳ nào được chốt sổ.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const previewBox = document.getElementById("cls-preview-box");
+    const confirmBtn = document.getElementById("cls-confirm-btn");
+
+    async function loadPreview() {
+      const month = document.getElementById("cls-month").value;
+      confirmBtn.disabled = true;
+      try {
+        const res = await apiRequest("/api/debt-closings/preview", {
+          method: "POST",
+          body: { billing_month: month },
+        });
+        confirmBtn.disabled = res.already_closed || res.invoice_count === 0;
+        previewBox.innerHTML = `
+          ${res.already_closed ? `<div class="banner banner-info" style="margin-bottom:10px;">Kỳ <strong>${escapeHtml(month)}</strong> đã chốt sổ trước đó.</div>` : ""}
+          ${res.pending_reconciliation_count > 0 ? `<div class="banner banner-warning" style="margin-bottom:10px;">Cảnh báo: Hiện còn <strong>${res.pending_reconciliation_count}</strong> giao dịch chuyển khoản đang chờ đối soát!</div>` : ""}
+          <div class="kpi-grid" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-label">Phải thu kỳ</div><div class="kpi-value">${formatVnd(res.total_receivable)} đ</div></div>
+            <div class="kpi-card"><div class="kpi-label">Thực thu</div><div class="kpi-value text-success">${formatVnd(res.total_collected)} đ</div></div>
+            <div class="kpi-card"><div class="kpi-label">Còn dư nợ (${res.unpaid_count} khoản)</div><div class="kpi-value text-danger">${formatVnd(res.total_remaining)} đ</div></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Hộ / Căn hộ</th><th>Khoản thu</th><th class="num">Còn nợ (đ)</th><th>Hạn nộp</th></tr></thead>
+              <tbody>
+                ${
+                  res.unpaid_items.length
+                    ? res.unpaid_items
+                        .map(
+                          (u) => `<tr>
+                            <td><strong>${escapeHtml(u.household_code)}</strong> (Căn ${escapeHtml(u.apartment_number)})</td>
+                            <td>${escapeHtml(u.fee_name)}</td>
+                            <td class="num text-danger fw-700">${formatVnd(u.remaining_amount)}</td>
+                            <td>${formatDate(u.due_date)}</td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="4" class="empty-state text-success">100% các hộ đã hoàn thành nghĩa vụ nộp phí trong kỳ!</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        previewBox.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    document.getElementById("cls-preview-btn").onclick = loadPreview;
+    document.getElementById("cls-export-btn").onclick = () => {
+      const m = document.getElementById("cls-month").value;
+      downloadFile(`/api/debt-closings/${m}/export`);
+    };
+    confirmBtn.onclick = async () => {
+      const month = document.getElementById("cls-month").value;
+      const ok = await openConfirm({
+        title: `Xác nhận chốt sổ kỳ ${month}`,
+        message: `Hệ thống sẽ lưu số liệu chốt sổ kỳ <strong>${escapeHtml(month)}</strong> và tự động gửi thông báo nhắc nợ tới các hộ còn dư nợ. Tiếp tục?`,
+      });
+      if (!ok) return;
+      try {
+        const res = await apiRequest("/api/debt-closings/close", {
+          method: "POST",
+          body: { billing_month: month },
+        });
+        showToast(res.message, "success");
+        renderClosingTab();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    };
+
+    await loadPreview();
+  }
+
+  // --- TAB 6: DANH MỤC KHOẢN THU (UC010) ---
+  async function renderCategoriesTab() {
+    const res = await apiRequest("/api/fee-categories");
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Danh mục Khoản thu (Bắt buộc theo m² &amp; Đóng góp tự nguyện)</h3>
+            <p class="card-subtitle">Tham chiếu đề bài: Phí dịch vụ 2.500–16.500 đ/m², Phí quản lý từ 7.000 đ/m²</p>
+          </div>
+          ${isAdmin ? `<button type="button" class="btn btn-primary" id="fc-add-btn">+ Thêm khoản thu mới</button>` : ""}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tên khoản thu / Quỹ vận động</th>
+                <th>Loại khoản thu</th>
+                <th class="num">Đơn giá (đ/m²)</th>
+                <th>Hiệu lực</th>
+                <th class="num">Ngày hạn</th>
+                <th>Trạng thái</th>
+                <th style="text-align:right;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${res.items
+                .map(
+                  (fc) => `
+                <tr>
+                  <td class="fw-600">${escapeHtml(fc.name)}</td>
+                  <td>${renderBadge(fc.type)}</td>
+                  <td class="num fw-600">${fc.type === "BAT_BUOC_DIEN_TICH" ? formatVnd(fc.unit_price) : "Tự nguyện"}</td>
+                  <td>${formatDate(fc.start_date)} ${fc.end_date ? `→ ${formatDate(fc.end_date)}` : "→ Không thời hạn"}</td>
+                  <td class="num">${fc.due_day || "—"}</td>
+                  <td>${renderBadge(fc.status)}</td>
+                  <td>
+                    <div class="row-actions">
+                      ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-fc-edit='${escapeHtml(JSON.stringify(fc))}'>Sửa</button>` : ""}
+                      ${isAdmin && fc.status === "ACTIVE" ? `<button type="button" class="btn btn-danger btn-sm" data-fc-del="${fc.id}">Ngừng</button>` : ""}
+                    </div>
+                  </td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    const addBtn = document.getElementById("fc-add-btn");
+    if (addBtn) addBtn.onclick = () => openFeeCategoryModal(null);
+
+    tabBody.querySelectorAll("[data-fc-edit]").forEach((btn) => {
+      btn.onclick = () => openFeeCategoryModal(JSON.parse(btn.dataset.fcEdit));
+    });
+    tabBody.querySelectorAll("[data-fc-del]").forEach((btn) => {
+      btn.onclick = async () => {
+        const ok = await openConfirm({
+          title: "Ngừng hiệu lực khoản thu",
+          message: "Khoản thu ngừng hiệu lực sẽ không thể lập kỳ mới nhưng vẫn giữ toàn bộ lịch sử hóa đơn cũ. Tiếp tục?",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          const out = await apiRequest(`/api/fee-categories/${btn.dataset.fcDel}`, { method: "DELETE" });
+          showToast(out.message, "success");
+          renderCategoriesTab();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      };
+    });
+  }
+
+  function openFeeCategoryModal(fc) {
+    openModal({
+      title: fc ? `Cập nhật khoản thu: ${fc.name}` : "Thêm khoản thu mới",
+      bodyHtml: `
+        <form id="fc-modal-form" class="form-stack" novalidate>
+          <div class="form-alert" hidden></div>
+          <div class="form-group">
+            <label>Tên khoản thu / Đợt quyên góp <span class="req">*</span></label>
+            <input name="name" type="text" value="${escapeHtml(fc?.name || "")}" placeholder="Ví dụ: Phí dịch vụ chung cư / Quỹ khuyến học" required />
+            <span class="field-error" data-error-for="name"></span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label>Loại khoản thu <span class="req">*</span></label>
+              <select name="type" id="fc-type-sel">
+                <option value="BAT_BUOC_DIEN_TICH" ${fc?.type === "BAT_BUOC_DIEN_TICH" ? "selected" : ""}>Bắt buộc theo diện tích (m²)</option>
+                <option value="TU_NGUYEN" ${fc?.type === "TU_NGUYEN" ? "selected" : ""}>Đóng góp tự nguyện</option>
+              </select>
+            </div>
+            <div class="form-group" id="fc-price-group">
+              <label>Đơn giá (VNĐ / m²)</label>
+              <input name="unit_price" type="number" step="100" min="0" value="${fc?.unit_price || "7000"}" />
+              <span class="field-error" data-error-for="unit_price"></span>
+            </div>
+          </div>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label>Ngày bắt đầu <span class="req">*</span></label>
+              <input name="start_date" type="date" value="${escapeHtml(fc?.start_date || new Date().toISOString().slice(0, 10))}" required />
+              <span class="field-error" data-error-for="start_date"></span>
+            </div>
+            <div class="form-group">
+              <label>Ngày kết thúc</label>
+              <input name="end_date" type="date" value="${escapeHtml(fc?.end_date || "")}" />
+              <span class="field-error" data-error-for="end_date"></span>
+            </div>
+            <div class="form-group">
+              <label>Ngày hạn nộp (1–31)</label>
+              <input name="due_day" type="number" min="1" max="31" value="${fc?.due_day || "25"}" />
+              <span class="field-error" data-error-for="due_day"></span>
+            </div>
+          </div>
+          ${
+            fc
+              ? `<div class="form-group">
+                  <label>Trạng thái</label>
+                  <select name="status">
+                    <option value="ACTIVE" ${fc.status === "ACTIVE" ? "selected" : ""}>Hoạt động</option>
+                    <option value="INACTIVE" ${fc.status === "INACTIVE" ? "selected" : ""}>Ngừng hiệu lực</option>
+                  </select>
+                </div>`
+              : ""
+          }
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" id="fc-cancel-btn">Hủy</button>
+        <button type="submit" form="fc-modal-form" class="btn btn-primary">${fc ? "Lưu thay đổi" : "Tạo khoản thu"}</button>
+      `,
+    });
+    document.getElementById("fc-cancel-btn").onclick = closeModal;
+    const typeSel = document.getElementById("fc-type-sel");
+    const priceGroup = document.getElementById("fc-price-group");
+    const togglePrice = () => {
+      priceGroup.hidden = typeSel.value === "TU_NGUYEN";
+    };
+    typeSel.onchange = togglePrice;
+    togglePrice();
+
+    const form = document.getElementById("fc-modal-form");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+      try {
+        const payload = {
+          name: form.name.value,
+          type: form.type.value,
+          unit_price: form.unit_price.value,
+          start_date: form.start_date.value,
+          end_date: form.end_date.value || null,
+          due_day: form.due_day.value || null,
+        };
+        if (fc) {
+          payload.status = form.status.value;
+          await apiRequest(`/api/fee-categories/${fc.id}`, { method: "PUT", body: payload });
+        } else {
+          await apiRequest("/api/fee-categories", { method: "POST", body: payload });
+        }
+        closeModal();
+        showToast("Đã lưu danh mục khoản thu.", "success");
+        renderCategoriesTab();
+      } catch (err) {
+        showFormError(form, err.message, err.field);
+      }
+    };
+  }
+
+  await renderActiveTab();
+}
+
+// --- GIAO DIỆN CƯ DÂN: CÔNG NỢ & CHUYỂN KHOẢN (UC012 - UC013) ---
+async function renderResidentBillingView(container, user) {
+  if (!user.household_id) {
+    container.innerHTML = `<div class="banner banner-warning">Tài khoản chưa được liên kết hộ gia đình.</div>`;
+    return;
+  }
+  const [invRes, payRes, feeRes] = await Promise.all([
+    apiRequest("/api/invoices?page_size=50"),
+    apiRequest("/api/payments?page_size=50"),
+    apiRequest("/api/fee-categories?type=TU_NGUYEN&status=ACTIVE"),
+  ]);
+  const voluntaryFunds = feeRes.items;
+
+  container.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Tổng phí bắt buộc đã phát hành</div>
+        <div class="kpi-value">${formatVnd(invRes.summary.total_amount)} đ</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Tổng đã thanh toán</div>
+        <div class="kpi-value text-success">${formatVnd(invRes.summary.total_paid)} đ</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Công nợ còn lại</div>
+        <div class="kpi-value ${Number(invRes.summary.total_remaining) > 0 ? "text-danger" : "text-success"}">${formatVnd(invRes.summary.total_remaining)} đ</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Chi tiết các khoản phải thu theo kỳ</h3>
+          <p class="card-subtitle">Chuyển khoản trực tuyến gửi mã tham chiếu để Thủ quỹ đối soát (UC013)</p>
+        </div>
+        ${voluntaryFunds.length ? `<button type="button" class="btn btn-success btn-sm" id="res-donate-btn">+ Đóng góp Quỹ tự nguyện</button>` : ""}
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Kỳ</th>
+              <th>Khoản thu</th>
+              <th class="num">Diện tích (m²)</th>
+              <th class="num">Phí kỳ này (đ)</th>
+              <th class="num">Nợ trước (đ)</th>
+              <th class="num">Đã nộp (đ)</th>
+              <th class="num">Còn nợ (đ)</th>
+              <th>Hạn nộp</th>
+              <th>Trạng thái</th>
+              <th style="text-align:right;">Thanh toán</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              invRes.items.length
+                ? invRes.items
+                    .map(
+                      (i) => `
+                  <tr>
+                    <td class="mono">${escapeHtml(i.billing_month)}</td>
+                    <td class="fw-600">${escapeHtml(i.fee_name)}</td>
+                    <td class="num">${formatArea(i.area)}</td>
+                    <td class="num">${formatVnd(i.amount)}</td>
+                    <td class="num">${formatVnd(i.previous_debt)}</td>
+                    <td class="num text-success">${formatVnd(i.paid_amount)}</td>
+                    <td class="num fw-700 ${Number(i.remaining_amount) > 0 ? "text-danger" : ""}">${formatVnd(i.remaining_amount)}</td>
+                    <td>${formatDate(i.due_date)}</td>
+                    <td>${renderBadge(i.status)}</td>
+                    <td style="text-align:right;">
+                      ${
+                        Number(i.remaining_amount) > 0
+                          ? `<button type="button" class="btn btn-primary btn-sm" data-tr-inv='${escapeHtml(JSON.stringify(i))}'>Chuyển khoản</button>`
+                          : `<span class="muted">Hoàn tất</span>`
+                      }
+                    </td>
+                  </tr>`
+                    )
+                    .join("")
+                : `<tr><td colspan="10" class="empty-state">Chưa phát sinh khoản phí nào.</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Lịch sử giao dịch &amp; Biên lai của hộ</h3>
+          <p class="card-subtitle">Giao dịch chuyển khoản chờ đối soát chưa làm giảm công nợ cho tới khi Thủ quỹ xác nhận</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mã biên lai</th><th>Khoản thu / Quỹ</th><th>Hình thức &amp; Tham chiếu</th><th class="num">Số tiền (đ)</th><th>Thời điểm</th><th>Trạng thái</th><th style="text-align:right;">Biên lai</th></tr></thead>
+          <tbody>
+            ${
+              payRes.items.length
+                ? payRes.items
+                    .map(
+                      (p) => `
+                  <tr>
+                    <td class="mono fw-700">${escapeHtml(p.receipt_code)}</td>
+                    <td>${escapeHtml(p.fee_name)}</td>
+                    <td>${renderBadge(p.method)} ${p.reference_code ? `<span class="mono muted">${escapeHtml(p.reference_code)}</span>` : ""}</td>
+                    <td class="num fw-600">${formatVnd(p.amount)}</td>
+                    <td>${formatDateTime(p.paid_at)}</td>
+                    <td>${renderBadge(p.status)}</td>
+                    <td style="text-align:right;"><button type="button" class="btn btn-outline btn-sm" data-res-rcp="${p.id}">Xem</button></td>
+                  </tr>`
+                    )
+                    .join("")
+                : `<tr><td colspan="7" class="empty-state">Chưa có giao dịch thanh toán nào.</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  container.querySelectorAll("[data-tr-inv]").forEach((btn) => {
+    btn.onclick = () => openResidentTransferModal(JSON.parse(btn.dataset.trInv), null);
+  });
+  const donBtn = document.getElementById("res-donate-btn");
+  if (donBtn) {
+    donBtn.onclick = () => openResidentTransferModal(null, voluntaryFunds);
+  }
+  container.querySelectorAll("[data-res-rcp]").forEach((btn) => {
+    btn.onclick = async () => {
+      const out = await apiRequest(`/api/payments/${btn.dataset.resRcp}/receipt`);
+      renderReceiptModal(out.payment);
+    };
+  });
+
+  function openResidentTransferModal(inv, funds) {
+    openModal({
+      title: inv ? `Chuyển khoản: ${inv.fee_name} (${inv.billing_month})` : "Đóng góp Quỹ tự nguyện bằng chuyển khoản",
+      bodyHtml: `
+        <form id="res-tr-form" class="form-stack" novalidate>
+          <div class="form-alert" hidden></div>
+          <div class="banner banner-info">
+            <div><strong>Thông tin tài khoản Ban Quản trị BlueMoon:</strong></div>
+            <div>Ngân hàng: <strong>Vietcombank — CN Hà Tây</strong> • Số TK: <strong class="mono">0691000388888</strong></div>
+            <div>Chủ TK: <strong>BAN QUAN TRI CHUNG CU BLUEMOON</strong></div>
+            <div>Nội dung gợi ý: <strong class="mono">${escapeHtml(user.household_code || "")} ${inv ? escapeHtml(inv.billing_month) : "QUY TU NGUYEN"}</strong></div>
+          </div>
+          ${
+            !inv
+              ? `<div class="form-group">
+                  <label>Chọn quỹ vận động <span class="req">*</span></label>
+                  <select name="fee_category_id">${funds.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")}</select>
+                </div>`
+              : ""
+          }
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label>Số tiền đã chuyển (VNĐ) <span class="req">*</span></label>
+              <input name="amount" type="number" step="100" min="1" value="${inv ? escapeHtml(inv.remaining_amount) : "200000"}" required />
+              <span class="field-error" data-error-for="amount"></span>
+            </div>
+            <div class="form-group">
+              <label>Mã tham chiếu giao dịch ngân hàng <span class="req">*</span></label>
+              <input name="reference_code" type="text" placeholder="Ví dụ: FT2633199988" required />
+              <span class="field-error" data-error-for="reference_code"></span>
+            </div>
+          </div>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" id="res-tr-cancel">Hủy</button>
+        <button type="submit" form="res-tr-form" class="btn btn-primary">Gửi thông tin đối soát</button>
+      `,
+    });
+    document.getElementById("res-tr-cancel").onclick = closeModal;
+    const form = document.getElementById("res-tr-form");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+      try {
+        const res = await apiRequest("/api/payments/transfer", {
+          method: "POST",
+          body: {
+            invoice_id: inv ? inv.id : null,
+            fee_category_id: inv ? inv.fee_category_id : form.fee_category_id.value,
+            amount: form.amount.value,
+            reference_code: form.reference_code.value,
+          },
+        });
+        closeModal();
+        showToast(res.message, "success");
+        renderResidentBillingView(container, user);
+      } catch (err) {
+        showFormError(form, err.message, err.field);
+      }
+    };
+  }
+}

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlueMoon AMS — Hệ thống Quản lý Thu phí & Nhân khẩu Chung cư</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f2342'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-weight='700' font-size='28'%3EBM%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <!-- Màn hình Đăng nhập / Đăng ký (UC001, UC002) -->
+  <section id="auth-view" class="auth-wrapper" hidden>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-badge">BM</div>
+        <div>
+          <p class="brand-eyebrow">Chung cư BlueMoon • Ngã tư Văn Phú</p>
+          <h1>Hệ thống Quản lý Thu phí &amp; Nhân khẩu</h1>
+          <p class="brand-desc">
+            Nền tảng số hóa nghiệp vụ Ban Quản trị, Thủ quỹ / Kế toán và Cư dân cho quy mô 30 tầng, 500–1.000 hộ dân theo chuẩn SRS v1.0.
+          </p>
+        </div>
+        <ul class="brand-highlights">
+          <li>Tính phí tự động theo diện tích m² với độ chính xác tuyệt đối</li>
+          <li>Thu phí nhanh tại quầy ≤ 3 bước, đối soát chuyển khoản &amp; chốt sổ công nợ</li>
+          <li>Quản lý hộ khẩu, nhân khẩu, tạm trú/tạm vắng &amp; quy trình duyệt Maker–Checker</li>
+          <li>Báo cáo tài chính &amp; trích xuất danh sách cử tri, tiêm phòng cho Chính quyền</li>
+        </ul>
+        <div class="demo-box">
+          <div class="demo-title">Tài khoản trải nghiệm nhanh (Mật khẩu: <code>BlueMoon@2026</code>)</div>
+          <div class="demo-buttons">
+            <button type="button" class="btn btn-demo" data-demo-user="admin_bqt">Ban Quản trị</button>
+            <button type="button" class="btn btn-demo" data-demo-user="thuquy">Thủ quỹ / Kế toán</button>
+            <button type="button" class="btn btn-demo" data-demo-user="cudan1201">Cư dân căn 1201</button>
+            <button type="button" class="btn btn-demo" data-demo-user="cudan1202">Cư dân căn 1202</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="auth-form-panel">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true">Đăng nhập</button>
+          <button type="button" class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">Đăng ký tài khoản</button>
+        </div>
+
+        <form id="login-form" class="form-stack" novalidate>
+          <div id="login-alert" class="form-alert" hidden></div>
+          <div class="form-group">
+            <label for="login-username">Tên đăng nhập <span class="req">*</span></label>
+            <input id="login-username" name="username" type="text" autocomplete="username" placeholder="Ví dụ: admin_bqt, thuquy, cudan1201" required />
+            <span class="field-error" data-error-for="username"></span>
+          </div>
+          <div class="form-group">
+            <label for="login-password">Mật khẩu <span class="req">*</span></label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" required />
+            <span class="field-error" data-error-for="password"></span>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="login-submit-btn">Đăng nhập hệ thống</button>
+          <p class="form-hint">Lưu ý bảo mật: Tài khoản sẽ tự động khóa nếu nhập sai mật khẩu 5 lần liên tiếp.</p>
+        </form>
+
+        <form id="register-form" class="form-stack" hidden novalidate>
+          <div id="register-alert" class="form-alert" hidden></div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="reg-username">Tên đăng nhập <span class="req">*</span></label>
+              <input id="reg-username" name="username" type="text" placeholder="Tối thiểu 4 ký tự" required />
+              <span class="field-error" data-error-for="username"></span>
+            </div>
+            <div class="form-group">
+              <label for="reg-fullname">Họ và tên <span class="req">*</span></label>
+              <input id="reg-fullname" name="full_name" type="text" placeholder="Nguyễn Văn A" required />
+              <span class="field-error" data-error-for="full_name"></span>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="reg-household">Mã hộ / Số căn hộ</label>
+              <input id="reg-household" name="household_code" type="text" placeholder="Ví dụ: H1201 hoặc 1201" />
+              <span class="field-error" data-error-for="household_code"></span>
+            </div>
+            <div class="form-group">
+              <label for="reg-phone">Số điện thoại</label>
+              <input id="reg-phone" name="phone" type="tel" placeholder="0912345678" />
+              <span class="field-error" data-error-for="phone"></span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="reg-email">Email liên hệ</label>
+            <input id="reg-email" name="email" type="email" placeholder="ten@bluemoon.vn" />
+            <span class="field-error" data-error-for="email"></span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="reg-password">Mật khẩu <span class="req">*</span></label>
+              <input id="reg-password" name="password" type="password" placeholder="Tối thiểu 8 ký tự mạnh" required />
+              <span class="field-error" data-error-for="password"></span>
+            </div>
+            <div class="form-group">
+              <label for="reg-confirm">Xác nhận mật khẩu <span class="req">*</span></label>
+              <input id="reg-confirm" name="confirm_password" type="password" placeholder="Nhập lại mật khẩu" required />
+              <span class="field-error" data-error-for="confirm_password"></span>
+            </div>
+          </div>
+          <p class="form-hint">Mật khẩu phải gồm ít nhất 8 ký tự: chữ hoa, chữ thường, chữ số và ký tự đặc biệt. Tài khoản mới sẽ chờ BQT phê duyệt trước khi truy cập.</p>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="register-submit-btn">Gửi yêu cầu đăng ký</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Giao diện chính sau khi đăng nhập -->
+  <div id="app-view" class="app-shell" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="Điều hướng chính">
+      <div class="sidebar-header">
+        <div class="sidebar-logo">BM</div>
+        <div>
+          <div class="sidebar-title">BlueMoon AMS</div>
+          <div class="sidebar-sub">Phiên bản 1.0</div>
+        </div>
+        <button type="button" id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Đóng menu">&times;</button>
+      </div>
+      <nav id="sidebar-nav" class="sidebar-nav"></nav>
+      <div class="sidebar-footer">
+        <div class="user-chip" id="sidebar-user-chip">
+          <div class="user-avatar" id="user-avatar">BM</div>
+          <div class="user-meta">
+            <div class="user-name" id="user-fullname">—</div>
+            <div class="user-role" id="user-role-label">—</div>
+          </div>
+        </div>
+        <button type="button" id="logout-btn" class="btn btn-ghost-light btn-sm btn-block">Đăng xuất</button>
+      </div>
+    </aside>
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="sidebar-open-btn" class="icon-btn mobile-only" aria-label="Mở menu">☰</button>
+          <div>
+            <h2 id="page-title" class="page-title">Tổng quan hệ thống</h2>
+            <p id="page-subtitle" class="page-subtitle">Chung cư BlueMoon — Ngã tư Văn Phú</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="topbar-role-badge" class="badge badge-info"></span>
+          <a href="#notifications" class="btn btn-outline btn-sm" id="topbar-noti-btn">Thông báo</a>
+          <a href="#profile" class="btn btn-outline btn-sm" id="topbar-profile-btn">Hồ sơ</a>
+        </div>
+      </header>
+
+      <main id="main-content" class="main-content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Modal dùng chung cho nhập liệu, chi tiết và xem biên lai -->
+  <dialog id="app-modal" class="app-dialog" aria-labelledby="app-modal-title">
+    <div class="dialog-box">
+      <div class="dialog-header">
+        <h3 id="app-modal-title">Tiêu đề</h3>
+        <button type="button" class="icon-btn" id="app-modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <div id="app-modal-body" class="dialog-body"></div>
+      <div id="app-modal-footer" class="dialog-footer"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal xác nhận hành động quan trọng -->
+  <dialog id="confirm-modal" class="app-dialog app-dialog-sm" aria-labelledby="confirm-modal-title">
+    <div class="dialog-box">
+      <div class="dialog-header">
+        <h3 id="confirm-modal-title">Xác nhận thao tác</h3>
+        <button type="button" class="icon-btn" id="confirm-modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <div id="confirm-modal-body" class="dialog-body"></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-outline" id="confirm-cancel-btn">Hủy bỏ</button>
+        <button type="button" class="btn btn-primary" id="confirm-ok-btn">Xác nhận</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Vùng hiển thị thông báo nổi (Toast) -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Vùng in biên lai / báo cáo -->
+  <div id="print-area" class="print-area"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

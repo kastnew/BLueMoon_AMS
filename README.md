@@ -57,3 +57,15 @@ Xem chi tiết tại [`database/bluemoon_schema.sql`](database/bluemoon_schema.s
    mvn clean test
    mvn exec:java -Dexec.mainClass="com.bluemoon.Main"
    ```
+
+---
+
+## 5. Phiên bản Web Application (`bluemoon-web/`)
+
+Bên cạnh ứng dụng Desktop Java Swing, dự án cung cấp đầy đủ **ứng dụng Web hiện đại (`bluemoon-web/`)** triển khai trọn vẹn **20 Use Case (`UC001`–`UC020`)** và **14 bảng CSDL** (SQLite tự khởi tạo + dữ liệu mẫu sẵn sàng chạy trên mọi máy chỉ với Python 3.10+, không cần cài MySQL/Node.js).
+
+- **Chạy nhanh 1 bước:**
+  - Windows: mở thư mục `bluemoon-web` và chạy `start_windows.bat`
+  - macOS / Linux: chạy `bash bluemoon-web/start_unix.sh`
+- **Truy cập:** `http://127.0.0.1:8000` (Tài khoản mẫu: `admin_bqt`, `thuquy`, `cudan1201`, `cudan1202` — mật khẩu `BlueMoon@2026`).
+- **Tài liệu cài đặt, cấu trúc thư mục và kiểm thử chi tiết:** Xem [`bluemoon-web/README.md`](bluemoon-web/README.md).
