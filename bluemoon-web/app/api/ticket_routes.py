@@ -1,9 +1,9 @@
-"""API Routes cho Yêu cầu / Phản ánh Ticket (UC008 - UC009)."""
+"""API Routes cho Yêu cầu / Phản ánh Ticket & Chứng từ đính kèm (UC008 - UC009)."""
 
 from __future__ import annotations
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
 from app.api.helpers import get_current_user, handle_errors, paginate_params, read_json_body
@@ -33,6 +33,14 @@ async def api_get_ticket(request: Request) -> JSONResponse:
 
 
 @handle_errors
+async def api_get_ticket_attachment(request: Request) -> FileResponse:
+    user = get_current_user(request)
+    tid = int(request.path_params["id"])
+    filename, fp = ticket_service.get_ticket_attachment(user, tid)
+    return FileResponse(str(fp), filename=filename)
+
+
+@handle_errors
 async def api_create_ticket(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
@@ -46,7 +54,15 @@ async def api_process_ticket(request: Request) -> JSONResponse:
     tid = int(request.path_params["id"])
     data = await read_json_body(request)
     apply_changes = bool(data.get("apply_changes", True))
-    t = ticket_service.process_ticket(user, tid, data.get("decision"), data.get("response"), apply_changes=apply_changes)
+    force_overwrite = bool(data.get("force_overwrite", False))
+    t = ticket_service.process_ticket(
+        user,
+        tid,
+        data.get("decision"),
+        data.get("response"),
+        apply_changes=apply_changes,
+        force_overwrite=force_overwrite,
+    )
     return JSONResponse({"ticket": t, "message": "Đã xử lý và phản hồi yêu cầu."})
 
 
@@ -54,5 +70,6 @@ routes = [
     Route("/api/tickets", api_list_tickets, methods=["GET"]),
     Route("/api/tickets", api_create_ticket, methods=["POST"]),
     Route("/api/tickets/{id:int}", api_get_ticket, methods=["GET"]),
+    Route("/api/tickets/{id:int}/attachment", api_get_ticket_attachment, methods=["GET"]),
     Route("/api/tickets/{id:int}/process", api_process_ticket, methods=["POST"]),
 ]

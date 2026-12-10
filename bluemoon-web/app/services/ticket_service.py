@@ -1,13 +1,28 @@
-"""Tầng Service xử lý Yêu cầu / Phản ánh Ticket & Maker-Checker (UC008 - UC009)."""
+"""Tầng Service xử lý Yêu cầu / Phản ánh Ticket, Maker-Checker đối chiếu cũ/mới & Chứng từ (UC008 - UC009)."""
 
 from __future__ import annotations
 
+import base64
 import json
+import uuid
 from datetime import date
+from pathlib import Path
 from typing import Any
 
-from app.core.config import ROLE_ADMIN, ROLE_RESIDENT
-from app.core.formatting import calculate_age_on, local_now_iso, parse_date, validate_cccd
+from app.core.config import (
+    ALLOWED_ATTACHMENT_EXTS,
+    MAX_ATTACHMENT_BYTES,
+    ROLE_ADMIN,
+    ROLE_RESIDENT,
+    get_upload_dir,
+)
+from app.core.formatting import (
+    calculate_age_on,
+    local_now_iso,
+    parse_date,
+    validate_cccd,
+    validate_phone,
+)
 from app.core.security import (
     ConflictError,
     ForbiddenError,
@@ -16,13 +31,106 @@ from app.core.security import (
     require_active_user,
     require_role,
 )
+from app.dao import base_dao, billing_dao, household_dao, ticket_dao
 from app.db.database import db_session, transaction
-from app.services.household_service import create_residence_record_in_tx, create_resident_in_tx
+from app.services.household_service import (
+    create_residence_record_in_tx,
+    create_resident_in_tx,
+    update_household_in_tx,
+    update_resident_in_tx,
+)
 from app.services.notification_service import publish_event_notification
 from app.services.system_service import log_action, log_action_safe
 
 VALID_TICKET_TYPES = {"SAI_PHI", "NHAN_KHAU", "HO_CAN_HO", "TAM_TRU_TAM_VANG", "KHAC"}
 VALID_DECISIONS = {"APPROVED", "REJECTED", "NEED_INFO"}
+
+FIELD_LABELS = {
+    "full_name": "Họ và tên",
+    "date_of_birth": "Ngày sinh",
+    "gender": "Giới tính",
+    "id_number": "Số CCCD",
+    "relationship": "Quan hệ với chủ hộ",
+    "status": "Trạng thái cư trú",
+    "phone": "Số điện thoại hộ",
+    "head_resident_id": "Chủ hộ (ID)",
+}
+
+
+def _save_attachment(name: str | None, b64_data: str | None) -> tuple[str | None, str | None]:
+    if not b64_data or not str(b64_data).strip():
+        return None, None
+    safe_name = Path((name or "chung_tu.pdf").strip()).name
+    ext = Path(safe_name).suffix.lower()
+    if ext not in ALLOWED_ATTACHMENT_EXTS:
+        raise ValidationError(
+            "Chứng từ đính kèm chỉ hỗ trợ định dạng JPG, JPEG, PNG hoặc PDF.",
+            field="attachment",
+        )
+    cleaned = str(b64_data).strip()
+    if "," in cleaned and cleaned.startswith("data:"):
+        cleaned = cleaned.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(cleaned)
+    except Exception as exc:
+        raise ValidationError("Dữ liệu tệp đính kèm không hợp lệ.", field="attachment") from exc
+    if len(raw) == 0:
+        raise ValidationError("Tệp đính kèm rỗng.", field="attachment")
+    if len(raw) > MAX_ATTACHMENT_BYTES:
+        raise ValidationError("Dung lượng chứng từ không được vượt quá 5 MB.", field="attachment")
+
+    stored_name = f"tk_{uuid.uuid4().hex[:12]}{ext}"
+    dest = get_upload_dir() / stored_name
+    dest.write_bytes(raw)
+    return safe_name, stored_name
+
+
+def _build_comparison(conn: Any, proposed: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
+    """So sánh dữ liệu cũ (lúc gửi), đề xuất mới và giá trị hiện tại trong CSDL (UC009 luồng 1 & 2b)."""
+    if not isinstance(proposed, dict):
+        return [], False
+    action = (proposed.get("action") or "").upper()
+    orig = proposed.get("original_data")
+    if not isinstance(orig, dict):
+        return [], False
+
+    current_record: dict[str, Any] | None = None
+    compare_keys: list[str] = []
+    if action == "UPDATE_RESIDENT" and proposed.get("resident_id"):
+        current_record = household_dao.find_resident_by_id(conn, int(proposed["resident_id"]))
+        compare_keys = ["full_name", "date_of_birth", "gender", "id_number", "relationship", "status"]
+    elif action == "UPDATE_HOUSEHOLD" and proposed.get("household_id"):
+        current_record = household_dao.find_household_by_id(conn, int(proposed["household_id"]))
+        compare_keys = ["phone", "head_resident_id"]
+    else:
+        return [], False
+
+    diffs: list[dict[str, Any]] = []
+    has_conflict = False
+    for k in compare_keys:
+        if k not in proposed and k not in orig:
+            continue
+        old_val = orig.get(k)
+        new_val = proposed.get(k, old_val)
+        cur_val = current_record.get(k) if current_record else None
+        old_s = "" if old_val is None else str(old_val)
+        new_s = "" if new_val is None else str(new_val)
+        cur_s = "" if cur_val is None else str(cur_val)
+        changed_since_submit = current_record is not None and cur_s != old_s
+        if changed_since_submit:
+            has_conflict = True
+        if old_s != new_s or changed_since_submit:
+            diffs.append(
+                {
+                    "field": k,
+                    "label": FIELD_LABELS.get(k, k),
+                    "old_value": old_s,
+                    "new_value": new_s,
+                    "current_value": cur_s,
+                    "changed_since_submit": changed_since_submit,
+                }
+            )
+    return diffs, has_conflict
 
 
 def list_tickets(
@@ -59,41 +167,18 @@ def list_tickets(
 
     where_sql = " AND ".join(where)
     offset = max(0, (page - 1) * page_size)
+    pending_where = "SELECT COUNT(*) FROM tickets WHERE status IN ('PENDING', 'NEED_INFO')" + (
+        " AND household_id = ?" if user["role"] == ROLE_RESIDENT else ""
+    )
+    pending_params = [user["household_id"]] if user["role"] == ROLE_RESIDENT else []
 
     with db_session() as conn:
-        total = conn.execute(
-            f"""
-            SELECT COUNT(*) FROM tickets t
-            JOIN households h ON h.id = t.household_id
-            JOIN apartments a ON a.id = h.apartment_id
-            WHERE {where_sql}
-            """,
-            params,
-        ).fetchone()[0]
-        pending_count = conn.execute(
-            "SELECT COUNT(*) FROM tickets WHERE status IN ('PENDING', 'NEED_INFO')"
-            + (" AND household_id = ?" if user["role"] == ROLE_RESIDENT else ""),
-            [user["household_id"]] if user["role"] == ROLE_RESIDENT else [],
-        ).fetchone()[0]
-        rows = conn.execute(
-            f"""
-            SELECT t.*, h.household_code, a.apartment_number,
-                   au.full_name AS author_name, hu.full_name AS handler_name
-            FROM tickets t
-            JOIN households h ON h.id = t.household_id
-            JOIN apartments a ON a.id = h.apartment_id
-            LEFT JOIN users au ON au.id = t.author_id
-            LEFT JOIN users hu ON hu.id = t.handler_id
-            WHERE {where_sql}
-            ORDER BY CASE WHEN t.status = 'PENDING' THEN 0 WHEN t.status = 'NEED_INFO' THEN 1 ELSE 2 END, t.id DESC
-            LIMIT ? OFFSET ?
-            """,
-            [*params, page_size, offset],
-        ).fetchall()
+        total, pending_count, rows = ticket_dao.list_tickets_paginated(
+            conn, where_sql, params, pending_where, pending_params, page_size, offset
+        )
 
     items = []
-    for r in rows:
-        d = dict(r)
+    for d in rows:
         if d.get("proposed_data"):
             try:
                 d["proposed_json"] = json.loads(d["proposed_data"])
@@ -101,6 +186,7 @@ def list_tickets(
                 d["proposed_json"] = None
         else:
             d["proposed_json"] = None
+        d["has_attachment"] = bool(d.get("attachment_path"))
         items.append(d)
 
     return {
@@ -115,36 +201,47 @@ def list_tickets(
 def get_ticket_detail(actor: dict[str, Any] | None, ticket_id: int) -> dict[str, Any]:
     user = require_active_user(actor)
     with db_session() as conn:
-        row = conn.execute(
-            """
-            SELECT t.*, h.household_code, a.apartment_number,
-                   au.full_name AS author_name, hu.full_name AS handler_name
-            FROM tickets t
-            JOIN households h ON h.id = t.household_id
-            JOIN apartments a ON a.id = h.apartment_id
-            LEFT JOIN users au ON au.id = t.author_id
-            LEFT JOIN users hu ON hu.id = t.handler_id
-            WHERE t.id = ?
-            """,
-            (ticket_id,),
-        ).fetchone()
+        row = ticket_dao.find_ticket_detail(conn, ticket_id)
+        if not row:
+            raise NotFoundError(f"Không tìm thấy yêu cầu #{ticket_id}.")
+        if user["role"] == ROLE_RESIDENT and int(row["household_id"]) != int(user.get("household_id") or -1):
+            log_action_safe(user["id"], "ACCESS_DENIED", f"ticket:{ticket_id}", "CROSS_HOUSEHOLD_TICKET", is_alert=True)
+            raise ForbiddenError("Cư dân chỉ được xem phản ánh của hộ gia đình mình.")
+        if user["role"] not in (ROLE_ADMIN, ROLE_RESIDENT):
+            raise ForbiddenError("Bạn không có quyền xem chi tiết yêu cầu này.")
+
+        if row.get("proposed_data"):
+            try:
+                row["proposed_json"] = json.loads(row["proposed_data"])
+            except Exception:
+                row["proposed_json"] = None
+        else:
+            row["proposed_json"] = None
+
+        diffs, has_conflict = _build_comparison(conn, row["proposed_json"])
+        row["diff_fields"] = diffs
+        row["has_conflict"] = has_conflict
+        row["has_attachment"] = bool(row.get("attachment_path"))
+    return row
+
+
+def get_ticket_attachment(actor: dict[str, Any] | None, ticket_id: int) -> tuple[str, Path]:
+    user = require_active_user(actor)
+    with db_session() as conn:
+        row = ticket_dao.find_ticket_by_id(conn, ticket_id)
     if not row:
         raise NotFoundError(f"Không tìm thấy yêu cầu #{ticket_id}.")
     if user["role"] == ROLE_RESIDENT and int(row["household_id"]) != int(user.get("household_id") or -1):
-        log_action_safe(user["id"], "ACCESS_DENIED", f"ticket:{ticket_id}", "CROSS_HOUSEHOLD_TICKET", is_alert=True)
-        raise ForbiddenError("Cư dân chỉ được xem phản ánh của hộ gia đình mình.")
+        log_action_safe(user["id"], "ACCESS_DENIED", f"ticket_attachment:{ticket_id}", "CROSS_HOUSEHOLD", is_alert=True)
+        raise ForbiddenError("Bạn không có quyền xem chứng từ của hộ gia đình khác.")
     if user["role"] not in (ROLE_ADMIN, ROLE_RESIDENT):
-        raise ForbiddenError("Bạn không có quyền xem chi tiết yêu cầu này.")
-
-    d = dict(row)
-    if d.get("proposed_data"):
-        try:
-            d["proposed_json"] = json.loads(d["proposed_data"])
-        except Exception:
-            d["proposed_json"] = None
-    else:
-        d["proposed_json"] = None
-    return d
+        raise ForbiddenError("Bạn không có quyền tải chứng từ này.")
+    if not row.get("attachment_path"):
+        raise NotFoundError("Yêu cầu này không có chứng từ đính kèm.")
+    fp = get_upload_dir() / row["attachment_path"]
+    if not fp.exists():
+        raise NotFoundError("Tệp chứng từ không còn tồn tại trên máy chủ.")
+    return (row.get("attachment_name") or fp.name), fp
 
 
 # --- UC008: Cư dân gửi yêu cầu / phản ánh (Maker) ---
@@ -164,10 +261,11 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
     if not content:
         raise ValidationError("Vui lòng nhập Nội dung chi tiết.", field="content")
 
+    att_name, att_path = _save_attachment(data.get("attachment_name"), data.get("attachment_data_b64"))
+
     proposed_raw = data.get("proposed_data")
     proposed_str: str | None = None
     if isinstance(proposed_raw, dict) and proposed_raw:
-        # Kiểm tra cấu trúc đề xuất nếu là NHAN_KHAU hoặc TAM_TRU_TAM_VANG
         action = (proposed_raw.get("action") or "").strip().upper()
         if ttype == "NHAN_KHAU" and action == "ADD_RESIDENT":
             p_name = (proposed_raw.get("full_name") or "").strip()
@@ -189,15 +287,84 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
                 "status": (proposed_raw.get("status") or "THUONG_TRU").strip().upper(),
             }
             proposed_str = json.dumps(proposed_clean, ensure_ascii=False)
+
+        elif ttype == "NHAN_KHAU" and action == "UPDATE_RESIDENT":
+            try:
+                res_id = int(proposed_raw.get("resident_id"))
+            except (TypeError, ValueError) as exc:
+                raise ValidationError("Vui lòng chọn nhân khẩu cần sửa.", field="proposed_resident_id") from exc
+            with db_session() as conn:
+                cur_res = household_dao.find_resident_by_id(conn, res_id)
+                if not cur_res or int(cur_res["household_id"]) != int(hh_id):
+                    raise ForbiddenError("Nhân khẩu được chọn không thuộc hộ gia đình của bạn.")
+            p_name = (proposed_raw.get("full_name") or cur_res["full_name"]).strip()
+            if len(p_name) < 2:
+                raise ValidationError("Họ và tên nhân khẩu đề xuất không hợp lệ.", field="proposed_full_name")
+            dob = parse_date(
+                proposed_raw.get("date_of_birth") or cur_res["date_of_birth"],
+                field="proposed_date_of_birth",
+                required=True,
+            )
+            assert dob is not None
+            if dob > date.today():
+                raise ValidationError("Ngày sinh không được ở tương lai.", field="proposed_date_of_birth")
+            age = calculate_age_on(dob, date.today())
+            raw_cccd = proposed_raw.get("id_number") if "id_number" in proposed_raw else cur_res.get("id_number")
+            cccd = validate_cccd(raw_cccd, required=(age >= 14), field="proposed_id_number")
+            proposed_clean = {
+                "action": "UPDATE_RESIDENT",
+                "resident_id": res_id,
+                "full_name": p_name,
+                "date_of_birth": dob.isoformat(),
+                "gender": (proposed_raw.get("gender") or cur_res.get("gender") or "Nam").strip(),
+                "id_number": cccd,
+                "relationship": (proposed_raw.get("relationship") or cur_res.get("relationship") or "Thành viên").strip(),
+                "status": (proposed_raw.get("status") or cur_res.get("status") or "THUONG_TRU").strip().upper(),
+                "original_data": {
+                    "full_name": cur_res["full_name"],
+                    "date_of_birth": cur_res.get("date_of_birth") or "",
+                    "gender": cur_res.get("gender") or "",
+                    "id_number": cur_res.get("id_number") or "",
+                    "relationship": cur_res.get("relationship") or "",
+                    "status": cur_res.get("status") or "",
+                },
+            }
+            proposed_str = json.dumps(proposed_clean, ensure_ascii=False)
+
+        elif ttype == "HO_CAN_HO" and action == "UPDATE_HOUSEHOLD":
+            with db_session() as conn:
+                cur_hh = household_dao.find_household_by_id(conn, int(hh_id))
+                if not cur_hh:
+                    raise NotFoundError("Không tìm thấy hộ gia đình.")
+                new_phone = validate_phone(
+                    proposed_raw.get("phone") if "phone" in proposed_raw else cur_hh.get("phone"),
+                    field="proposed_phone",
+                )
+                new_head = cur_hh.get("head_resident_id")
+                if proposed_raw.get("head_resident_id") not in (None, ""):
+                    new_head = int(proposed_raw["head_resident_id"])
+                    head_res = household_dao.find_resident_by_id(conn, new_head)
+                    if not head_res or int(head_res["household_id"]) != int(hh_id):
+                        raise ForbiddenError("Chủ hộ đề xuất không thuộc hộ gia đình của bạn.")
+            proposed_clean = {
+                "action": "UPDATE_HOUSEHOLD",
+                "household_id": int(hh_id),
+                "phone": new_phone,
+                "head_resident_id": new_head,
+                "original_data": {
+                    "phone": cur_hh.get("phone") or "",
+                    "head_resident_id": cur_hh.get("head_resident_id"),
+                },
+            }
+            proposed_str = json.dumps(proposed_clean, ensure_ascii=False)
+
         elif ttype == "TAM_TRU_TAM_VANG" and action == "REGISTER_RESIDENCE":
             try:
                 res_id = int(proposed_raw.get("resident_id"))
             except (TypeError, ValueError) as exc:
                 raise ValidationError("Vui lòng chọn nhân khẩu thuộc hộ.", field="proposed_resident_id") from exc
             with db_session() as conn:
-                res_row = conn.execute(
-                    "SELECT id, household_id FROM residents WHERE id = ?", (res_id,)
-                ).fetchone()
+                res_row = household_dao.find_resident_by_id(conn, res_id)
                 if not res_row or int(res_row["household_id"]) != int(hh_id):
                     raise ForbiddenError("Nhân khẩu được chọn không thuộc hộ gia đình của bạn.")
             rtype = (proposed_raw.get("type") or "TAM_TRU").strip().upper()
@@ -211,35 +378,58 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
             proposed_clean = {
                 "action": "REGISTER_RESIDENCE",
                 "resident_id": res_id,
+                "resident_name": res_row["full_name"],
                 "type": rtype,
                 "from_date": fdate.isoformat(),
                 "to_date": tdate.isoformat(),
+                "address": (proposed_raw.get("address") or "").strip() or None,
                 "reason": (proposed_raw.get("reason") or content).strip(),
+            }
+            proposed_str = json.dumps(proposed_clean, ensure_ascii=False)
+
+        elif ttype == "SAI_PHI" and proposed_raw.get("invoice_id") not in (None, ""):
+            inv_id = int(proposed_raw["invoice_id"])
+            with db_session() as conn:
+                inv = base_dao.fetch_one(
+                    conn,
+                    """
+                    SELECT i.*, fc.name AS fee_name
+                    FROM invoices i JOIN fee_categories fc ON fc.id = i.fee_category_id
+                    WHERE i.id = ?
+                    """,
+                    (inv_id,),
+                )
+                if not inv or int(inv["household_id"]) != int(hh_id):
+                    raise ForbiddenError("Khoản phí phản ánh không thuộc hộ gia đình của bạn.")
+            proposed_clean = {
+                "action": "DISPUTE_FEE",
+                "invoice_id": inv_id,
+                "billing_month": inv["billing_month"],
+                "fee_name": inv["fee_name"],
+                "amount": inv["amount"],
+                "paid_amount": inv["paid_amount"],
             }
             proposed_str = json.dumps(proposed_clean, ensure_ascii=False)
         else:
             proposed_str = json.dumps(proposed_raw, ensure_ascii=False)
 
     with db_session() as conn:
-        dup = conn.execute(
-            """
-            SELECT id FROM tickets
-            WHERE household_id = ? AND type = ? AND LOWER(title) = LOWER(?) AND status IN ('PENDING', 'NEED_INFO')
-            """,
-            (hh_id, ttype, title),
-        ).fetchone()
-        if dup:
+        if ticket_dao.find_duplicate_open_ticket(conn, int(hh_id), ttype, title):
             raise ConflictError("Đã tồn tại yêu cầu tương tự đang chờ Ban Quản trị xử lý.", field="title")
 
     with transaction() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO tickets (type, title, content, household_id, author_id, proposed_data, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
-            """,
-            (ttype, title, content, hh_id, resident["id"], proposed_str, local_now_iso()),
+        tid = ticket_dao.insert_ticket(
+            conn,
+            ttype=ttype,
+            title=title,
+            content=content,
+            household_id=int(hh_id),
+            author_id=int(resident["id"]),
+            proposed_data=proposed_str,
+            attachment_name=att_name,
+            attachment_path=att_path,
+            created_at=local_now_iso(),
         )
-        tid = int(cur.lastrowid)
         log_action(conn, resident["id"], "TICKET_CREATE", f"ticket:{tid}", ttype, is_alert=False)
         publish_event_notification(
             conn,
@@ -260,6 +450,7 @@ def process_ticket(
     decision: str | None,
     response_text: str | None,
     apply_changes: bool = True,
+    force_overwrite: bool = False,
 ) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
     dec = (decision or "").strip().upper()
@@ -272,7 +463,7 @@ def process_ticket(
         resp = "Ban Quản trị đã phê duyệt yêu cầu."
 
     with transaction() as conn:
-        ticket = conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
+        ticket = ticket_dao.find_ticket_by_id(conn, ticket_id)
         if not ticket:
             raise NotFoundError(f"Không tìm thấy yêu cầu #{ticket_id}.")
         if ticket["status"] in ("APPROVED", "REJECTED"):
@@ -285,23 +476,34 @@ def process_ticket(
             except Exception:
                 pdata = None
             if isinstance(pdata, dict):
+                _, has_conflict = _build_comparison(conn, pdata)
+                if has_conflict and not force_overwrite:
+                    raise ConflictError(
+                        "Hồ sơ gốc đã thay đổi kể từ lúc cư dân gửi yêu cầu (UC009 luồng 2b). "
+                        "Vui lòng đối chiếu lại dữ liệu hiện tại trước khi xác nhận ghi đè."
+                    )
+
                 action = (pdata.get("action") or "").upper()
                 if action == "ADD_RESIDENT":
                     pdata_copy = dict(pdata)
                     pdata_copy["household_id"] = ticket["household_id"]
                     created_res = create_resident_in_tx(conn, int(admin["id"]), pdata_copy)
                     applied_note = f" (Đã tự động thêm nhân khẩu: {created_res['full_name']})"
+                elif action == "UPDATE_RESIDENT":
+                    pdata_copy = dict(pdata)
+                    pdata_copy["household_id"] = ticket["household_id"]
+                    pdata_copy["change_reason"] = f"Phê duyệt yêu cầu #{ticket_id}: {ticket['title']}"
+                    updated_res = update_resident_in_tx(conn, int(admin["id"]), int(pdata["resident_id"]), pdata_copy)
+                    applied_note = f" (Đã tự động cập nhật nhân khẩu: {updated_res['full_name']})"
+                elif action == "UPDATE_HOUSEHOLD":
+                    updated_hh = update_household_in_tx(conn, int(admin["id"]), int(ticket["household_id"]), pdata)
+                    applied_note = f" (Đã tự động cập nhật thông tin hộ: {updated_hh['household_code']})"
                 elif action == "REGISTER_RESIDENCE":
                     created_rec = create_residence_record_in_tx(conn, int(admin["id"]), pdata)
                     applied_note = f" (Đã tự động cập nhật hồ sơ {created_rec['type']})"
 
-        conn.execute(
-            """
-            UPDATE tickets
-            SET status = ?, response = ?, handler_id = ?, responded_at = ?
-            WHERE id = ?
-            """,
-            (dec, resp + applied_note, admin["id"], local_now_iso(), ticket_id),
+        ticket_dao.update_ticket_decision(
+            conn, ticket_id, dec, resp + applied_note, int(admin["id"]), local_now_iso()
         )
         log_action(conn, admin["id"], "TICKET_PROCESS", f"ticket:{ticket_id}", dec, is_alert=False)
         publish_event_notification(

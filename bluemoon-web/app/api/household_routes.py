@@ -141,6 +141,7 @@ async def api_list_residence_records(request: Request) -> JSONResponse:
         user,
         rtype=request.query_params.get("type"),
         keyword=request.query_params.get("keyword"),
+        validity=request.query_params.get("validity"),
         page=page,
         page_size=page_size,
     )
@@ -156,13 +157,23 @@ async def api_create_residence_record(request: Request) -> JSONResponse:
 
 
 @handle_errors
+async def api_update_residence_record(request: Request) -> JSONResponse:
+    user = get_current_user(request)
+    rec_id = int(request.path_params["id"])
+    data = await read_json_body(request)
+    rec = household_service.update_residence_record(user, rec_id, data)
+    return JSONResponse({"record": rec, "message": "Đã cập nhật hồ sơ tạm trú / tạm vắng."})
+
+
+@handle_errors
 async def api_import_template(request: Request) -> Response:
     user = get_current_user(request)
     dt = request.path_params["data_type"]
-    filename, content = household_service.get_import_template(user, dt)
+    fmt = request.query_params.get("format") or "csv"
+    filename, content_bytes, media_type = household_service.get_import_template(user, dt, fmt=fmt)
     return Response(
-        content.encode("utf-8"),
-        media_type="text/csv; charset=utf-8",
+        content_bytes,
+        media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
@@ -171,7 +182,12 @@ async def api_import_template(request: Request) -> Response:
 async def api_import_preview(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
-    res = household_service.preview_import(user, data.get("data_type") or "", data.get("csv_text") or "")
+    res = household_service.preview_import(
+        user,
+        data.get("data_type") or "",
+        csv_text=data.get("csv_text") or "",
+        xlsx_base64=data.get("xlsx_base64"),
+    )
     return JSONResponse(res)
 
 
@@ -183,7 +199,8 @@ async def api_import_confirm(request: Request) -> JSONResponse:
         user,
         data.get("data_type") or "",
         data.get("file_name") or "import.csv",
-        data.get("csv_text") or "",
+        csv_text=data.get("csv_text") or "",
+        xlsx_base64=data.get("xlsx_base64"),
     )
     return JSONResponse({**res, "message": f"Đã nhập thành công {res['valid_count']} bản ghi."})
 
@@ -210,6 +227,7 @@ routes = [
     Route("/api/residents/{id:int}", api_delete_resident, methods=["DELETE"]),
     Route("/api/residence-records", api_list_residence_records, methods=["GET"]),
     Route("/api/residence-records", api_create_residence_record, methods=["POST"]),
+    Route("/api/residence-records/{id:int}", api_update_residence_record, methods=["PUT"]),
     Route("/api/import/template/{data_type:str}", api_import_template, methods=["GET"]),
     Route("/api/import/preview", api_import_preview, methods=["POST"]),
     Route("/api/import/confirm", api_import_confirm, methods=["POST"]),

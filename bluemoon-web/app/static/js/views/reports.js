@@ -4,7 +4,7 @@
 
 import { apiRequest, buildQuery, downloadFile } from "../api.js";
 import { renderDonutChart, renderHorizontalBars } from "../charts.js";
-import { escapeHtml, formatDate, formatDateTime, formatVnd, printHtml, renderBadge } from "../utils.js";
+import { escapeHtml, formatBillingMonth, formatDate, formatDateTime, formatVnd, printHtml, renderBadge } from "../utils.js";
 
 export async function renderReportsView(container, { user }) {
   const isAdmin = user.role === "ADMIN_BQT";
@@ -39,13 +39,18 @@ export async function renderReportsView(container, { user }) {
         <div class="toolbar">
           <div class="toolbar-filters">
             <div class="form-group">
-              <label>Kỳ thu phí cần thống kê</label>
-              <input type="month" id="fin-month" value="2026-11" />
+              <label>Từ kỳ (Tháng)</label>
+              <input type="month" id="fin-from-month" value="2026-11" />
+            </div>
+            <div class="form-group">
+              <label>Đến kỳ (Tháng)</label>
+              <input type="month" id="fin-to-month" value="2026-11" />
             </div>
           </div>
           <div class="toolbar-actions">
+            <button type="button" class="btn btn-outline" id="fin-5y-btn">Tổng hợp 5 năm</button>
             <button type="button" class="btn btn-primary" id="fin-run-btn">Xem thống kê</button>
-            <button type="button" class="btn btn-outline" id="fin-csv-btn">Xuất CSV</button>
+            <button type="button" class="btn btn-outline" id="fin-csv-btn">Xuất CSV đầy đủ</button>
             <button type="button" class="btn btn-outline" id="fin-print-btn">In / Xuất PDF</button>
           </div>
         </div>
@@ -53,22 +58,28 @@ export async function renderReportsView(container, { user }) {
       </div>
     `;
 
+    function getFinParams() {
+      const fm = document.getElementById("fin-from-month").value || "2026-11";
+      const tm = document.getElementById("fin-to-month").value || fm;
+      return fm === tm ? { billing_month: fm } : { from_month: fm, to_month: tm };
+    }
+
     async function loadFin() {
-      const month = document.getElementById("fin-month").value || "2026-11";
-      const rep = await apiRequest(`/api/reports/financial?billing_month=${encodeURIComponent(month)}`);
+      const rep = await apiRequest(`/api/reports/financial${buildQuery(getFinParams())}`);
+      const periodText = rep.period_label || formatBillingMonth(rep.billing_month);
       const contentEl = document.getElementById("fin-report-content");
       contentEl.innerHTML = `
         <div id="fin-printable">
           <div class="kpi-grid" style="margin-bottom:16px;">
-            <div class="kpi-card"><div class="kpi-label">Tổng phải thu bắt buộc (${escapeHtml(rep.billing_month)})</div><div class="kpi-value">${formatVnd(rep.mandatory_receivable)} đ</div></div>
+            <div class="kpi-card"><div class="kpi-label">Tổng phải thu bắt buộc (${escapeHtml(periodText)})</div><div class="kpi-value">${formatVnd(rep.mandatory_receivable)} đ</div></div>
             <div class="kpi-card"><div class="kpi-label">Đã thu bắt buộc</div><div class="kpi-value text-success">${formatVnd(rep.mandatory_collected)} đ</div></div>
             <div class="kpi-card"><div class="kpi-label">Còn nợ bắt buộc</div><div class="kpi-value text-danger">${formatVnd(rep.mandatory_remaining)} đ</div></div>
-            <div class="kpi-card"><div class="kpi-label">Tổng thu Quỹ tự nguyện (lũy kế)</div><div class="kpi-value" style="color:var(--primary);">${formatVnd(rep.voluntary_total)} đ</div></div>
+            <div class="kpi-card"><div class="kpi-label">Tổng thu Quỹ tự nguyện</div><div class="kpi-value" style="color:var(--primary);">${formatVnd(rep.voluntary_total)} đ</div></div>
           </div>
 
           <div class="grid-2" style="margin-bottom:16px;">
             <div class="card">
-              <h4 style="margin:0 0 10px;">Cơ cấu thu kỳ ${escapeHtml(rep.billing_month)}</h4>
+              <h4 style="margin:0 0 10px;">Cơ cấu thu (${escapeHtml(periodText)})</h4>
               <div id="fin-donut"></div>
             </div>
             <div class="card">
@@ -154,10 +165,17 @@ export async function renderReportsView(container, { user }) {
       });
     }
 
+    document.getElementById("fin-5y-btn").onclick = () => {
+      const now = new Date();
+      const endY = now.getFullYear();
+      const endM = String(now.getMonth() + 1).padStart(2, "0");
+      document.getElementById("fin-from-month").value = `${endY - 5}-${endM}`;
+      document.getElementById("fin-to-month").value = `${endY}-${endM}`;
+      loadFin();
+    };
     document.getElementById("fin-run-btn").onclick = loadFin;
     document.getElementById("fin-csv-btn").onclick = () => {
-      const m = document.getElementById("fin-month").value || "2026-11";
-      downloadFile(`/api/reports/export?kind=FINANCIAL&billing_month=${encodeURIComponent(m)}`);
+      downloadFile(`/api/reports/export${buildQuery({ kind: "FINANCIAL", ...getFinParams() })}`);
     };
     document.getElementById("fin-print-btn").onclick = () => {
       const html = document.getElementById("fin-printable").innerHTML;

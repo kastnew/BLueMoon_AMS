@@ -780,6 +780,16 @@ export async function renderHouseholdsView(container, { user, navigate }) {
                 <option value="TAM_VANG" ${viewState.rec.type === "TAM_VANG" ? "selected" : ""}>Tạm vắng</option>
                 <option value="CHUYEN_DEN" ${viewState.rec.type === "CHUYEN_DEN" ? "selected" : ""}>Chuyển đến</option>
                 <option value="CHUYEN_DI" ${viewState.rec.type === "CHUYEN_DI" ? "selected" : ""}>Chuyển đi</option>
+                <option value="THAY_DOI" ${viewState.rec.type === "THAY_DOI" ? "selected" : ""}>Thay đổi hồ sơ</option>
+              </select>
+            </div>
+            <div class="form-group" style="min-width:170px;">
+              <label>Hiệu lực hồ sơ</label>
+              <select id="rec-validity">
+                <option value="">Tất cả</option>
+                <option value="ACTIVE" ${viewState.rec.validity === "ACTIVE" ? "selected" : ""}>Đang hiệu lực</option>
+                <option value="EXPIRING_SOON" ${viewState.rec.validity === "EXPIRING_SOON" ? "selected" : ""}>Sắp hết hạn (≤ 7 ngày)</option>
+                <option value="EXPIRED" ${viewState.rec.validity === "EXPIRED" ? "selected" : ""}>Hết hạn / Kết thúc sớm</option>
               </select>
             </div>
           </div>
@@ -794,9 +804,11 @@ export async function renderHouseholdsView(container, { user, navigate }) {
                 <th>Nhân khẩu</th>
                 <th>Hộ / Căn hộ</th>
                 <th>Loại hồ sơ</th>
-                <th>Từ ngày</th>
-                <th>Đến ngày</th>
+                <th>Từ ngày – Đến ngày</th>
+                <th>Địa chỉ tạm trú / nơi đến</th>
+                <th>Hiệu lực</th>
                 <th>Lý do / Ghi chú</th>
+                ${isAdmin ? `<th style="text-align:right;">Thao tác</th>` : ""}
               </tr>
             </thead>
             <tbody id="rec-tbody"></tbody>
@@ -817,13 +829,35 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             <td class="fw-600">${escapeHtml(rec.resident_name)}</td>
             <td>${escapeHtml(rec.household_code)} (Căn ${escapeHtml(rec.apartment_number)})</td>
             <td>${renderBadge(rec.type)}</td>
-            <td>${formatDate(rec.from_date)}</td>
-            <td>${formatDate(rec.to_date)}</td>
+            <td>${formatDate(rec.from_date)} – ${formatDate(rec.to_date)}</td>
+            <td>${escapeHtml(rec.address || "—")}</td>
+            <td>${renderBadge(rec.validity_state || rec.status)}</td>
             <td>${escapeHtml(rec.reason || "—")}</td>
+            ${
+              isAdmin
+                ? `<td>
+                    <div class="row-actions">
+                      ${
+                        (rec.type === "TAM_TRU" || rec.type === "TAM_VANG") && rec.status !== "ENDED_EARLY"
+                          ? `<button type="button" class="btn btn-outline btn-sm" data-rec-ext='${escapeHtml(JSON.stringify(rec))}'>Gia hạn</button>
+                             <button type="button" class="btn btn-danger btn-sm" data-rec-end='${escapeHtml(JSON.stringify(rec))}'>Kết thúc sớm</button>`
+                          : "—"
+                      }
+                    </div>
+                  </td>`
+                : ""
+            }
           </tr>`
             )
             .join("")
-        : `<tr><td colspan="6" class="empty-state">Chưa có hồ sơ biến động cư trú.</td></tr>`;
+        : `<tr><td colspan="${isAdmin ? 8 : 7}" class="empty-state">Chưa có hồ sơ biến động cư trú.</td></tr>`;
+
+      tbody.querySelectorAll("[data-rec-ext]").forEach((btn) => {
+        btn.onclick = () => openManageRecordModal(JSON.parse(btn.dataset.recExt), "EXTEND", loadRecs);
+      });
+      tbody.querySelectorAll("[data-rec-end]").forEach((btn) => {
+        btn.onclick = () => openManageRecordModal(JSON.parse(btn.dataset.recEnd), "END_EARLY", loadRecs);
+      });
 
       renderPagination(document.getElementById("rec-pagination"), {
         page: res.page,
@@ -849,10 +883,66 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       viewState.rec.page = 1;
       loadRecs();
     });
+    document.getElementById("rec-validity").addEventListener("change", (e) => {
+      viewState.rec.validity = e.target.value;
+      viewState.rec.page = 1;
+      loadRecs();
+    });
     const addBtn = document.getElementById("rec-add-btn");
     if (addBtn) addBtn.onclick = () => openRecordModal(loadRecs);
 
     await loadRecs();
+  }
+
+  function openManageRecordModal(rec, action, onSaved) {
+    const isExtend = action === "EXTEND";
+    openModal({
+      title: isExtend ? `Gia hạn hồ sơ — ${rec.resident_name}` : `Kết thúc sớm hồ sơ — ${rec.resident_name}`,
+      bodyHtml: `
+        <form id="rec-manage-form" class="form-stack" novalidate>
+          <div class="form-alert" hidden></div>
+          <div class="form-group">
+            <label>${isExtend ? "Ngày hết hạn mới" : "Ngày kết thúc thực tế"} <span class="req">*</span></label>
+            <input name="to_date" type="date" value="${escapeHtml(isExtend ? rec.to_date || "" : new Date().toISOString().slice(0, 10))}" required />
+            <span class="field-error" data-error-for="to_date"></span>
+          </div>
+          <div class="form-group">
+            <label>Địa chỉ tạm trú / nơi đến</label>
+            <input name="address" type="text" value="${escapeHtml(rec.address || "")}" />
+          </div>
+          <div class="form-group">
+            <label>Lý do ${isExtend ? "gia hạn" : "kết thúc sớm"}</label>
+            <textarea name="reason" rows="2" placeholder="Ghi chú lưu lịch sử..."></textarea>
+          </div>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" id="recm-cancel">Hủy</button>
+        <button type="submit" form="rec-manage-form" class="btn ${isExtend ? "btn-primary" : "btn-danger"}">${isExtend ? "Xác nhận gia hạn" : "Xác nhận kết thúc sớm"}</button>
+      `,
+    });
+    document.getElementById("recm-cancel").onclick = closeModal;
+    const form = document.getElementById("rec-manage-form");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+      try {
+        await apiRequest(`/api/residence-records/${rec.id}`, {
+          method: "PUT",
+          body: {
+            action,
+            to_date: form.to_date.value,
+            address: form.address.value,
+            reason: form.reason.value,
+          },
+        });
+        closeModal();
+        showToast(isExtend ? "Đã gia hạn hồ sơ cư trú." : "Đã kết thúc sớm hồ sơ cư trú.", "success");
+        onSaved();
+      } catch (err) {
+        showFormError(form, err.message, err.field);
+      }
+    };
   }
 
   async function openRecordModal(onSaved) {
@@ -895,6 +985,10 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             </div>
           </div>
           <div class="form-group">
+            <label>Địa chỉ tạm trú / nơi đến</label>
+            <input name="address" type="text" placeholder="Ví dụ: Căn 1202 BlueMoon hoặc nơi chuyển đến..." />
+          </div>
+          <div class="form-group">
             <label>Lý do / Ghi chú</label>
             <textarea name="reason" rows="2" placeholder="Ví dụ: Em trai đến lưu trú công tác..."></textarea>
           </div>
@@ -918,6 +1012,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             type: form.type.value,
             from_date: form.from_date.value,
             to_date: form.to_date.value,
+            address: form.address.value,
             reason: form.reason.value,
           },
         });
@@ -954,13 +1049,16 @@ export async function renderHouseholdsView(container, { user, navigate }) {
                 </select>
               </div>
               <div class="form-group">
-                <label>Tải biểu mẫu chuẩn</label>
-                <button type="button" class="btn btn-outline" id="imp-dl-tpl">Tải tệp CSV mẫu</button>
+                <label>Tải biểu mẫu chuẩn (CSV / Excel)</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline" id="imp-dl-tpl">Tải mẫu CSV</button>
+                  <button type="button" class="btn btn-outline" id="imp-dl-xlsx">Tải mẫu Excel (.xlsx)</button>
+                </div>
               </div>
             </div>
             <div class="form-group">
-              <label>Chọn tệp CSV từ máy tính</label>
-              <input type="file" id="imp-file" accept=".csv,text/csv" />
+              <label>Chọn tệp CSV hoặc Excel (.xlsx) từ máy tính</label>
+              <input type="file" id="imp-file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
             </div>
             <div class="form-group">
               <label>Hoặc dán nội dung CSV vào đây</label>
@@ -1009,15 +1107,30 @@ export async function renderHouseholdsView(container, { user, navigate }) {
     `;
 
     let selectedFileName = "nhap_du_lieu.csv";
+    let selectedXlsxBase64 = null;
     document.getElementById("imp-dl-tpl").onclick = () => {
       const dt = document.getElementById("imp-type").value;
-      downloadFile(`/api/import/template/${dt}`);
+      downloadFile(`/api/import/template/${dt}?format=csv`);
+    };
+    document.getElementById("imp-dl-xlsx").onclick = () => {
+      const dt = document.getElementById("imp-type").value;
+      downloadFile(`/api/import/template/${dt}?format=xlsx`);
     };
     document.getElementById("imp-file").addEventListener("change", async (e) => {
       const f = e.target.files[0];
       if (!f) return;
       selectedFileName = f.name;
-      document.getElementById("imp-text").value = await f.text();
+      if (f.name.toLowerCase().endsWith(".xlsx")) {
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        selectedXlsxBase64 = btoa(bin);
+        document.getElementById("imp-text").value = `[Đã chọn tệp Excel: ${f.name} (${bytes.length} bytes)]`;
+      } else {
+        selectedXlsxBase64 = null;
+        document.getElementById("imp-text").value = await f.text();
+      }
     });
 
     const previewBtn = document.getElementById("imp-preview-btn");
@@ -1031,7 +1144,11 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       try {
         const res = await apiRequest("/api/import/preview", {
           method: "POST",
-          body: { data_type: form.data_type.value, csv_text: form.csv_text.value },
+          body: {
+            data_type: form.data_type.value,
+            csv_text: selectedXlsxBase64 ? "" : form.csv_text.value,
+            xlsx_base64: selectedXlsxBase64,
+          },
         });
         confirmBtn.disabled = res.valid_count === 0;
         resBox.innerHTML = `
@@ -1061,7 +1178,12 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       try {
         const res = await apiRequest("/api/import/confirm", {
           method: "POST",
-          body: { data_type: form.data_type.value, file_name: selectedFileName, csv_text: form.csv_text.value },
+          body: {
+            data_type: form.data_type.value,
+            file_name: selectedFileName,
+            csv_text: selectedXlsxBase64 ? "" : form.csv_text.value,
+            xlsx_base64: selectedXlsxBase64,
+          },
         });
         showToast(res.message, "success");
         renderImportTab();

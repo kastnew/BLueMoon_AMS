@@ -9,10 +9,12 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from app.core.config import ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
+from app.core.crypto import decrypt_field
 from app.core.formatting import (
     calculate_age_on,
     dec_str,
     format_date_vn,
+    format_month_vn,
     format_vnd,
     mask_cccd,
     mask_phone,
@@ -251,35 +253,60 @@ def get_dashboard_summary(actor: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def generate_financial_report(actor: dict[str, Any] | None, billing_month: str | None) -> dict[str, Any]:
+def generate_financial_report(
+    actor: dict[str, Any] | None,
+    billing_month: str | None = None,
+    from_month: str | None = None,
+    to_month: str | None = None,
+) -> dict[str, Any]:
     require_role(actor, ROLE_ADMIN, ROLE_TREASURER)
-    month_str = validate_billing_month(billing_month) if billing_month else date.today().strftime("%Y-%m")
+    if from_month or to_month:
+        fm = validate_billing_month(from_month, field="from_month") if from_month else "2000-01"
+        tm = validate_billing_month(to_month, field="to_month") if to_month else date.today().strftime("%Y-%m")
+        if fm > tm:
+            raise ValidationError("Từ kỳ không được sau Đến kỳ.", field="to_month")
+        period_label = f"{format_month_vn(fm)} – {format_month_vn(tm)}"
+        inv_where = "i.billing_month >= ? AND i.billing_month <= ?"
+        inv_params: tuple[Any, ...] = (fm, tm)
+        vol_where = "fc.type = 'TU_NGUYEN' AND p.status = 'CONFIRMED' AND substr(p.paid_at, 1, 7) >= ? AND substr(p.paid_at, 1, 7) <= ?"
+        vol_params: tuple[Any, ...] = (fm, tm)
+        month_str = f"{fm}_to_{tm}"
+    else:
+        month_str = validate_billing_month(billing_month) if billing_month else date.today().strftime("%Y-%m")
+        fm = month_str
+        tm = month_str
+        period_label = format_month_vn(month_str)
+        inv_where = "i.billing_month = ?"
+        inv_params = (month_str,)
+        vol_where = "fc.type = 'TU_NGUYEN' AND p.status = 'CONFIRMED'"
+        vol_params = ()
 
     with db_session() as conn:
         inv_rows = conn.execute(
-            """
+            f"""
             SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name, fc.name AS fee_name
             FROM invoices i
             JOIN households h ON h.id = i.household_id
             JOIN apartments a ON a.id = h.apartment_id
             LEFT JOIN residents r ON r.id = h.head_resident_id
             JOIN fee_categories fc ON fc.id = i.fee_category_id
-            WHERE i.billing_month = ?
-            ORDER BY a.apartment_number ASC, fc.id ASC
+            WHERE {inv_where}
+            ORDER BY i.billing_month DESC, a.apartment_number ASC, fc.id ASC
             """,
-            (month_str,),
+            inv_params,
         ).fetchall()
 
         vol_cats = conn.execute(
             "SELECT id, name FROM fee_categories WHERE type = 'TU_NGUYEN' ORDER BY id ASC"
         ).fetchall()
         vol_pays = conn.execute(
-            """
+            f"""
             SELECT p.*, fc.name AS fund_name
             FROM payments p
             JOIN fee_categories fc ON fc.id = p.fee_category_id
-            WHERE fc.type = 'TU_NGUYEN' AND p.status = 'CONFIRMED'
-            """
+            WHERE {vol_where}
+            """,
+            vol_params,
         ).fetchall()
 
     mandatory_receivable = Decimal("0.00")
@@ -307,6 +334,7 @@ def generate_financial_report(actor: dict[str, Any] | None, billing_month: str |
             cat["unpaid_count"] += 1
             debtor_rows.append(
                 {
+                    "billing_month": r["billing_month"],
                     "household_code": r["household_code"],
                     "apartment_number": r["apartment_number"],
                     "head_name": r["head_name"] or "",
@@ -357,6 +385,9 @@ def generate_financial_report(actor: dict[str, Any] | None, billing_month: str |
 
     return {
         "billing_month": month_str,
+        "from_month": fm,
+        "to_month": tm,
+        "period_label": period_label,
         "mandatory_receivable": dec_str(mandatory_receivable),
         "mandatory_collected": dec_str(mandatory_collected),
         "mandatory_remaining": dec_str(mandatory_remaining),
@@ -401,6 +432,21 @@ def generate_admin_report(
             ).fetchall()
             for r in res:
                 if not r["date_of_birth"]:
+                    # UC016 luồng 3a: Thiếu ngày sinh -> đánh dấu Cần xác minh thay vì bỏ qua
+                    rows.append(
+                        {
+                            "resident_id": r["id"],
+                            "full_name": r["full_name"],
+                            "apartment_number": r["apartment_number"],
+                            "household_code": r["household_code"],
+                            "date_of_birth": "",
+                            "age": None,
+                            "gender": r["gender"],
+                            "status": r["status"],
+                            "needs_verification": True,
+                            "note": "CẦN XÁC MINH: Thiếu ngày sinh để xác định điều kiện tuổi cử tri",
+                        }
+                    )
                     continue
                 dob = parse_date(r["date_of_birth"], required=False)
                 if not dob:
@@ -417,6 +463,7 @@ def generate_admin_report(
                             "age": age,
                             "gender": r["gender"],
                             "status": r["status"],
+                            "needs_verification": False,
                             "note": f"Đủ {age} tuổi tính đến {format_date_vn(ref_date)} (cần đối chiếu điều kiện pháp lý cử tri nếu có)",
                         }
                     )
@@ -531,7 +578,7 @@ def generate_admin_report(
                 params,
             ).fetchall()
             for p in pays:
-                # Nghị định 13/2023/NĐ-CP: Báo cáo quỹ công khai ẩn CCCD & SĐT
+                # Nghị định 13/2023/NĐ-CP: Giải mã rồi ẩn CCCD & SĐT trên báo cáo công khai
                 rows.append(
                     {
                         "receipt_code": p["receipt_code"],
@@ -539,8 +586,8 @@ def generate_admin_report(
                         "household_code": p["household_code"],
                         "apartment_number": p["apartment_number"],
                         "head_name": p["head_name"] or "Chủ hộ",
-                        "masked_id": mask_cccd(p["id_number"]),
-                        "masked_phone": mask_phone(p["phone"]),
+                        "masked_id": mask_cccd(decrypt_field(p["id_number"])),
+                        "masked_phone": mask_phone(decrypt_field(p["phone"])),
                         "amount": dec_str(p["amount"]),
                         "method": p["method"],
                         "paid_at": p["paid_at"],
@@ -562,6 +609,8 @@ def export_report_csv(
     actor: dict[str, Any] | None,
     report_kind: str,
     billing_month: str | None = None,
+    from_month: str | None = None,
+    to_month: str | None = None,
     report_type: str | None = None,
     reference_date_str: str | None = None,
     min_age: int | None = None,
@@ -575,13 +624,28 @@ def export_report_csv(
     writer = csv.writer(buf)
 
     if report_kind == "FINANCIAL":
-        rep = generate_financial_report(user, billing_month)
+        rep = generate_financial_report(user, billing_month=billing_month, from_month=from_month, to_month=to_month)
         filename = f"bao_cao_tai_chinh_{rep['billing_month']}.csv"
-        writer.writerow(["Mã hộ", "Căn hộ", "Chủ hộ", "Khoản thu", "Phải thu (VND)", "Đã nộp (VND)", "Còn nợ (VND)", "Hạn nộp"])
+        writer.writerow(["I. TỔNG HỢP PHÍ BẮT BUỘC THEO LOẠI", f"Kỳ: {rep['period_label']}"])
+        writer.writerow(["Loại khoản thu", "Phải thu (VND)", "Đã thu (VND)", "Còn nợ (VND)", "Số khoản đã đóng đủ", "Số khoản còn nợ"])
+        for cat in rep["category_summary"]:
+            writer.writerow([cat["fee_name"], cat["receivable"], cat["collected"], cat["remaining"], cat["paid_count"], cat["unpaid_count"]])
+        writer.writerow(["TỔNG CỘNG PHÍ BẮT BUỘC", rep["mandatory_receivable"], rep["mandatory_collected"], rep["mandatory_remaining"], "", ""])
+        writer.writerow([])
+
+        writer.writerow(["II. TỔNG HỢP QUỸ ĐÓNG GÓP TỰ NGUYỆN", rep["expense_note"]])
+        writer.writerow(["Tên quỹ vận động", "Tổng thu (VND)", "Số lượt đóng góp", "Số chi xác minh"])
+        for vf in rep["voluntary_summary"]:
+            writer.writerow([vf["fund_name"], vf["collected"], vf["donor_count"], "Chưa có nguồn chi xác minh" if vf["verified_expense"] is None else vf["verified_expense"]])
+        writer.writerow(["TỔNG THU QUỸ TỰ NGUYỆN", rep["voluntary_total"], "", ""])
+        writer.writerow([])
+
+        writer.writerow(["III. DANH SÁCH HỘ CÒN NỢ PHÍ BẮT BUỘC"])
+        writer.writerow(["Kỳ thu", "Mã hộ", "Căn hộ", "Chủ hộ", "Khoản thu", "Phải thu (VND)", "Đã nộp (VND)", "Còn nợ (VND)", "Hạn nộp"])
         for d in rep["debtors"]:
-            writer.writerow([d["household_code"], d["apartment_number"], d["head_name"], d["fee_name"], d["amount"], d["paid_amount"], d["remaining_amount"], d["due_date"]])
+            writer.writerow([format_month_vn(d["billing_month"]), d["household_code"], d["apartment_number"], d["head_name"], d["fee_name"], d["amount"], d["paid_amount"], d["remaining_amount"], format_date_vn(d["due_date"])])
         if not rep["debtors"]:
-            writer.writerow(["-", "-", "-", "100% các hộ đã hoàn thành nghĩa vụ phí bắt buộc", rep["mandatory_receivable"], rep["mandatory_collected"], "0.00", "-"])
+            writer.writerow([rep["period_label"], "-", "-", "-", "100% các hộ đã hoàn thành nghĩa vụ phí bắt buộc", rep["mandatory_receivable"], rep["mandatory_collected"], "0.00", "-"])
         log_action_safe(user["id"], "REPORT_EXPORT", f"FINANCIAL:{rep['billing_month']}", f"ROWS:{len(rep['debtors'])}", is_alert=False)
     else:
         rep = generate_admin_report(

@@ -1,7 +1,10 @@
-"""Khởi tạo ứng dụng Starlette ASGI và định tuyến API + Frontend SPA."""
+"""Khởi tạo ứng dụng Starlette ASGI, bộ lập lịch sao lưu hằng ngày và định tuyến API + Frontend SPA."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
@@ -22,12 +25,33 @@ from app.api import (
 )
 from app.core.config import STATIC_DIR
 from app.db.database import init_db
+from app.services.system_service import run_scheduled_backup_if_due
+
+BACKUP_CHECK_INTERVAL_SECONDS = 6 * 60 * 60  # Kiểm tra mỗi 6 giờ để đảm bảo RPO <= 24 giờ
+
+
+async def _daily_backup_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(run_scheduled_backup_if_due, 24)
+        except Exception:
+            pass
+        await asyncio.sleep(BACKUP_CHECK_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
 async def lifespan(_app: Starlette) -> AsyncIterator[None]:
     init_db(seed_data=True)
-    yield
+    scheduler_task: asyncio.Task[None] | None = None
+    if os.environ.get("BLUEMOON_DISABLE_SCHEDULER", "").strip() not in ("1", "true", "TRUE"):
+        scheduler_task = asyncio.create_task(_daily_backup_loop())
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await scheduler_task
 
 
 FAVICON_SVG = (

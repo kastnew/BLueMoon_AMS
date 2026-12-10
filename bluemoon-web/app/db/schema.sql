@@ -1,7 +1,8 @@
 -- ============================================================================
 -- HỆ THỐNG QUẢN LÝ VÀ THU PHÍ CHUNG CƯ BLUEMOON (BLUEMOON AMS v1.0)
--- Lược đồ 14 bảng chuẩn theo Đặc tả SRS (UC001 - UC020)
+-- Lược đồ 15 bảng chuẩn theo Đặc tả SRS (UC001 - UC020 + thu hồi phiên)
 -- Tiền tệ & Diện tích lưu dạng chuỗi DECIMAL 2 chữ số thập phân (NFR-03)
+-- Dữ liệu nhạy cảm (CCCD, SĐT, Email) được mã hóa ở tầng ứng dụng (NFR-005)
 -- ============================================================================
 
 PRAGMA foreign_keys = ON;
@@ -21,7 +22,7 @@ CREATE TABLE IF NOT EXISTS households (
     household_code TEXT NOT NULL UNIQUE,
     apartment_id INTEGER NOT NULL,
     head_resident_id INTEGER NULL,
-    phone TEXT NULL,
+    phone TEXT NULL, -- Mã hóa khi lưu trữ (NFR-005)
     status TEXT NOT NULL DEFAULT 'ACTIVE', -- ACTIVE, MOVED_OUT, INACTIVE
     FOREIGN KEY (apartment_id) REFERENCES apartments(id)
 );
@@ -32,7 +33,8 @@ CREATE TABLE IF NOT EXISTS residents (
     full_name TEXT NOT NULL,
     date_of_birth TEXT NULL, -- YYYY-MM-DD
     gender TEXT NULL,
-    id_number TEXT UNIQUE NULL,
+    id_number TEXT NULL, -- Mã hóa khi lưu trữ (NFR-005)
+    id_number_hash TEXT UNIQUE NULL, -- Blind index HMAC kiểm tra trùng CCCD
     relationship TEXT NULL,
     household_id INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'THUONG_TRU', -- THUONG_TRU, TAM_TRU, TAM_VANG, CHUYEN_DI, INACTIVE
@@ -45,24 +47,27 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     full_name TEXT NOT NULL,
-    email TEXT NULL,
-    phone TEXT NULL,
+    email TEXT NULL, -- Mã hóa khi lưu trữ (NFR-005)
+    phone TEXT NULL, -- Mã hóa khi lưu trữ (NFR-005)
     role TEXT NOT NULL, -- ADMIN_BQT, THU_QUY, CU_DAN
     status TEXT NOT NULL DEFAULT 'PENDING', -- PENDING, ACTIVE, LOCKED, DISABLED, REJECTED
     household_id INTEGER NULL,
     failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+    token_version INTEGER NOT NULL DEFAULT 1, -- Tăng khi đổi mật khẩu/khóa để hủy toàn bộ phiên cũ
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (household_id) REFERENCES households(id)
 );
 
--- 5. Bảng Hồ sơ cư trú (UC005, UC006, UC009)
+-- 5. Bảng Hồ sơ cư trú & Biến động nhân khẩu (UC005, UC006, UC009)
 CREATE TABLE IF NOT EXISTS residence_records (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     resident_id INTEGER NOT NULL,
     type TEXT NOT NULL, -- TAM_TRU, TAM_VANG, CHUYEN_DEN, CHUYEN_DI, THAY_DOI
     from_date TEXT NOT NULL, -- YYYY-MM-DD
     to_date TEXT NULL,
+    address TEXT NULL, -- Địa chỉ tạm trú / nơi đến
     reason TEXT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE', -- ACTIVE, EXTENDED, ENDED_EARLY
     FOREIGN KEY (resident_id) REFERENCES residents(id)
 );
 
@@ -86,7 +91,9 @@ CREATE TABLE IF NOT EXISTS tickets (
     content TEXT NOT NULL,
     household_id INTEGER NOT NULL,
     author_id INTEGER NOT NULL,
-    proposed_data TEXT NULL, -- JSON
+    proposed_data TEXT NULL, -- JSON (gồm dữ liệu cũ & đề xuất mới)
+    attachment_name TEXT NULL,
+    attachment_path TEXT NULL,
     status TEXT NOT NULL DEFAULT 'PENDING', -- PENDING, NEED_INFO, APPROVED, REJECTED
     response TEXT NULL,
     handler_id INTEGER NULL,
@@ -116,6 +123,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     fee_category_id INTEGER NOT NULL,
     billing_month TEXT NOT NULL, -- YYYY-MM
     area TEXT NOT NULL,
+    unit_price TEXT NOT NULL DEFAULT '0.00', -- Snapshot đơn giá tại thời điểm phát hành (UC011)
     amount TEXT NOT NULL,
     previous_debt TEXT NOT NULL DEFAULT '0.00',
     paid_amount TEXT NOT NULL DEFAULT '0.00',
@@ -166,6 +174,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     target_group TEXT NOT NULL, -- ALL, ADMIN_BQT, THU_QUY, CU_DAN, HOUSEHOLD:<id>, USER:<id>
     related_entity_id INTEGER NULL,
     publisher_id INTEGER NULL,
+    effective_from TEXT NULL, -- YYYY-MM-DD (ngày bắt đầu hiệu lực)
+    effective_to TEXT NULL, -- YYYY-MM-DD (ngày hết hiệu lực)
     status TEXT NOT NULL DEFAULT 'PUBLISHED', -- DRAFT, PUBLISHED, REVOKED
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (publisher_id) REFERENCES users(id)
@@ -194,10 +204,16 @@ CREATE TABLE IF NOT EXISTS backups (
     FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
+-- 15. Bảng Phiên đăng nhập đã thu hồi phía máy chủ (UC002, NFR-02)
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+    jti TEXT PRIMARY KEY,
+    revoked_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 -- Chỉ mục tối ưu truy vấn <= 2s (NFR-01)
 CREATE INDEX IF NOT EXISTS idx_apt_number ON apartments(apartment_number);
 CREATE INDEX IF NOT EXISTS idx_hh_code ON households(household_code);
-CREATE INDEX IF NOT EXISTS idx_res_id_number ON residents(id_number);
+CREATE INDEX IF NOT EXISTS idx_res_id_hash ON residents(id_number_hash);
 CREATE INDEX IF NOT EXISTS idx_res_dob ON residents(date_of_birth);
 CREATE INDEX IF NOT EXISTS idx_inv_month_status ON invoices(billing_month, status);
 CREATE INDEX IF NOT EXISTS idx_pay_ref ON payments(reference_code);

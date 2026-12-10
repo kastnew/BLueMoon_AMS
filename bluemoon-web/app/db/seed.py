@@ -7,6 +7,7 @@ import sqlite3
 from decimal import Decimal, ROUND_HALF_UP
 
 from app.core.config import get_backup_dir, get_db_path
+from app.core.crypto import blind_index, encrypt_field
 from app.core.security import hash_password
 from app.db.database import transaction
 
@@ -69,7 +70,7 @@ def seed_database(conn: sqlite3.Connection) -> None:
         ]
         conn.executemany(
             "INSERT INTO households (household_code, apartment_id, head_resident_id, phone, status) VALUES (?, ?, NULL, ?, ?)",
-            households,
+            [(code, aid, encrypt_field(phone), st) for code, aid, phone, st in households],
         )
         hh_rows = {
             r["household_code"]: r["id"]
@@ -128,10 +129,13 @@ def seed_database(conn: sqlite3.Connection) -> None:
         ]
         conn.executemany(
             """
-            INSERT INTO residents (full_name, date_of_birth, gender, id_number, relationship, household_id, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO residents (full_name, date_of_birth, gender, id_number, id_number_hash, relationship, household_id, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            residents,
+            [
+                (name, dob, gender, encrypt_field(cccd), blind_index(cccd, "cccd"), rel, hhid, st)
+                for name, dob, gender, cccd, rel, hhid, st in residents
+            ],
         )
 
         # Gán chủ hộ cho từng hộ gia đình
@@ -150,26 +154,30 @@ def seed_database(conn: sqlite3.Connection) -> None:
             for r in conn.execute("SELECT id, full_name FROM residents").fetchall()
         }
         conn.executemany(
-            "INSERT INTO residence_records (resident_id, type, from_date, to_date, reason) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO residence_records (resident_id, type, from_date, to_date, address, reason, status) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')",
             [
-                (res_by_name["Lê Tuấn Kiệt"], "TAM_TRU", "2026-10-01", "2027-03-31", "Em trai đến ở cùng đi làm tại Hà Nội"),
-                (res_by_name["Lý Minh Thư"], "TAM_TRU", "2026-11-01", "2027-05-01", "Thuê ở dài hạn theo hợp đồng"),
-                (res_by_name["Nguyễn Thảo Vy"], "TAM_VANG", "2026-09-05", "2027-01-30", "Đi thực tập tại TP. Hồ Chí Minh"),
+                (res_by_name["Lê Tuấn Kiệt"], "TAM_TRU", "2026-10-01", "2027-03-31", "Căn 1202, Chung cư BlueMoon", "Em trai đến ở cùng đi làm tại Hà Nội"),
+                (res_by_name["Lý Minh Thư"], "TAM_TRU", "2026-11-01", "2027-05-01", "Căn 1603, Chung cư BlueMoon", "Thuê ở dài hạn theo hợp đồng"),
+                (res_by_name["Nguyễn Thảo Vy"], "TAM_VANG", "2026-09-05", "2027-01-30", "Quận 7, TP. Hồ Chí Minh", "Đi thực tập tại TP. Hồ Chí Minh"),
             ],
         )
 
         # 5. Tài khoản người dùng (5 tài khoản: Admin, Thủ quỹ, 2 Cư dân hoạt động, 1 Cư dân chờ duyệt)
+        seed_users = [
+            ("admin_bqt", pw_hash, "Trưởng Ban Quản Trị", "bqt@bluemoon.vn", "0901000001", "ADMIN_BQT", "ACTIVE", None),
+            ("thuquy", pw_hash, "Kế toán Thu Quỹ", "thuquy@bluemoon.vn", "0901000002", "THU_QUY", "ACTIVE", None),
+            ("cudan1201", pw_hash, "Nguyễn Văn An", "an.nv@bluemoon.vn", "0912345678", "CU_DAN", "ACTIVE", hh_rows["H1201"]),
+            ("cudan1202", pw_hash, "Lê Hoàng Nam", "nam.lh@bluemoon.vn", "0987654321", "CU_DAN", "ACTIVE", hh_rows["H1202"]),
+            ("cudan1205", pw_hash, "Hoàng Anh Dũng", "dung.ha@bluemoon.vn", "0911001205", "CU_DAN", "PENDING", hh_rows["H1205"]),
+        ]
         conn.executemany(
             """
-            INSERT INTO users (username, password_hash, full_name, email, phone, role, status, household_id, failed_login_attempts)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+            INSERT INTO users (username, password_hash, full_name, email, phone, role, status, household_id, failed_login_attempts, token_version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
             """,
             [
-                ("admin_bqt", pw_hash, "Trưởng Ban Quản Trị", "bqt@bluemoon.vn", "0901000001", "ADMIN_BQT", "ACTIVE", None),
-                ("thuquy", pw_hash, "Kế toán Thu Quỹ", "thuquy@bluemoon.vn", "0901000002", "THU_QUY", "ACTIVE", None),
-                ("cudan1201", pw_hash, "Nguyễn Văn An", "an.nv@bluemoon.vn", "0912345678", "CU_DAN", "ACTIVE", hh_rows["H1201"]),
-                ("cudan1202", pw_hash, "Lê Hoàng Nam", "nam.lh@bluemoon.vn", "0987654321", "CU_DAN", "ACTIVE", hh_rows["H1202"]),
-                ("cudan1205", pw_hash, "Hoàng Anh Dũng", "dung.ha@bluemoon.vn", "0911001205", "CU_DAN", "PENDING", hh_rows["H1205"]),
+                (u, ph, fn, encrypt_field(em), encrypt_field(phn), rl, st, hhid)
+                for u, ph, fn, em, phn, rl, st, hhid in seed_users
             ],
         )
         user_by_name = {
@@ -280,14 +288,15 @@ def seed_database(conn: sqlite3.Connection) -> None:
 
                     cur = conn.execute(
                         """
-                        INSERT INTO invoices (household_id, fee_category_id, billing_month, area, amount, previous_debt, paid_amount, due_date, status)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO invoices (household_id, fee_category_id, billing_month, area, unit_price, amount, previous_debt, paid_amount, due_date, status)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             hh["hh_id"],
                             fee["id"],
                             month,
                             _dec(area),
+                            _dec(unit_price),
                             _dec(amount),
                             _dec(prev_debt),
                             _dec(paid),

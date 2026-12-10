@@ -32,7 +32,7 @@ html, body {
   padding: 0;
   min-height: 100%;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
-  font-size: 14px;
+  font-size: 16px; /* Tối thiểu 12pt theo NFR-04 */
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -62,8 +62,8 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
-  font-size: 13.5px;
+  padding: 9px 15px;
+  font-size: 15px;
   font-weight: 600;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
@@ -85,10 +85,10 @@ html, body {
 .btn-outline:hover:not(:disabled) { background: var(--surface-alt); border-color: #94a3b8; }
 .btn-ghost-light { background: rgba(255, 255, 255, 0.1); color: #e2e8f0; border-color: rgba(255, 255, 255, 0.18); }
 .btn-ghost-light:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
-.btn-demo { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.28); font-size: 12.5px; padding: 6px 10px; }
+.btn-demo { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.28); font-size: 14px; padding: 7px 12px; }
 .btn-demo:hover { background: rgba(255, 255, 255, 0.25); }
-.btn-sm { padding: 5px 10px; font-size: 12.5px; }
-.btn-lg { padding: 11px 18px; font-size: 14.5px; }
+.btn-sm { padding: 6px 11px; font-size: 14px; }
+.btn-lg { padding: 12px 20px; font-size: 16px; }
 .btn-block { width: 100%; }
 
 .icon-btn {
@@ -111,9 +111,9 @@ html, body {
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
 }

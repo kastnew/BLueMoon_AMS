@@ -8,6 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 APP_DIR = BASE_DIR / "app"
 STATIC_DIR = APP_DIR / "static"
 SCHEMA_PATH = APP_DIR / "db" / "schema.sql"
+SCHEMA_MYSQL_PATH = APP_DIR / "db" / "schema_mysql.sql"
 DEFAULT_DATA_DIR = BASE_DIR / "data"
 
 ROLE_ADMIN = "ADMIN_BQT"
@@ -23,6 +24,26 @@ ROLE_LABELS = {
 MAX_FAILED_LOGIN = 5
 SESSION_COOKIE_NAME = "bluemoon_session"
 SESSION_MAX_AGE_SECONDS = 12 * 60 * 60  # 12 giờ
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # 5 MB
+ALLOWED_ATTACHMENT_EXTS = {".jpg", ".jpeg", ".png", ".pdf"}
+
+
+def get_db_backend() -> str:
+    """Trả về 'sqlite' (mặc định không cần cài đặt) hoặc 'mysql' (MySQL Server + TLS)."""
+    return (os.environ.get("BLUEMOON_DB_BACKEND") or "sqlite").strip().lower()
+
+
+def get_mysql_config() -> dict[str, object]:
+    """Đọc cấu hình kết nối MySQL Server tập trung kèm TLS (NFR-005)."""
+    return {
+        "host": os.environ.get("BLUEMOON_MYSQL_HOST", "127.0.0.1"),
+        "port": int(os.environ.get("BLUEMOON_MYSQL_PORT", "3306")),
+        "user": os.environ.get("BLUEMOON_MYSQL_USER", "bluemoon"),
+        "password": os.environ.get("BLUEMOON_MYSQL_PASSWORD", ""),
+        "database": os.environ.get("BLUEMOON_MYSQL_DATABASE", "bluemoon_ams"),
+        "ssl_ca": os.environ.get("BLUEMOON_MYSQL_SSL_CA", "").strip() or None,
+        "ssl_enabled": os.environ.get("BLUEMOON_MYSQL_SSL", "1").strip() not in ("0", "false", "FALSE"),
+    }
 
 
 def get_data_dir() -> Path:
@@ -51,6 +72,16 @@ def get_backup_dir() -> Path:
         p = Path(custom_backup).resolve()
     else:
         p = get_data_dir() / "backups"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def get_upload_dir() -> Path:
+    custom_up = os.environ.get("BLUEMOON_UPLOAD_DIR")
+    if custom_up:
+        p = Path(custom_up).resolve()
+    else:
+        p = get_data_dir() / "uploads"
     p.mkdir(parents=True, exist_ok=True)
     return p
 

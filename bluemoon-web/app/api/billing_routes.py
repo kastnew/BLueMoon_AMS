@@ -81,6 +81,8 @@ async def api_list_invoices(request: Request) -> JSONResponse:
         user,
         household_id=int_param(request.query_params.get("household_id")),
         billing_month=request.query_params.get("billing_month"),
+        from_month=request.query_params.get("from_month"),
+        to_month=request.query_params.get("to_month"),
         fee_category_id=int_param(request.query_params.get("fee_category_id")),
         status=request.query_params.get("status"),
         keyword=request.query_params.get("keyword"),
@@ -164,7 +166,11 @@ async def api_preview_debt_closing(request: Request) -> JSONResponse:
 async def api_close_debt_period(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
-    return JSONResponse(billing_service.close_debt_period(user, data.get("billing_month")), status_code=201)
+    force_close = bool(data.get("force_close", False))
+    return JSONResponse(
+        billing_service.close_debt_period(user, data.get("billing_month"), force_close=force_close),
+        status_code=201,
+    )
 
 
 @handle_errors

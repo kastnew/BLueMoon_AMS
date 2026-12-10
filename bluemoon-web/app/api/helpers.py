@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import sqlite3
 from typing import Any, Callable
 
@@ -12,7 +13,15 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.config import SESSION_COOKIE_NAME
 from app.core.security import AppError, ValidationError, verify_session_token
-from app.services.auth_service import get_user_by_id
+from app.services.auth_service import get_authenticated_user
+
+
+def is_cookie_secure(request: Request) -> bool:
+    """Bật cờ Secure cho cookie khi chạy qua HTTPS hoặc cấu hình BLUEMOON_COOKIE_SECURE=1."""
+    if os.environ.get("BLUEMOON_COOKIE_SECURE", "").strip() in ("1", "true", "TRUE"):
+        return True
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").lower()
+    return request.url.scheme == "https" or forwarded_proto == "https"
 
 
 async def read_json_body(request: Request) -> dict[str, Any]:
@@ -30,15 +39,14 @@ async def read_json_body(request: Request) -> dict[str, Any]:
         raise ValidationError("Định dạng dữ liệu JSON không hợp lệ.") from exc
 
 
-def get_current_user(request: Request) -> dict[str, Any] | None:
+def get_session_payload(request: Request) -> dict[str, Any] | None:
     token = request.cookies.get(SESSION_COOKIE_NAME)
-    payload = verify_session_token(token)
-    if not payload:
-        return None
-    uid = payload.get("uid")
-    if not uid:
-        return None
-    return get_user_by_id(int(uid))
+    return verify_session_token(token)
+
+
+def get_current_user(request: Request) -> dict[str, Any] | None:
+    payload = get_session_payload(request)
+    return get_authenticated_user(payload)
 
 
 def paginate_params(request: Request, default_size: int = 20) -> tuple[int, int]:

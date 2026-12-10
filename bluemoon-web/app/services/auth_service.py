@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.config import MAX_FAILED_LOGIN, ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
+from app.core.crypto import encrypt_field
 from app.core.formatting import local_now_iso, validate_email, validate_phone
 from app.core.security import (
     AuthError,
     ConflictError,
-    ForbiddenError,
     NotFoundError,
     ValidationError,
     hash_password,
@@ -18,15 +18,17 @@ from app.core.security import (
     validate_password_policy,
     verify_password,
 )
+from app.dao import auth_dao, base_dao
 from app.db.database import db_session, transaction
 from app.services.notification_service import publish_event_notification
 from app.services.system_service import log_action, log_action_safe
 
 VALID_ROLES = {ROLE_ADMIN, ROLE_TREASURER, ROLE_RESIDENT}
 VALID_STATUSES = {"PENDING", "ACTIVE", "LOCKED", "DISABLED", "REJECTED"}
+GENERIC_LOGIN_ERROR = "Tên đăng nhập hoặc mật khẩu chưa đúng."
 
 
-def _sanitize_user(row: Any) -> dict[str, Any] | None:
+def _sanitize_user(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if not row:
         return None
     d = dict(row)
@@ -36,16 +38,27 @@ def _sanitize_user(row: Any) -> dict[str, Any] | None:
 
 def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     with db_session() as conn:
-        row = conn.execute(
-            """
-            SELECT u.*, h.household_code, a.apartment_number
-            FROM users u
-            LEFT JOIN households h ON h.id = u.household_id
-            LEFT JOIN apartments a ON a.id = h.apartment_id
-            WHERE u.id = ?
-            """,
-            (user_id,),
-        ).fetchone()
+        row = auth_dao.find_user_with_household_by_id(conn, user_id)
+    return _sanitize_user(row)
+
+
+def get_authenticated_user(token_payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Xác thực phiên phía máy chủ: kiểm tra jti chưa bị thu hồi và token_version còn khớp (UC002, NFR-02)."""
+    if not token_payload:
+        return None
+    uid = token_payload.get("uid")
+    if not uid:
+        return None
+    jti = token_payload.get("jti")
+    tok_ver = token_payload.get("ver")
+    with db_session() as conn:
+        if jti and auth_dao.is_session_jti_revoked(conn, str(jti)):
+            return None
+        row = auth_dao.find_user_with_household_by_id(conn, int(uid))
+        if not row:
+            return None
+        if tok_ver is not None and int(row.get("token_version") or 1) != int(tok_ver):
+            return None
     return _sanitize_user(row)
 
 
@@ -70,35 +83,31 @@ def register_account(data: dict[str, Any]) -> dict[str, Any]:
         raise ValidationError("Mật khẩu xác nhận không khớp.", field="confirm_password")
 
     with db_session() as conn:
-        if conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
+        if auth_dao.find_user_by_username(conn, username):
             raise ConflictError("Tên đăng nhập đã tồn tại trong hệ thống.", field="username")
         hh_id = None
         if household_code:
-            hh = conn.execute(
-                """
-                SELECT h.id FROM households h
-                LEFT JOIN apartments a ON a.id = h.apartment_id
-                WHERE UPPER(h.household_code) = UPPER(?) OR UPPER(a.apartment_number) = UPPER(?)
-                """,
-                (household_code, household_code),
-            ).fetchone()
-            if not hh:
+            hh_id = auth_dao.find_household_id_by_code_or_apartment(conn, household_code)
+            if hh_id is None:
                 raise ValidationError(
                     f"Không tìm thấy mã hộ hoặc số căn hộ '{household_code}'.",
                     field="household_code",
                 )
-            hh_id = int(hh["id"])
 
     pw_hash = hash_password(password)
     with transaction() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO users (username, password_hash, full_name, email, phone, role, status, household_id, failed_login_attempts, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, 0, ?)
-            """,
-            (username, pw_hash, full_name, email, phone, ROLE_RESIDENT, hh_id, local_now_iso()),
+        uid = auth_dao.insert_user(
+            conn,
+            username=username,
+            password_hash=pw_hash,
+            full_name=full_name,
+            email_enc=encrypt_field(email),
+            phone_enc=encrypt_field(phone),
+            role=ROLE_RESIDENT,
+            status="PENDING",
+            household_id=hh_id,
+            created_at=local_now_iso(),
         )
-        uid = int(cur.lastrowid)
         log_action(conn, uid, "REGISTER_REQUEST", f"user:{username}", "PENDING", is_alert=False)
         publish_event_notification(
             conn,
@@ -122,11 +131,11 @@ def login(username: str | None, plain_password: str | None) -> dict[str, Any]:
         raise ValidationError("Vui lòng nhập Mật khẩu.", field="password")
 
     with db_session() as conn:
-        user = conn.execute("SELECT * FROM users WHERE username = ?", (uname,)).fetchone()
+        user = auth_dao.find_user_by_username(conn, uname)
 
     if not user:
         log_action_safe(None, "LOGIN_FAIL", f"user:{uname}", "UNKNOWN_USER", is_alert=False)
-        raise AuthError("Tên đăng nhập hoặc mật khẩu chưa đúng.")
+        raise AuthError(GENERIC_LOGIN_ERROR)
 
     status = user["status"]
     if status == "PENDING":
@@ -144,10 +153,7 @@ def login(username: str | None, plain_password: str | None) -> dict[str, Any]:
         should_lock = next_attempts >= MAX_FAILED_LOGIN
         new_status = "LOCKED" if should_lock else user["status"]
         with transaction() as conn:
-            conn.execute(
-                "UPDATE users SET failed_login_attempts = ?, status = ? WHERE id = ?",
-                (next_attempts, new_status, user["id"]),
-            )
+            auth_dao.update_login_failure(conn, int(user["id"]), next_attempts, new_status)
             log_action(
                 conn,
                 user["id"],
@@ -168,17 +174,23 @@ def login(username: str | None, plain_password: str | None) -> dict[str, Any]:
                 )
         if should_lock:
             raise AuthError("Tài khoản đã bị khóa tự động do nhập sai mật khẩu 5 lần liên tiếp.")
-        remaining = MAX_FAILED_LOGIN - next_attempts
-        raise AuthError(f"Tên đăng nhập hoặc mật khẩu chưa đúng (còn {remaining} lần thử trước khi khóa tài khoản).")
+        # UC002 luồng 2a: thông báo lỗi chung, không tiết lộ tài khoản tồn tại hay số lần còn lại
+        raise AuthError(GENERIC_LOGIN_ERROR)
 
     with transaction() as conn:
-        conn.execute("UPDATE users SET failed_login_attempts = 0 WHERE id = ?", (user["id"],))
+        auth_dao.reset_login_failures(conn, int(user["id"]))
         log_action(conn, user["id"], "LOGIN_SUCCESS", f"user:{uname}", f"ROLE:{user['role']}", is_alert=False)
 
     return get_user_by_id(int(user["id"]))  # type: ignore[return-value]
 
 
-def logout(actor: dict[str, Any] | None) -> None:
+def logout(actor: dict[str, Any] | None, token_jti: str | None = None) -> None:
+    if token_jti:
+        try:
+            with transaction() as conn:
+                auth_dao.revoke_session_jti(conn, str(token_jti), local_now_iso())
+        except Exception:
+            pass
     if actor:
         log_action_safe(actor["id"], "LOGOUT", f"user:{actor['username']}", "OK", is_alert=False)
 
@@ -201,10 +213,7 @@ def update_profile(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
     phone = validate_phone(data.get("phone"), field="phone")
 
     with transaction() as conn:
-        conn.execute(
-            "UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ?",
-            (full_name, email, phone, u["id"]),
-        )
+        auth_dao.update_user_profile(conn, int(u["id"]), full_name, encrypt_field(email), encrypt_field(phone))
         log_action(conn, u["id"], "PROFILE_UPDATE", f"user:{u['username']}", "OK", is_alert=False)
     return get_user_by_id(int(u["id"]))  # type: ignore[return-value]
 
@@ -214,12 +223,12 @@ def change_password(
     current_password: str | None,
     new_password: str | None,
     confirm_password: str | None,
-) -> None:
+) -> dict[str, Any]:
     u = require_active_user(actor)
     if not current_password:
         raise ValidationError("Vui lòng nhập mật khẩu hiện tại.", field="current_password")
     with db_session() as conn:
-        row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (u["id"],)).fetchone()
+        row = auth_dao.find_user_by_id(conn, int(u["id"]))
     if not row or not verify_password(current_password, row["password_hash"]):
         raise ValidationError("Mật khẩu hiện tại không đúng.", field="current_password")
 
@@ -231,8 +240,9 @@ def change_password(
 
     new_hash = hash_password(new_password or "")
     with transaction() as conn:
-        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, u["id"]))
+        auth_dao.update_user_password(conn, int(u["id"]), new_hash)
         log_action(conn, u["id"], "PASSWORD_CHANGE", f"user:{u['username']}", "OK", is_alert=False)
+    return get_user_by_id(int(u["id"]))  # type: ignore[return-value]
 
 
 # --- UC004 & UC001 (phê duyệt): Quản lý tài khoản & phân quyền (ADMIN_BQT) ---
@@ -249,8 +259,8 @@ def list_accounts(
     params: list[Any] = []
     if keyword and keyword.strip():
         kw = f"%{keyword.strip()}%"
-        where.append("(u.username LIKE ? OR u.full_name LIKE ? OR COALESCE(u.email, '') LIKE ? OR COALESCE(h.household_code, '') LIKE ?)")
-        params.extend([kw, kw, kw, kw])
+        where.append("(u.username LIKE ? OR u.full_name LIKE ? OR COALESCE(h.household_code, '') LIKE ?)")
+        params.extend([kw, kw, kw])
     if role and role.strip():
         where.append("u.role = ?")
         params.append(role.strip())
@@ -262,28 +272,10 @@ def list_accounts(
     offset = max(0, (page - 1) * page_size)
 
     with db_session() as conn:
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM users u LEFT JOIN households h ON h.id = u.household_id WHERE {where_sql}",
-            params,
-        ).fetchone()[0]
-        pending_count = conn.execute("SELECT COUNT(*) FROM users WHERE status = 'PENDING'").fetchone()[0]
-        rows = conn.execute(
-            f"""
-            SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.status,
-                   u.household_id, u.failed_login_attempts, u.created_at,
-                   h.household_code, a.apartment_number
-            FROM users u
-            LEFT JOIN households h ON h.id = u.household_id
-            LEFT JOIN apartments a ON a.id = h.apartment_id
-            WHERE {where_sql}
-            ORDER BY CASE WHEN u.status = 'PENDING' THEN 0 ELSE 1 END, u.id DESC
-            LIMIT ? OFFSET ?
-            """,
-            [*params, page_size, offset],
-        ).fetchall()
+        total, pending_count, items = auth_dao.list_accounts_paginated(conn, where_sql, params, page_size, offset)
 
     return {
-        "items": [dict(r) for r in rows],
+        "items": items,
         "total": int(total),
         "pending_count": int(pending_count),
         "page": page,
@@ -298,7 +290,7 @@ def _resolve_household_id(conn: Any, household_id: Any) -> int | None:
         hh_id = int(household_id)
     except (TypeError, ValueError) as exc:
         raise ValidationError("Mã hộ gia đình không hợp lệ.", field="household_id") from exc
-    if not conn.execute("SELECT id FROM households WHERE id = ?", (hh_id,)).fetchone():
+    if not base_dao.fetch_one(conn, "SELECT id FROM households WHERE id = ?", (hh_id,)):
         raise ValidationError("Hộ gia đình được chọn không tồn tại.", field="household_id")
     return hh_id
 
@@ -321,21 +313,25 @@ def create_account_by_admin(actor: dict[str, Any] | None, data: dict[str, Any]) 
     validate_password_policy(password, field="password")
 
     with db_session() as conn:
-        if conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
+        if auth_dao.find_user_by_username(conn, username):
             raise ConflictError("Tên đăng nhập đã tồn tại.", field="username")
         hh_id = _resolve_household_id(conn, data.get("household_id"))
         if role == ROLE_RESIDENT and hh_id is None:
             raise ValidationError("Tài khoản Cư dân bắt buộc phải liên kết với một Hộ gia đình.", field="household_id")
 
     with transaction() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO users (username, password_hash, full_name, email, phone, role, status, household_id, failed_login_attempts, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, 0, ?)
-            """,
-            (username, hash_password(password), full_name, email, phone, role, hh_id, local_now_iso()),
+        uid = auth_dao.insert_user(
+            conn,
+            username=username,
+            password_hash=hash_password(password),
+            full_name=full_name,
+            email_enc=encrypt_field(email),
+            phone_enc=encrypt_field(phone),
+            role=role,
+            status="ACTIVE",
+            household_id=hh_id,
+            created_at=local_now_iso(),
         )
-        uid = int(cur.lastrowid)
         log_action(conn, admin["id"], "ACCOUNT_CREATE", f"user:{username}", f"ROLE:{role}", is_alert=False)
     return get_user_by_id(uid)  # type: ignore[return-value]
 
@@ -343,7 +339,7 @@ def create_account_by_admin(actor: dict[str, Any] | None, data: dict[str, Any]) 
 def update_account_by_admin(actor: dict[str, Any] | None, user_id: int, data: dict[str, Any]) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
     with db_session() as conn:
-        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        target = auth_dao.find_user_by_id(conn, user_id)
         if not target:
             raise NotFoundError(f"Không tìm thấy tài khoản #{user_id}.")
 
@@ -366,28 +362,28 @@ def update_account_by_admin(actor: dict[str, Any] | None, user_id: int, data: di
         was_active_admin = target["role"] == ROLE_ADMIN and target["status"] == "ACTIVE"
         will_remain_active_admin = role == ROLE_ADMIN and status == "ACTIVE"
         if was_active_admin and not will_remain_active_admin:
-            active_admins = conn.execute(
-                "SELECT COUNT(*) FROM users WHERE role = ? AND status = 'ACTIVE'", (ROLE_ADMIN,)
-            ).fetchone()[0]
-            if active_admins <= 1:
+            if auth_dao.count_active_admins(conn, ROLE_ADMIN) <= 1:
                 raise ConflictError("Không thể vô hiệu hóa hoặc hạ quyền quản trị viên hoạt động cuối cùng.")
 
     failed_attempts = 0 if status == "ACTIVE" else int(target["failed_login_attempts"])
     new_pw = data.get("new_password")
     pw_hash = target["password_hash"]
+    bump_ver = bool(new_pw) or status in ("LOCKED", "DISABLED", "REJECTED") or role != target["role"]
     if new_pw:
         validate_password_policy(new_pw, field="new_password")
         pw_hash = hash_password(new_pw)
 
     with transaction() as conn:
-        conn.execute(
-            """
+        ver_expr = "token_version + 1" if bump_ver else "token_version"
+        base_dao.execute_write(
+            conn,
+            f"""
             UPDATE users
             SET full_name = ?, email = ?, phone = ?, role = ?, status = ?, household_id = ?,
-                failed_login_attempts = ?, password_hash = ?
+                failed_login_attempts = ?, password_hash = ?, token_version = {ver_expr}
             WHERE id = ?
             """,
-            (full_name, email, phone, role, status, hh_id, failed_attempts, pw_hash, user_id),
+            (full_name, encrypt_field(email), encrypt_field(phone), role, status, hh_id, failed_attempts, pw_hash, user_id),
         )
         log_action(conn, admin["id"], "ACCOUNT_UPDATE", f"user:{target['username']}", f"STATUS:{status},ROLE:{role}", is_alert=False)
     return get_user_by_id(user_id)  # type: ignore[return-value]
@@ -401,7 +397,7 @@ def approve_registration(
 ) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
     with db_session() as conn:
-        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        target = auth_dao.find_user_by_id(conn, user_id)
         if not target:
             raise NotFoundError(f"Không tìm thấy tài khoản #{user_id}.")
         assigned_role = (role or target["role"] or ROLE_RESIDENT).strip()
@@ -412,11 +408,9 @@ def approve_registration(
             raise ValidationError("Tài khoản Cư dân bắt buộc phải liên kết với một Hộ gia đình hợp lệ.", field="household_id")
 
     with transaction() as conn:
-        conn.execute(
-            """
-            UPDATE users SET role = ?, household_id = ?, status = 'ACTIVE', failed_login_attempts = 0
-            WHERE id = ?
-            """,
+        base_dao.execute_write(
+            conn,
+            "UPDATE users SET role = ?, household_id = ?, status = 'ACTIVE', failed_login_attempts = 0 WHERE id = ?",
             (assigned_role, hh_id, user_id),
         )
         log_action(conn, admin["id"], "REGISTER_APPROVE", f"user:{target['username']}", f"APPROVED:{assigned_role}", is_alert=False)
@@ -438,12 +432,12 @@ def reject_registration(actor: dict[str, Any] | None, user_id: int, reason: str 
     if not clean_reason:
         raise ValidationError("Vui lòng nhập lý do từ chối đăng ký.", field="reason")
     with db_session() as conn:
-        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        target = auth_dao.find_user_by_id(conn, user_id)
     if not target:
         raise NotFoundError(f"Không tìm thấy tài khoản #{user_id}.")
 
     with transaction() as conn:
-        conn.execute("UPDATE users SET status = 'REJECTED' WHERE id = ?", (user_id,))
+        base_dao.execute_write(conn, "UPDATE users SET status = 'REJECTED', token_version = token_version + 1 WHERE id = ?", (user_id,))
         log_action(conn, admin["id"], "REGISTER_REJECT", f"user:{target['username']}", clean_reason, is_alert=False)
     return get_user_by_id(user_id)  # type: ignore[return-value]
 
@@ -453,28 +447,19 @@ def deactivate_account(actor: dict[str, Any] | None, user_id: int) -> dict[str, 
     if int(admin["id"]) == int(user_id):
         raise ConflictError("Không thể tự vô hiệu hóa tài khoản đang đăng nhập.")
     with db_session() as conn:
-        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        target = auth_dao.find_user_by_id(conn, user_id)
         if not target:
             raise NotFoundError(f"Không tìm thấy tài khoản #{user_id}.")
         if target["role"] == ROLE_ADMIN and target["status"] == "ACTIVE":
-            active_admins = conn.execute(
-                "SELECT COUNT(*) FROM users WHERE role = ? AND status = 'ACTIVE'", (ROLE_ADMIN,)
-            ).fetchone()[0]
-            if active_admins <= 1:
+            if auth_dao.count_active_admins(conn, ROLE_ADMIN) <= 1:
                 raise ConflictError("Không thể vô hiệu hóa quản trị viên cuối cùng.")
-        has_history = (
-            conn.execute("SELECT COUNT(*) FROM tickets WHERE author_id = ? OR handler_id = ?", (user_id, user_id)).fetchone()[0] > 0
-            or conn.execute("SELECT COUNT(*) FROM payments WHERE collector_id = ?", (user_id,)).fetchone()[0] > 0
-            or conn.execute("SELECT COUNT(*) FROM audit_logs WHERE user_id = ?", (user_id,)).fetchone()[0] > 0
-            or conn.execute("SELECT COUNT(*) FROM notifications WHERE publisher_id = ?", (user_id,)).fetchone()[0] > 0
-        )
+        has_history = auth_dao.user_has_history(conn, user_id)
 
     with transaction() as conn:
         if has_history:
-            conn.execute("UPDATE users SET status = 'DISABLED' WHERE id = ?", (user_id,))
+            base_dao.execute_write(conn, "UPDATE users SET status = 'DISABLED', token_version = token_version + 1 WHERE id = ?", (user_id,))
             log_action(conn, admin["id"], "ACCOUNT_DISABLE", f"user:{target['username']}", "SOFT_DISABLED", is_alert=False)
             return {"id": user_id, "action": "DISABLED", "message": f"Tài khoản {target['username']} có lịch sử hoạt động nên đã được vô hiệu hóa mềm."}
-        else:
-            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-            log_action(conn, admin["id"], "ACCOUNT_DELETE", f"user:{target['username']}", "DELETED", is_alert=False)
-            return {"id": user_id, "action": "DELETED", "message": f"Đã xóa tài khoản {target['username']}."}
+        base_dao.execute_write(conn, "DELETE FROM users WHERE id = ?", (user_id,))
+        log_action(conn, admin["id"], "ACCOUNT_DELETE", f"user:{target['username']}", "DELETED", is_alert=False)
+        return {"id": user_id, "action": "DELETED", "message": f"Đã xóa tài khoản {target['username']}."}

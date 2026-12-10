@@ -19,8 +19,14 @@ async def api_dashboard(request: Request) -> JSONResponse:
 @handle_errors
 async def api_financial_report(request: Request) -> JSONResponse:
     user = get_current_user(request)
-    month = request.query_params.get("billing_month")
-    return JSONResponse(report_service.generate_financial_report(user, month))
+    return JSONResponse(
+        report_service.generate_financial_report(
+            user,
+            billing_month=request.query_params.get("billing_month"),
+            from_month=request.query_params.get("from_month"),
+            to_month=request.query_params.get("to_month"),
+        )
+    )
 
 
 @handle_errors
@@ -47,6 +53,8 @@ async def api_export_report(request: Request) -> Response:
         user,
         report_kind=kind,
         billing_month=request.query_params.get("billing_month"),
+        from_month=request.query_params.get("from_month"),
+        to_month=request.query_params.get("to_month"),
         report_type=request.query_params.get("report_type"),
         reference_date_str=request.query_params.get("reference_date"),
         min_age=int_param(request.query_params.get("min_age")),

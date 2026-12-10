@@ -42,6 +42,10 @@ const STATUS_MAP = {
   TU_NGUYEN: ["Quyên góp tự nguyện", "badge-success"],
   CASH: ["Tiền mặt", "badge-neutral"],
   BANK_TRANSFER: ["Chuyển khoản", "badge-info"],
+  EXTENDED: ["Đã gia hạn", "badge-info"],
+  ENDED_EARLY: ["Kết thúc sớm", "badge-neutral"],
+  EXPIRING_SOON: ["Sắp hết hạn", "badge-warning"],
+  EXPIRED: ["Đã hết hạn", "badge-danger"],
 };
 
 const TICKET_TYPE_LABELS = {
@@ -92,6 +96,15 @@ export function formatDate(val) {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
   return escapeHtml(val);
+}
+
+export function formatBillingMonth(val) {
+  if (!val) return "—";
+  const s = String(val).trim();
+  if (s.length >= 7 && s[4] === "-") {
+    return `${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  }
+  return escapeHtml(s);
 }
 
 export function formatDateTime(val) {
@@ -259,7 +272,7 @@ export function renderReceiptModal(payment) {
         <div class="receipt-row"><span>Hộ gia đình / Căn hộ:</span><strong>${escapeHtml(payment.household_code)} (Căn ${escapeHtml(payment.apartment_number)})</strong></div>
         <div class="receipt-row"><span>Chủ hộ:</span><span>${escapeHtml(payment.head_name || "—")}</span></div>
         <div class="receipt-row"><span>Khoản thu / Quỹ:</span><strong>${escapeHtml(payment.fee_name)}</strong></div>
-        ${payment.billing_month ? `<div class="receipt-row"><span>Kỳ thu:</span><span>${escapeHtml(payment.billing_month)}</span></div>` : ""}
+        ${payment.billing_month ? `<div class="receipt-row"><span>Kỳ thu:</span><span>${formatBillingMonth(payment.billing_month)}</span></div>` : ""}
         <div class="receipt-row"><span>Hình thức thanh toán:</span><span>${renderBadge(payment.method)}</span></div>
         ${payment.reference_code ? `<div class="receipt-row"><span>Mã tham chiếu CK:</span><span class="mono">${escapeHtml(payment.reference_code)}</span></div>` : ""}
         <div class="receipt-row"><span>Số tiền thực nộp:</span><strong class="text-success" style="font-size:16px;">${formatVnd(payment.amount)} đ</strong></div>

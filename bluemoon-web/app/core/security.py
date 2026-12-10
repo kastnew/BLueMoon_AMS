@@ -1,4 +1,4 @@
-"""Bảo mật mật khẩu (PBKDF2), phiên đăng nhập ký số và phân loại ngoại lệ chuẩn."""
+"""Bảo mật mật khẩu (PBKDF2), phiên đăng nhập ký số có thu hồi phía máy chủ và phân loại ngoại lệ chuẩn."""
 
 from __future__ import annotations
 
@@ -101,8 +101,16 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_secret_key(), salt="bluemoon-ams-session")
 
 
-def create_session_token(user_id: int, role: str) -> str:
-    return _serializer().dumps({"uid": user_id, "role": role})
+def create_session_token(user_id: int, role: str, token_version: int = 1) -> str:
+    """Tạo token phiên ký số gắn mã phiên duy nhất (jti) và phiên bản (ver) để thu hồi phía máy chủ."""
+    return _serializer().dumps(
+        {
+            "uid": int(user_id),
+            "role": role,
+            "ver": int(token_version or 1),
+            "jti": secrets.token_hex(16),
+        }
+    )
 
 
 def verify_session_token(token: str | None) -> dict[str, Any] | None:

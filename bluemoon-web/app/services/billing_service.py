@@ -11,6 +11,7 @@ from app.core.config import ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
 from app.core.formatting import (
     dec_str,
     format_date_vn,
+    format_month_vn,
     format_vnd,
     local_now_iso,
     parse_date,
@@ -25,6 +26,7 @@ from app.core.security import (
     require_active_user,
     require_role,
 )
+from app.dao import base_dao, billing_dao
 from app.db.database import db_session, transaction
 from app.services.notification_service import publish_event_notification
 from app.services.system_service import log_action, log_action_safe
@@ -332,27 +334,22 @@ def issue_monthly_billing(
 
     with transaction() as conn:
         for item in items:
-            cur = conn.execute(
-                """
-                INSERT INTO invoices (household_id, fee_category_id, billing_month, area, amount, previous_debt, paid_amount, due_date, status)
-                VALUES (?, ?, ?, ?, ?, ?, '0.00', ?, 'UNPAID')
-                """,
-                (
-                    item["household_id"],
-                    item["fee_category_id"],
-                    item["billing_month"],
-                    item["area"],
-                    item["amount"],
-                    item["previous_debt"],
-                    item["due_date"],
-                ),
+            inv_id = billing_dao.insert_invoice(
+                conn,
+                household_id=item["household_id"],
+                fee_category_id=item["fee_category_id"],
+                billing_month=item["billing_month"],
+                area=item["area"],
+                unit_price=item["unit_price"],
+                amount=item["amount"],
+                previous_debt=item["previous_debt"],
+                due_date=item["due_date"],
             )
-            inv_id = int(cur.lastrowid)
             publish_event_notification(
                 conn,
-                f"Thông báo phí kỳ {item['billing_month']} - {item['fee_name']}",
+                f"Thông báo phí kỳ {format_month_vn(item['billing_month'])} - {item['fee_name']}",
                 f"Hộ {item['household_code']} (Căn {item['apartment_number']}): "
-                f"Phí kỳ này {format_vnd(item['amount'])} đ (diện tích {item['area']} m²), "
+                f"Phí kỳ này {format_vnd(item['amount'])} đ (diện tích {item['area']} m² × {format_vnd(item['unit_price'])} đ/m²), "
                 f"nợ kỳ trước {format_vnd(item['previous_debt'])} đ. Hạn nộp: {format_date_vn(item['due_date'])}.",
                 "PHAT_HANH_PHI",
                 f"HOUSEHOLD:{item['household_id']}",
@@ -384,6 +381,8 @@ def list_invoices(
     actor: dict[str, Any] | None,
     household_id: int | None = None,
     billing_month: str | None = None,
+    from_month: str | None = None,
+    to_month: str | None = None,
     fee_category_id: int | None = None,
     status: str | None = None,
     keyword: str | None = None,
@@ -406,14 +405,25 @@ def list_invoices(
         params.append(int(household_id))
     if billing_month and billing_month.strip():
         where.append("i.billing_month = ?")
-        params.append(billing_month.strip())
+        params.append(validate_billing_month(billing_month))
+    else:
+        if from_month and from_month.strip():
+            fm = validate_billing_month(from_month, field="from_month")
+            where.append("i.billing_month >= ?")
+            params.append(fm)
+        if to_month and to_month.strip():
+            tm = validate_billing_month(to_month, field="to_month")
+            where.append("i.billing_month <= ?")
+            params.append(tm)
+        if from_month and to_month and from_month.strip() > to_month.strip():
+            raise ValidationError("Từ kỳ không được sau Đến kỳ.", field="to_month")
     if fee_category_id:
         where.append("i.fee_category_id = ?")
         params.append(int(fee_category_id))
     if status and status.strip():
         st = status.strip().upper()
         if st == "OUTSTANDING":
-            where.append("i.status IN ('UNPAID', 'PARTIAL')")
+            where.append("i.status IN ('UNPAID', 'PARTIAL', 'CLOSED') AND CAST(i.paid_amount AS REAL) < CAST(i.amount AS REAL)")
         else:
             where.append("i.status = ?")
             params.append(st)
@@ -459,12 +469,15 @@ def list_invoices(
         rows = conn.execute(
             f"""
             SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name,
-                   fc.name AS fee_name, fc.unit_price
+                   fc.name AS fee_name,
+                   COALESCE(NULLIF(i.unit_price, '0.00'), fc.unit_price) AS unit_price,
+                   CASE WHEN dc.id IS NOT NULL THEN 1 ELSE 0 END AS is_closed_period
             FROM invoices i
             JOIN households h ON h.id = i.household_id
             JOIN apartments a ON a.id = h.apartment_id
             LEFT JOIN residents r ON r.id = h.head_resident_id
             JOIN fee_categories fc ON fc.id = i.fee_category_id
+            LEFT JOIN debt_closings dc ON dc.billing_month = i.billing_month
             WHERE {where_sql}
             ORDER BY i.billing_month DESC, a.apartment_number ASC, i.fee_category_id ASC
             LIMIT ? OFFSET ?
@@ -858,9 +871,7 @@ def preview_debt_closing(actor: dict[str, Any] | None, billing_month: str | None
     require_role(actor, ROLE_TREASURER, ROLE_ADMIN)
     month_str = validate_billing_month(billing_month)
     with db_session() as conn:
-        already_closed = conn.execute(
-            "SELECT * FROM debt_closings WHERE billing_month = ?", (month_str,)
-        ).fetchone()
+        already_closed = billing_dao.find_debt_closing_by_month(conn, month_str)
         rows = conn.execute(
             """
             SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name, fc.name AS fee_name
@@ -874,9 +885,10 @@ def preview_debt_closing(actor: dict[str, Any] | None, billing_month: str | None
             """,
             (month_str,),
         ).fetchall()
-        pending_recon = conn.execute(
-            "SELECT COUNT(*) FROM payments WHERE status = 'PENDING_RECONCILIATION'"
-        ).fetchone()[0]
+        pending_recon_month = billing_dao.count_pending_reconciliation_for_month(conn, month_str)
+        pending_recon_all = int(
+            base_dao.fetch_scalar(conn, "SELECT COUNT(*) FROM payments WHERE status = 'PENDING_RECONCILIATION'", (), 0)
+        )
 
     receivable = Decimal("0.00")
     collected = Decimal("0.00")
@@ -895,47 +907,54 @@ def preview_debt_closing(actor: dict[str, Any] | None, billing_month: str | None
     return {
         "billing_month": month_str,
         "already_closed": bool(already_closed),
+        "closed_snapshot": already_closed,
         "invoice_count": len(rows),
         "total_receivable": dec_str(receivable),
         "total_collected": dec_str(collected),
         "total_remaining": dec_str(remaining),
-        "pending_reconciliation_count": int(pending_recon),
+        "pending_reconciliation_count": int(pending_recon_month),
+        "pending_reconciliation_total": int(pending_recon_all),
         "unpaid_count": len(unpaid_items),
         "unpaid_items": unpaid_items,
     }
 
 
-def close_debt_period(actor: dict[str, Any] | None, billing_month: str | None) -> dict[str, Any]:
+def close_debt_period(
+    actor: dict[str, Any] | None,
+    billing_month: str | None,
+    force_close: bool = False,
+) -> dict[str, Any]:
     closer = require_role(actor, ROLE_TREASURER, ROLE_ADMIN)
     preview = preview_debt_closing(closer, billing_month)
     month_str = preview["billing_month"]
     if preview["already_closed"]:
-        raise ConflictError(f"Kỳ thu {month_str} đã được chốt sổ công nợ trước đó.")
+        raise ConflictError(f"Kỳ thu {format_month_vn(month_str)} đã được chốt sổ công nợ trước đó.")
     if preview["invoice_count"] == 0:
-        raise ValidationError(f"Kỳ {month_str} chưa có khoản phải thu nào để chốt sổ.")
+        raise ValidationError(f"Kỳ {format_month_vn(month_str)} chưa có khoản phải thu nào để chốt sổ.")
+    if preview["pending_reconciliation_count"] > 0 and not force_close:
+        raise ConflictError(
+            f"Kỳ {format_month_vn(month_str)} còn {preview['pending_reconciliation_count']} giao dịch chuyển khoản chờ đối soát (UC015 luồng 2a). "
+            "Vui lòng đối soát xong hoặc xác nhận chốt sổ kèm bảo lưu giao dịch chờ."
+        )
 
     with transaction() as conn:
-        conn.execute(
-            """
-            INSERT INTO debt_closings (billing_month, total_receivable, total_collected, total_remaining, closed_by, closed_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                month_str,
-                preview["total_receivable"],
-                preview["total_collected"],
-                preview["total_remaining"],
-                closer["id"],
-                local_now_iso(),
-            ),
+        billing_dao.insert_debt_closing(
+            conn,
+            billing_month=month_str,
+            total_receivable=preview["total_receivable"],
+            total_collected=preview["total_collected"],
+            total_remaining=preview["total_remaining"],
+            closed_by=int(closer["id"]),
+            closed_at=local_now_iso(),
         )
-        # Gửi thông báo nhắc nợ tới từng hộ còn dư nợ (UC015)
+        # Gửi thông báo nhắc nợ tới từng hộ còn dư nợ (UC015); hóa đơn giữ nguyên trạng thái UNPAID/PARTIAL/PAID
+        # để vẫn cho phép thu bổ sung sau chốt mà bảo toàn số liệu lịch sử trong bảng debt_closings (UC015 4a).
         for inv in preview["unpaid_items"]:
             publish_event_notification(
                 conn,
-                f"Nhắc nợ phí kỳ {month_str} - {inv['fee_name']}",
+                f"Nhắc nợ phí kỳ {format_month_vn(month_str)} - {inv['fee_name']}",
                 f"Hộ {inv['household_code']} (Căn {inv['apartment_number']}) còn dư nợ {format_vnd(inv['remaining_amount'])} đ "
-                f"cho {inv['fee_name']} kỳ {month_str}. Vui lòng hoàn tất thanh toán.",
+                f"cho {inv['fee_name']} kỳ {format_month_vn(month_str)}. Vui lòng hoàn tất thanh toán.",
                 "NHAC_NO",
                 f"HOUSEHOLD:{inv['household_id']}",
                 related_entity_id=inv["id"],
@@ -946,14 +965,14 @@ def close_debt_period(actor: dict[str, Any] | None, billing_month: str | None) -
             closer["id"],
             "DEBT_CLOSE",
             f"month:{month_str}",
-            f"RECEIVABLE={preview['total_receivable']},REMAINING={preview['total_remaining']}",
+            f"RECEIVABLE={preview['total_receivable']},REMAINING={preview['total_remaining']},FORCE={int(force_close)}",
             is_alert=False,
         )
 
     msg = (
-        f"100% các hộ đã hoàn thành nghĩa vụ nộp phí trong kỳ {month_str}."
+        f"100% các hộ đã hoàn thành nghĩa vụ nộp phí trong kỳ {format_month_vn(month_str)}."
         if preview["unpaid_count"] == 0
-        else f"Đã chốt sổ kỳ {month_str} và gửi thông báo nhắc nợ tới {preview['unpaid_count']} khoản chưa hoàn thành."
+        else f"Đã chốt sổ kỳ {format_month_vn(month_str)} và gửi thông báo nhắc nợ tới {preview['unpaid_count']} khoản chưa hoàn thành."
     )
     return {**preview, "already_closed": True, "message": msg}
 
@@ -961,12 +980,4 @@ def close_debt_period(actor: dict[str, Any] | None, billing_month: str | None) -
 def list_debt_closings(actor: dict[str, Any] | None) -> list[dict[str, Any]]:
     require_role(actor, ROLE_TREASURER, ROLE_ADMIN)
     with db_session() as conn:
-        rows = conn.execute(
-            """
-            SELECT dc.*, u.full_name AS closed_by_name, u.username AS closed_by_username
-            FROM debt_closings dc
-            LEFT JOIN users u ON u.id = dc.closed_by
-            ORDER BY dc.billing_month DESC
-            """
-        ).fetchall()
-    return [dict(r) for r in rows]
+        return billing_dao.list_debt_closings(conn)

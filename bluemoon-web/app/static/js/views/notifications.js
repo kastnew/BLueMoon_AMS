@@ -194,6 +194,18 @@ export async function renderNotificationsView(container, { user }) {
               </select>
             </div>
           </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label>Hiệu lực từ ngày (tùy chọn)</label>
+              <input name="effective_from" type="date" value="${escapeHtml(noti?.effective_from || "")}" />
+              <span class="field-error" data-error-for="effective_from"></span>
+            </div>
+            <div class="form-group">
+              <label>Hết hiệu lực ngày (tự ẩn sau ngày này)</label>
+              <input name="effective_to" type="date" value="${escapeHtml(noti?.effective_to || "")}" />
+              <span class="field-error" data-error-for="effective_to"></span>
+            </div>
+          </div>
           <div class="form-group">
             <label>Nội dung chi tiết <span class="req">*</span></label>
             <textarea name="content" rows="5" required>${escapeHtml(noti?.content || "")}</textarea>
@@ -217,6 +229,8 @@ export async function renderNotificationsView(container, { user }) {
           type: form.type.value,
           target_group: form.target_group.value,
           status: form.status.value,
+          effective_from: form.effective_from.value || null,
+          effective_to: form.effective_to.value || null,
           content: form.content.value,
         };
         if (noti) {

@@ -88,6 +88,16 @@ def format_date_vn(val: Any) -> str:
     return str(val)
 
 
+def format_month_vn(val: Any) -> str:
+    """Định dạng kỳ thu từ YYYY-MM sang mm/yyyy (SRS §3.21.2, FR-C08)."""
+    if not val:
+        return ""
+    s = str(val).strip()
+    if len(s) >= 7 and s[4] == "-":
+        return f"{s[5:7]}/{s[0:4]}"
+    return s
+
+
 def format_datetime_vn(val: Any) -> str:
     if not val:
         return ""

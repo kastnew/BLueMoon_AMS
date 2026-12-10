@@ -9,6 +9,7 @@ import {
   debounce,
   escapeHtml,
   formatArea,
+  formatBillingMonth,
   formatDate,
   formatDateTime,
   formatVnd,
@@ -30,9 +31,10 @@ export async function renderBillingView(container, { user }) {
   const isAdmin = user.role === "ADMIN_BQT";
   const state = {
     tab: "quick_collect",
-    inv: { keyword: "", billing_month: "", status: "", page: 1 },
+    qc: { keyword: "", page: 1 },
+    inv: { keyword: "", from_month: "", to_month: "", status: "", page: 1 },
     pay: { keyword: "", status: "", method: "", page: 1 },
-    selectedHouseholdId: null,
+    selectedHousehold: null,
   };
 
   container.innerHTML = `
@@ -66,13 +68,9 @@ export async function renderBillingView(container, { user }) {
     else if (state.tab === "categories") await renderCategoriesTab();
   }
 
-  // --- TAB 1: THU PHÍ NHANH (<= 3 BƯỚC CLICK - NFR-010) ---
+  // --- TAB 1: THU PHÍ NHANH (<= 3 BƯỚC CLICK - NFR-010, TÌM KIẾM SERVER-SIDE CHO 500-1000 HỘ - NFR-011) ---
   async function renderQuickCollectTab() {
-    const [hhRes, feeRes] = await Promise.all([
-      apiRequest("/api/households?status=ACTIVE&page_size=200"),
-      apiRequest("/api/fee-categories?status=ACTIVE"),
-    ]);
-    const households = hhRes.items;
+    const feeRes = await apiRequest("/api/fee-categories?status=ACTIVE");
     const voluntaryFunds = feeRes.items.filter((f) => f.type === "TU_NGUYEN");
 
     tabBody.innerHTML = `
@@ -81,13 +79,14 @@ export async function renderBillingView(container, { user }) {
           <div class="card-header">
             <div>
               <h3 class="card-title">Bước 1: Chọn hộ gia đình nộp tiền</h3>
-              <p class="card-subtitle">Nhập mã căn hộ, mã hộ hoặc tên chủ hộ để tra cứu nhanh</p>
+              <p class="card-subtitle">Tìm kiếm trực tiếp trên máy chủ theo mã căn, mã hộ hoặc tên chủ hộ (hỗ trợ 1.000+ hộ)</p>
             </div>
           </div>
           <div class="form-group" style="margin-bottom:10px;">
-            <input type="text" id="qc-hh-filter" placeholder="Tìm nhanh: 1201, H1202, Nguyễn Văn An..." />
+            <input type="text" id="qc-hh-filter" value="${escapeHtml(state.qc.keyword)}" placeholder="Tìm nhanh: 1201, H1202, Nguyễn Văn An..." />
           </div>
           <div id="qc-hh-list" style="display:flex;flex-direction:column;gap:6px;max-height:420px;overflow-y:auto;"></div>
+          <div class="pagination" id="qc-hh-pagination" style="margin-top:10px;"></div>
         </div>
 
         <div class="card" id="qc-detail-panel">
@@ -98,43 +97,54 @@ export async function renderBillingView(container, { user }) {
 
     const listEl = document.getElementById("qc-hh-list");
     const detailEl = document.getElementById("qc-detail-panel");
+    const pagEl = document.getElementById("qc-hh-pagination");
 
-    function renderHouseholdList(filterText = "") {
-      const kw = filterText.trim().toLowerCase();
-      const filtered = households.filter(
-        (h) =>
-          !kw ||
-          h.household_code.toLowerCase().includes(kw) ||
-          h.apartment_number.toLowerCase().includes(kw) ||
-          (h.head_name || "").toLowerCase().includes(kw)
+    async function loadHouseholdList() {
+      const hhRes = await apiRequest(
+        `/api/households${buildQuery({ status: "ACTIVE", keyword: state.qc.keyword, page: state.qc.page, page_size: 20 })}`
       );
-      if (!filtered.length) {
+      const items = hhRes.items;
+      if (!items.length) {
         listEl.innerHTML = `<div class="empty-state">Không tìm thấy hộ phù hợp.</div>`;
-        return;
-      }
-      listEl.innerHTML = filtered
-        .map(
-          (h) => `
-        <button type="button" class="btn ${state.selectedHouseholdId === h.id ? "btn-primary" : "btn-outline"}"
-          style="justify-content:space-between;width:100%;text-align:left;" data-qc-hh="${h.id}">
-          <span><strong>Căn ${escapeHtml(h.apartment_number)}</strong> (${escapeHtml(h.household_code)}) — ${escapeHtml(h.head_name || "Chủ hộ")}</span>
-          <span class="muted" style="color:inherit;opacity:0.85;">${formatArea(h.area)} m²</span>
-        </button>`
-        )
-        .join("");
+      } else {
+        if (!state.selectedHousehold) {
+          state.selectedHousehold = items[0];
+          loadHouseholdObligations(state.selectedHousehold);
+        }
+        listEl.innerHTML = items
+          .map(
+            (h) => `
+          <button type="button" class="btn ${state.selectedHousehold?.id === h.id ? "btn-primary" : "btn-outline"}"
+            style="justify-content:space-between;width:100%;text-align:left;" data-qc-hh='${escapeHtml(JSON.stringify(h))}'>
+            <span><strong>Căn ${escapeHtml(h.apartment_number)}</strong> (${escapeHtml(h.household_code)}) — ${escapeHtml(h.head_name || "Chủ hộ")}</span>
+            <span class="muted" style="color:inherit;opacity:0.85;">${formatArea(h.area)} m²</span>
+          </button>`
+          )
+          .join("");
 
-      listEl.querySelectorAll("[data-qc-hh]").forEach((btn) => {
-        btn.onclick = () => {
-          state.selectedHouseholdId = Number(btn.dataset.qcHh);
-          renderHouseholdList(document.getElementById("qc-hh-filter").value);
-          loadHouseholdObligations(state.selectedHouseholdId);
-        };
+        listEl.querySelectorAll("[data-qc-hh]").forEach((btn) => {
+          btn.onclick = () => {
+            state.selectedHousehold = JSON.parse(btn.dataset.qcHh);
+            loadHouseholdList();
+            loadHouseholdObligations(state.selectedHousehold);
+          };
+        });
+      }
+
+      renderPagination(pagEl, {
+        page: hhRes.page,
+        pageSize: hhRes.page_size,
+        total: hhRes.total,
+        onPageChange: (p) => {
+          state.qc.page = p;
+          loadHouseholdList();
+        },
       });
     }
 
-    async function loadHouseholdObligations(hhId) {
-      const hh = households.find((x) => x.id === hhId);
-      const invRes = await apiRequest(`/api/invoices?household_id=${hhId}&status=OUTSTANDING&page_size=100`);
+    async function loadHouseholdObligations(hh) {
+      if (!hh) return;
+      const invRes = await apiRequest(`/api/invoices?household_id=${hh.id}&status=OUTSTANDING&page_size=100`);
       const unpaid = invRes.items;
 
       detailEl.innerHTML = `
@@ -167,7 +177,7 @@ export async function renderBillingView(container, { user }) {
                       .map(
                         (inv) => `
                   <tr>
-                    <td class="mono">${escapeHtml(inv.billing_month)}</td>
+                    <td class="mono">${formatBillingMonth(inv.billing_month)}</td>
                     <td class="fw-600">${escapeHtml(inv.fee_name)}</td>
                     <td class="num">${formatVnd(inv.amount)}</td>
                     <td class="num">${formatVnd(inv.paid_amount)}</td>
@@ -187,27 +197,28 @@ export async function renderBillingView(container, { user }) {
       `;
 
       detailEl.querySelectorAll("[data-pay-inv]").forEach((btn) => {
-        btn.onclick = () => openQuickPayModal(hh, JSON.parse(btn.dataset.payInv), null, () => loadHouseholdObligations(hhId));
+        btn.onclick = () => openQuickPayModal(hh, JSON.parse(btn.dataset.payInv), null, () => loadHouseholdObligations(hh));
       });
       document.getElementById("qc-donate-btn").onclick = () => {
         if (!voluntaryFunds.length) {
           showToast("Hiện không có quỹ tự nguyện nào đang mở.", "warning");
           return;
         }
-        openQuickPayModal(hh, null, voluntaryFunds, () => loadHouseholdObligations(hhId));
+        openQuickPayModal(hh, null, voluntaryFunds, () => loadHouseholdObligations(hh));
       };
     }
 
     document.getElementById("qc-hh-filter").addEventListener(
       "input",
-      debounce((e) => renderHouseholdList(e.target.value), 120)
+      debounce((e) => {
+        state.qc.keyword = e.target.value;
+        state.qc.page = 1;
+        loadHouseholdList();
+      }, 220)
     );
-    if (!state.selectedHouseholdId && households.length) {
-      state.selectedHouseholdId = households[0].id;
-    }
-    renderHouseholdList();
-    if (state.selectedHouseholdId) {
-      await loadHouseholdObligations(state.selectedHouseholdId);
+    await loadHouseholdList();
+    if (state.selectedHousehold) {
+      await loadHouseholdObligations(state.selectedHousehold);
     }
   }
 
@@ -305,8 +316,12 @@ export async function renderBillingView(container, { user }) {
               <input type="text" id="inv-search" value="${escapeHtml(state.inv.keyword)}" placeholder="1201, H1201, Phí quản lý..." />
             </div>
             <div class="form-group">
-              <label>Kỳ thu (Tháng)</label>
-              <input type="month" id="inv-month" value="${escapeHtml(state.inv.billing_month)}" />
+              <label>Từ kỳ (Tháng)</label>
+              <input type="month" id="inv-from-month" value="${escapeHtml(state.inv.from_month)}" />
+            </div>
+            <div class="form-group">
+              <label>Đến kỳ (Tháng)</label>
+              <input type="month" id="inv-to-month" value="${escapeHtml(state.inv.to_month)}" />
             </div>
             <div class="form-group">
               <label>Trạng thái</label>
@@ -357,7 +372,7 @@ export async function renderBillingView(container, { user }) {
             .map(
               (i) => `
           <tr>
-            <td class="mono">${escapeHtml(i.billing_month)}</td>
+            <td class="mono">${formatBillingMonth(i.billing_month)}</td>
             <td><strong>${escapeHtml(i.household_code)}</strong> (Căn ${escapeHtml(i.apartment_number)})</td>
             <td>${escapeHtml(i.fee_name)}</td>
             <td class="num">${formatArea(i.area)}</td>
@@ -391,8 +406,13 @@ export async function renderBillingView(container, { user }) {
         loadInvoices();
       })
     );
-    document.getElementById("inv-month").addEventListener("change", (e) => {
-      state.inv.billing_month = e.target.value;
+    document.getElementById("inv-from-month").addEventListener("change", (e) => {
+      state.inv.from_month = e.target.value;
+      state.inv.page = 1;
+      loadInvoices();
+    });
+    document.getElementById("inv-to-month").addEventListener("change", (e) => {
+      state.inv.to_month = e.target.value;
       state.inv.page = 1;
       loadInvoices();
     });
@@ -759,7 +779,7 @@ export async function renderBillingView(container, { user }) {
                     ? closingsRes.items
                         .map(
                           (c) => `<tr>
-                            <td class="mono fw-700">${escapeHtml(c.billing_month)}</td>
+                            <td class="mono fw-700">${formatBillingMonth(c.billing_month)}</td>
                             <td class="num">${formatVnd(c.total_receivable)}</td>
                             <td class="num text-success">${formatVnd(c.total_collected)}</td>
                             <td class="num text-danger">${formatVnd(c.total_remaining)}</td>
@@ -778,6 +798,7 @@ export async function renderBillingView(container, { user }) {
 
     const previewBox = document.getElementById("cls-preview-box");
     const confirmBtn = document.getElementById("cls-confirm-btn");
+    let lastClosingPreview = null;
 
     async function loadPreview() {
       const month = document.getElementById("cls-month").value;
@@ -787,10 +808,11 @@ export async function renderBillingView(container, { user }) {
           method: "POST",
           body: { billing_month: month },
         });
+        lastClosingPreview = res;
         confirmBtn.disabled = res.already_closed || res.invoice_count === 0;
         previewBox.innerHTML = `
-          ${res.already_closed ? `<div class="banner banner-info" style="margin-bottom:10px;">Kỳ <strong>${escapeHtml(month)}</strong> đã chốt sổ trước đó.</div>` : ""}
-          ${res.pending_reconciliation_count > 0 ? `<div class="banner banner-warning" style="margin-bottom:10px;">Cảnh báo: Hiện còn <strong>${res.pending_reconciliation_count}</strong> giao dịch chuyển khoản đang chờ đối soát!</div>` : ""}
+          ${res.already_closed ? `<div class="banner banner-info" style="margin-bottom:10px;">Kỳ <strong>${formatBillingMonth(month)}</strong> đã chốt sổ trước đó.</div>` : ""}
+          ${res.pending_reconciliation_count > 0 ? `<div class="banner banner-warning" style="margin-bottom:10px;">Cảnh báo (UC015 luồng 2a): Kỳ ${formatBillingMonth(month)} còn <strong>${res.pending_reconciliation_count}</strong> giao dịch chuyển khoản đang chờ đối soát! Nên đối soát xong trước khi chốt sổ.</div>` : ""}
           <div class="kpi-grid" style="margin-bottom:12px;">
             <div class="kpi-card"><div class="kpi-label">Phải thu kỳ</div><div class="kpi-value">${formatVnd(res.total_receivable)} đ</div></div>
             <div class="kpi-card"><div class="kpi-label">Thực thu</div><div class="kpi-value text-success">${formatVnd(res.total_collected)} đ</div></div>
@@ -830,15 +852,19 @@ export async function renderBillingView(container, { user }) {
     };
     confirmBtn.onclick = async () => {
       const month = document.getElementById("cls-month").value;
+      const hasPending = lastClosingPreview && lastClosingPreview.pending_reconciliation_count > 0;
       const ok = await openConfirm({
-        title: `Xác nhận chốt sổ kỳ ${month}`,
-        message: `Hệ thống sẽ lưu số liệu chốt sổ kỳ <strong>${escapeHtml(month)}</strong> và tự động gửi thông báo nhắc nợ tới các hộ còn dư nợ. Tiếp tục?`,
+        title: `Xác nhận chốt sổ kỳ ${formatBillingMonth(month)}`,
+        message: hasPending
+          ? `CẢNH BÁO: Kỳ <strong>${formatBillingMonth(month)}</strong> vẫn còn <strong>${lastClosingPreview.pending_reconciliation_count}</strong> giao dịch chuyển khoản chưa đối soát. Bạn có chắc chắn muốn chốt sổ và bảo lưu các giao dịch chờ này không?`
+          : `Hệ thống sẽ lưu số liệu chốt sổ kỳ <strong>${formatBillingMonth(month)}</strong> và tự động gửi thông báo nhắc nợ tới các hộ còn dư nợ. Tiếp tục?`,
+        danger: hasPending,
       });
       if (!ok) return;
       try {
         const res = await apiRequest("/api/debt-closings/close", {
           method: "POST",
-          body: { billing_month: month },
+          body: { billing_month: month, force_close: hasPending },
         });
         showToast(res.message, "success");
         renderClosingTab();
@@ -1086,7 +1112,7 @@ async function renderResidentBillingView(container, user) {
                     .map(
                       (i) => `
                   <tr>
-                    <td class="mono">${escapeHtml(i.billing_month)}</td>
+                    <td class="mono">${formatBillingMonth(i.billing_month)}</td>
                     <td class="fw-600">${escapeHtml(i.fee_name)}</td>
                     <td class="num">${formatArea(i.area)}</td>
                     <td class="num">${formatVnd(i.amount)}</td>

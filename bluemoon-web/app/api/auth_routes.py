@@ -6,7 +6,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from app.api.helpers import get_current_user, handle_errors, int_param, paginate_params, read_json_body
+from app.api.helpers import (
+    get_current_user,
+    get_session_payload,
+    handle_errors,
+    is_cookie_secure,
+    paginate_params,
+    read_json_body,
+)
 from app.core.config import SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECONDS
 from app.core.security import create_session_token, require_active_user
 from app.services import auth_service
@@ -29,13 +36,14 @@ async def api_register(request: Request) -> JSONResponse:
 async def api_login(request: Request) -> JSONResponse:
     data = await read_json_body(request)
     user = auth_service.login(data.get("username"), data.get("password"))
-    token = create_session_token(int(user["id"]), user["role"])
+    token = create_session_token(int(user["id"]), user["role"], int(user.get("token_version") or 1))
     resp = JSONResponse({"user": user, "message": "Đăng nhập thành công."})
     resp.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         max_age=SESSION_MAX_AGE_SECONDS,
         httponly=True,
+        secure=is_cookie_secure(request),
         samesite="lax",
         path="/",
     )
@@ -44,8 +52,9 @@ async def api_login(request: Request) -> JSONResponse:
 
 @handle_errors
 async def api_logout(request: Request) -> JSONResponse:
+    payload = get_session_payload(request)
     user = get_current_user(request)
-    auth_service.logout(user)
+    auth_service.logout(user, token_jti=payload.get("jti") if payload else None)
     resp = JSONResponse({"message": "Đã đăng xuất an toàn."})
     resp.delete_cookie(SESSION_COOKIE_NAME, path="/")
     return resp
@@ -69,13 +78,25 @@ async def api_update_profile(request: Request) -> JSONResponse:
 async def api_change_password(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
-    auth_service.change_password(
+    updated = auth_service.change_password(
         user,
         data.get("current_password"),
         data.get("new_password"),
         data.get("confirm_password"),
     )
-    return JSONResponse({"message": "Đổi mật khẩu thành công."})
+    # Cấp lại cookie phiên mới cho chính trình duyệt hiện tại, đồng thời vô hiệu hóa toàn bộ phiên cũ
+    token = create_session_token(int(updated["id"]), updated["role"], int(updated.get("token_version") or 1))
+    resp = JSONResponse({"message": "Đổi mật khẩu thành công."})
+    resp.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_MAX_AGE_SECONDS,
+        httponly=True,
+        secure=is_cookie_secure(request),
+        samesite="lax",
+        path="/",
+    )
+    return resp
 
 
 @handle_errors
