@@ -1,0 +1,135 @@
+# 05B – Hướng dẫn cài đặt và vận hành phần mềm demo
+
+**IT3180 · Học kỳ 20261 · Nhóm 20 · BlueMoon AMS**  
+**Tài liệu đi kèm mục 05** · **Mã nguồn đối chiếu** `2cc07a7`
+
+[Báo cáo kiểm thử](05-kiem-thu.md) · [Thiết kế hệ thống](03-thiet-ke.md)
+
+## 1. Mô hình hệ thống demo
+
+![H?nh 05.1. Mô hình cài đặt bản demo](figures/05-mo-hinh-demo.svg)
+
+*H?nh 05.1. Mô hình cài đặt bản demo*
+
+<details>
+<summary>M? Mermaid</summary>
+
+```mermaid
+flowchart LR
+    B["Trình duyệt<br/>BQT · Thủ quỹ · Cư dân"] -->|"127.0.0.1:8000"| W["Uvicorn + Starlette<br/>khởi chạy qua run.py"]
+    W --> X[("SQLite<br/>cơ sở dữ liệu mẫu")]
+    W --> U["Thư mục chứng từ"]
+    W --> S["Thư mục bản sao SQLite và checksum"]
+    classDef app fill:#eaf3fc,stroke:#5482a8,color:#132d44
+    class B,W,X app
+```
+
+</details>
+
+Bản demo chạy trên cùng máy với trình duyệt. `run.py` tải cấu hình, khởi tạo schema và seed dữ liệu khi DB trống. Route ứng dụng phục vụ giao diện tĩnh và API. Đường chạy đã kiểm chứng dùng SQLite.
+
+## 2. Chuẩn bị hạ tầng và mã nguồn
+
+| Thành phần | Yêu cầu |
+| --- | --- |
+| Hệ điều hành demo | Windows. Repo có script khởi động bổ sung cho macOS/Linux |
+| Python | 3.10 trở lên theo cấu hình dự án. Đợt kiểm thử ghi nhận Python 3.12.9 |
+| Trình duyệt | Trình duyệt hỗ trợ JavaScript module. Đợt smoke dùng Chrome |
+| Mã nguồn | Thư mục `bluemoon-web` trong gói bàn giao, có `run.py`, `requirements.txt`, `app/` và `tests/` |
+| Dữ liệu | Dùng SQLite do phần mềm tạo từ schema và seed. Dùng tài khoản mẫu của nhóm để chạy demo |
+
+Kiểm tra phiên bản bằng `py -3 --version` hoặc `python --version`. Giải nén mã nguồn vào thư mục người dùng có quyền ghi và mở CMD tại gốc gói.
+
+## 3. Cài đặt và khởi động
+
+### 3.1 Windows CMD
+
+Chạy từ gốc gói bàn giao. Nếu đã mở CMD trong `bluemoon-web`, bắt đầu từ dòng thứ hai.
+
+```bat
+cd bluemoon-web
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+set "BLUEMOON_DB_BACKEND=sqlite"
+set "BLUEMOON_HOST=127.0.0.1"
+set "BLUEMOON_PORT=8000"
+set "BLUEMOON_DB_PATH=%CD%\data\bluemoon_demo_20.db"
+set "BLUEMOON_UPLOAD_DIR=%CD%\data\demo_uploads"
+set "BLUEMOON_BACKUP_DIR=%CD%\data\demo_backups"
+.venv\Scripts\python.exe run.py
+```
+
+Nếu Python có trên PATH dưới tên `python`, có thể sử dụng `python -m venv .venv` ở bước tạo môi trường. Script `start_windows.bat` hỗ trợ tạo môi trường và chạy nhanh với cấu hình đang có. Lệnh CMD trên đặt riêng DB, chứng từ và bản sao demo để dễ lặp lại thử nghiệm.
+
+Trong cửa sổ CMD thứ hai, kiểm tra máy chủ.
+
+```bat
+curl.exe http://127.0.0.1:8000/api/health
+```
+
+Khi có `"status":"ok"`, mở địa chỉ `http://127.0.0.1:8000/` trong Chrome.
+
+### 3.2 macOS hoặc Linux
+
+```bash
+cd bluemoon-web
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+export BLUEMOON_DB_BACKEND=sqlite
+export BLUEMOON_DB_PATH="$PWD/data/bluemoon_demo_20.db"
+export BLUEMOON_HOST=127.0.0.1
+export BLUEMOON_PORT=8000
+.venv/bin/python run.py
+```
+
+Repo cũng cung cấp `bash start_unix.sh`. Hướng dẫn tham chiếu cho macOS/Linux dùng cùng cấu hình ứng dụng. Mốc kiểm chứng trong hồ sơ là Windows.
+
+## 4. Truy cập và sử dụng
+
+| Vai trò | Tài khoản mẫu | Thao tác trong demo |
+| --- | --- | --- |
+| Ban quản trị | `admin_bqt` | Duyệt đăng ký, quản lý danh mục, xem báo cáo và nhật ký |
+| Thủ quỹ | `thuquy` | Xem trước/phát hành kỳ thu, thu tiền, đối soát, chốt sổ |
+| Cư dân căn 1201 | `cudan1201` | Xem hóa đơn và biên lai, gửi đề xuất hoặc chuyển khoản |
+| Cư dân căn 1202 | `cudan1202` | Đối chiếu phạm vi tra cứu giữa hai hộ |
+
+Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nhập có nút điền nhanh tài khoản demo.
+
+| Bước | Thao tác | Kết quả cần quan sát |
+| --- | --- | --- |
+| 1 | Chọn Đăng ký tài khoản, gửi một tên mới. Đăng nhập BQT và mở Quản lý tài khoản để duyệt | Hồ sơ chờ chuyển sang hoạt động sau khi duyệt |
+| 2 | Với BQT/thủ quỹ, mở Quản lý Thu phí → Lập kỳ. Chọn kỳ chưa phát hành và xem trước | Danh sách hộ, diện tích, đơn giá và số tiền. Có thể xác nhận phát hành khi còn hóa đơn mới |
+| 3 | Mở Thu phí nhanh. Chọn hộ, chọn khoản, xác nhận tiền mặt | Hóa đơn cập nhật và biên lai xuất hiện |
+| 4 | Mở Thống kê và Báo cáo. Chọn bộ lọc kỳ hoặc khoảng và xuất CSV | Kết quả lọc và tệp tải xuống. Rà tổng quỹ theo TC-20 trước khi xác nhận số liệu |
+| 5 | Đăng nhập cư dân để xem khoản phải thu của hộ. Mở hộ khẩu/nhân khẩu hoặc gửi yêu cầu | Dữ liệu và quyền khớp vai trò, yêu cầu mới xuất hiện cho BQT |
+
+## 5. Vận hành, sao lưu và dừng ứng dụng
+
+1. **Khởi động lại.** Chạy lại `run.py` với đúng biến đường dẫn để tiếp tục dùng DB và tệp demo cũ. Dùng tên DB và thư mục chứng từ mới nếu cần một lượt seed độc lập.
+2. **Sao lưu.** Đăng nhập BQT, mở Nhật ký và Sao lưu, tạo bản sao và kiểm tra trạng thái. Lưu bản sao tệp chứng từ nếu kịch bản cần phục hồi toàn bộ hồ sơ đính kèm.
+3. **Phục hồi.** Diễn tập trên bản dữ liệu demo riêng. Xác minh bản sao, chọn phục hồi và kiểm tra lại danh sách căn, hồ sơ và giao dịch. Ứng dụng tạo bản sao an toàn trước thao tác trên SQLite.
+4. **Dừng.** Dùng `Ctrl+C` trong cửa sổ chạy Uvicorn. Kiểm tra lại địa chỉ sức khỏe để xác nhận ứng dụng đã dừng.
+
+| Hiện tượng | Kiểm tra và xử lý |
+| --- | --- |
+| Không nhận lệnh Python | Kiểm tra Python 3 và đường dẫn lệnh hoặc dùng trình khởi chạy `py -3` |
+| Thiếu Starlette/Uvicorn | Cài `requirements.txt` trong cùng môi trường ảo được dùng để chạy |
+| Cổng 8000 đang bận | Chọn cổng khác bằng `BLUEMOON_PORT`, sau đó cập nhật địa chỉ trình duyệt và lệnh health check |
+| Tài khoản mẫu đã đổi hoặc DB có dữ liệu cũ | Khởi tạo bản demo bằng đường dẫn DB mới và giữ bản cũ để đối chiếu |
+| Phần MySQL chưa chạy đủ luồng | Dùng SQLite cho demo ở mốc này. Mốc MySQL theo TC-27 và xác nhận nền tảng của dự án |
+
+## 6. Chạy lại bộ kiểm thử
+
+Trong CMD tại `bluemoon-web`, sau khi đã cài phụ thuộc, chạy.
+
+```bat
+set "BLUEMOON_DB_BACKEND=sqlite"
+.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+```
+
+Mỗi đợt ghi phiên bản mã, cấu hình, bộ dữ liệu và kết quả. Đối chiếu ca kiểm thử với [05A](05A-test-cases.md) và kết quả chuẩn của đợt này với [05 – Kiểm thử](05-kiem-thu.md).
+
+## 7. Tài liệu tham khảo
+
+- [Mẫu hướng dẫn cài đặt của giảng viên](<../topic_and_references/references/05 - Kiem thu/Mau_Tai lieu huong dan cai dat.docx>) · [Hướng dẫn cài đặt của Nhóm 12, chương 6](<../topic_and_references/references/06 - Ket qua BTL cuoi cung/BAO_CAO_BTL.pdf>)
+- [README dự án](../../README.md) · [Danh sách phụ thuộc](../../bluemoon-web/requirements.txt) · [Điểm chạy](../../bluemoon-web/run.py) · [Cấu hình dữ liệu](../../bluemoon-web/app/core/config.py)

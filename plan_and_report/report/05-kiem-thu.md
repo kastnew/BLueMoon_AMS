@@ -1,0 +1,158 @@
+# 05 – Tài liệu kiểm thử phần mềm
+
+**Đại học Bách khoa Hà Nội · Viện Công nghệ thông tin và Truyền thông**  
+**Học phần** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ** 20261 · **Nhóm** 20  
+**Đề tài** Xây dựng phần mềm quản lý và thu phí ở chung cư BlueMoon  
+**Phiên bản** 1.0 · **Mốc kiểm thử** 15/12/2026 · **Mã nguồn sản phẩm** `2cc07a7`
+
+## Mục lục
+
+1. [Giới thiệu](#1-giới-thiệu)
+2. [Kế hoạch kiểm thử](#2-kế-hoạch-kiểm-thử)
+3. [Danh sách và đặc tả ca kiểm thử](#3-danh-sách-và-đặc-tả-ca-kiểm-thử)
+4. [Tổng hợp kết quả kiểm thử](#4-tổng-hợp-kết-quả-kiểm-thử)
+5. [Tài liệu bàn giao](#5-tài-liệu-bàn-giao)
+
+## 1. Giới thiệu
+
+### 1.1 Mục đích
+
+Xác minh BlueMoon AMS theo bốn luồng của đề bài, kiểm tra tính nhất quán của số thu và dữ liệu cư trú, và cung cấp căn cứ lặp lại kết quả trên đúng phiên bản. Độ phủ đặc tả được tra ở ma trận UC–TC. Kết quả chạy được báo cáo theo từng đợt và môi trường.
+
+### 1.2 Phạm vi
+
+Đặc tả ca cho UC001–UC020 gồm tài khoản, cư trú, ticket, khoản thu, thanh toán, công nợ, báo cáo, thông báo và vận hành. Bản thực nghiệm là Python Web trên Windows với SQLite tạm. Phí gửi xe và thu hộ thuộc V2. MySQL/TLS, tải đồng thời, bộ dữ liệu nhiều năm và UAT được ghi là hạng mục cần kiểm chứng theo môi trường bàn giao.
+
+### 1.3 Thuật ngữ và trạng thái
+
+| Thuật ngữ | Ý nghĩa |
+| --- | --- |
+| TC / AT / SM | Ca đặc tả nghiệp vụ / nhóm hàm tích hợp tự động / ca smoke qua trình duyệt |
+| Pass / Fail | Đầu ra quan sát khớp / lệch kết quả mong đợi trong phiên bản và môi trường đã chạy |
+| Chưa chạy / Chờ điều kiện | Chưa có thực nghiệm / cần thêm môi trường hoặc bằng chứng |
+| Fixture | Bộ dữ liệu tổng hợp có thể tái tạo trước mỗi ca |
+| Hồi quy | Chạy lại ca sau khi sửa để kiểm tra lỗi cũ và các luồng có liên quan |
+
+### 1.4 Nguồn tham khảo
+
+- Nguồn yêu cầu và thiết kế. [SRS](02-phan-tich-yeu-cau.md) · [SDD](03-thiet-ke.md)
+- Cấu trúc test plan, test case, tổng hợp kết quả và cách liên kết dữ liệu thử. [Mẫu kiểm thử](<../topic_and_references/references/05 - Kiem thu/Mau_Tai lieu kiem thu phan mem.docx>) · [Nhóm 12](<../topic_and_references/references/05 - Kiem thu/TaiLieu_KiemThu_BlueMoon_G12.docx>) · [Ví dụ Test Item](<../topic_and_references/references/05 - Kiem thu/Vi du01_U007_TestItem.xls>)
+
+## 2. Kế hoạch kiểm thử
+
+### 2.1 Mục tiêu và loại kiểm thử
+
+| Loại | Mục đích | Cách kiểm tra |
+| --- | --- | --- |
+| Chức năng và tích hợp | Xác nhận điều kiện, quy tắc và hậu điều kiện của UC | Gọi route bằng Starlette TestClient, đối chiếu dữ liệu đọc lại và phản hồi HTTP |
+| Giao diện và smoke | Xem người dùng có hoàn tất thao tác chính trên trình duyệt | Chạy Uvicorn loopback, dùng Chrome tách hồ sơ và dữ liệu tổng hợp |
+| Phân quyền và bảo vệ dữ liệu | Xác nhận quyền, phạm vi hộ, phiên và dữ liệu trả ra | Dùng tài khoản mẫu cho từng vai trò, hai hộ độc lập và ca thu hồi phiên |
+| Tiền và dữ liệu | Chống sai số, phát hành trùng, ghi nhận nhầm và thống kê lệch kỳ | So số tiền mẫu, trạng thái hóa đơn, biên lai, giao dịch và CSV |
+| Phục hồi và hiệu năng | Kiểm tra phục hồi và thời gian thao tác ở quy mô mẫu | Đo các truy vấn và lập kỳ với 500 hộ bổ sung, diễn tập sao lưu trên DB tạm |
+| UAT và tương thích | Xác nhận khả dụng và môi trường bàn giao | Kịch bản theo vai trò, đo số bước, kiểm tra cài sạch, thu phản hồi/SUS khi tổ chức |
+
+### 2.2 Môi trường và công cụ
+
+| Thành phần | Cấu hình của đợt kiểm chứng |
+| --- | --- |
+| Hệ điều hành | Windows |
+| Runtime | Python 3.12.9, SQLite 3.45.3 |
+| Thư viện kiểm thử đã dùng | Starlette 1.10.0, Uvicorn 0.36.0, HTTPX 0.28.1 |
+| Giao diện | Chrome headless, hồ sơ tạm, địa chỉ loopback, kích thước cửa sổ cấu hình 1440 × 1000 |
+| Chạy tự động | `unittest` và Starlette TestClient, bản sao mã `2cc07a7`, DB tạm được seed riêng cho ca |
+| Đo thời gian | `time.perf_counter()` trong ca quy mô 500 hộ. Thời gian toàn suite ghi theo tóm tắt của `unittest` |
+| Các đích kiểm tra tiếp | MySQL Server với cấu hình TLS, cài sạch trên máy bảo vệ, độ tải đồng thời và UAT |
+
+### 2.3 Dataset và dữ liệu vào/ra
+
+Dữ liệu mẫu sinh từ `seed.py`, gồm căn, hộ, các vai trò, khoản bắt buộc, đợt tự nguyện, giao dịch và cư trú. Ca quy mô thêm 500 căn/hộ tách biệt. Bốn nhóm dữ liệu và kết quả chuẩn được trình bày trong 05A. Mỗi ca dùng dữ liệu thử riêng hoặc khởi tạo lại mẫu trước khi kiểm tra tổng tiền để không cộng các giao dịch của ca trước. [Dữ liệu seed](../../bluemoon-web/app/db/seed.py) · [Đặc tả ca và dữ liệu](05A-test-cases.md)
+
+### 2.4 Kế hoạch thực hiện và trách nhiệm
+
+| Mốc | Việc thực hiện | Trách nhiệm | Bằng chứng |
+| --- | --- | --- | --- |
+| Rà yêu cầu | Chốt phạm vi và kỳ vọng từng ca | Dũng cùng Nam, Đức Anh, Hiếu, Ngạn | Bảng UC–TC, dữ liệu vào/ra |
+| Chạy trên phiên bản chốt | Tích hợp, smoke trình duyệt, đối soát báo cáo | QA điều phối. Chủ module kiểm tra lỗi thuộc phần việc | Phiên bản, lệnh chạy, kết quả và quan sát |
+| Hiệu chỉnh | Sửa lỗi, bổ sung ca hồi quy và chạy lại | Chủ module và QA | Vấn đề, commit sửa, kết quả lần chạy mới |
+| Nghiệm thu | Cài sạch, chạy bốn luồng, xác nhận giới hạn môi trường | PM, QA và đối tượng nghiệm thu | Biên bản khi có xác nhận |
+
+### 2.5 Tiêu chí vào, ra và tạm dừng
+
+- **Tiêu chí vào.** Có commit, schema, dữ liệu mẫu, vai trò thử và môi trường đã ghi phiên bản. Mỗi ca xác định điều kiện bắt đầu và kết quả mong đợi.
+- **Tiêu chí ra.** Bốn luồng đề bài đạt từ giao diện/API tới dữ liệu. Phí, công nợ và tổng quỹ khớp fixture. Các lỗi ảnh hưởng số tiền, quyền truy cập hoặc khả năng khởi động phải được xử lý và có kết quả chạy lại trước khi xác nhận nghiệm thu toàn bộ.
+- **Tạm dừng.** Ứng dụng không khởi động, dữ liệu kiểm thử bị lẫn giữa các ca hoặc đầu ra khác với bộ chuẩn mà chưa xác định nguồn. Khôi phục bản sao thử nghiệm trước khi tiếp tục.
+- **Phạm vi môi trường.** Bằng chứng SQLite chỉ áp dụng cho cấu hình SQLite. MySQL, tải và UAT có tiêu chí vào/ra riêng.
+
+## 3. Danh sách và đặc tả ca kiểm thử
+
+| Nhóm TC | Đối tượng | Phạm vi |
+| --- | --- | --- |
+| TC-01–04 | Tài khoản | Đăng ký, duyệt, xác thực, khóa, hồ sơ và quyền |
+| TC-05–08 | Cư trú | Căn/hộ/nhân khẩu, giới hạn theo hộ, lịch cư trú, CSV/Excel |
+| TC-09–10 | Ticket | Gửi đề xuất, quyền xem chứng từ, xử lý và phát hiện hồ sơ đổi |
+| TC-11–14 | Khoản thu | Danh mục, hiệu lực, lập kỳ, chống trùng, khoảng kỳ và biên lai |
+| TC-15–19 | Thu và chốt | Chuyển khoản, thu mặt, thu tự nguyện, kiểm tra số tiền và chốt |
+| TC-20–22 | Báo cáo | Quỹ theo kỳ, CSV, tài chính và hành chính |
+| TC-23–25 | Hệ thống | Hiệu lực thông báo, audit và backup/restore |
+| TC-26–28 | Phi chức năng | Quy mô mẫu, môi trường MySQL, UAT và tải bàn giao |
+
+Mỗi ca có mã UC/NFR, bối cảnh, dữ liệu vào, các bước, kết quả mong đợi và dẫn chiếu lần chạy. Hồ sơ 05A là tài liệu ca kiểm thử riêng, kèm các bảng dữ liệu vào/ra. [Đặc tả test case và fixture](05A-test-cases.md)
+
+## 4. Tổng hợp kết quả kiểm thử
+
+### 4.1 Kiểm thử tích hợp tự động
+
+Lệnh từ thư mục `bluemoon-web` trên bản sao commit đã chốt.
+
+```text
+python -B -m unittest discover -s tests -v
+Ran 9 tests in 11.689s
+OK
+```
+
+| Mã | Hàm kiểm thử | Nghiệp vụ được thực thi | Kết quả |
+| --- | --- | --- | --- |
+| AT-01 | `test_uc001_to_uc004_auth_rbac_lockout_and_accounts` | Đăng ký chờ duyệt, trùng tên, khóa tài khoản, đổi mật khẩu, vai trò | Pass |
+| AT-02 | `test_uc005_to_uc009_households_privacy_csv_and_maker_checker` | Phạm vi hộ, che CCCD cho thủ quỹ, nhập CSV, duyệt ticket, lưu hóa đơn lịch sử | Pass |
+| AT-03 | `test_uc010_to_uc015_billing_decimal_transfer_reconcile_and_closing` | Tính tiền, chống lập trùng, chuyển khoản và đối soát, thu tự nguyện, chốt kỳ | Pass |
+| AT-04 | `test_uc016_to_uc020_reports_notifications_audit_and_backup_restore` | Báo cáo, phạm vi báo cáo hành chính, CSV BOM, thông báo, nhật ký và khôi phục SQLite | Pass |
+| AT-05 | `test_billing_range_debt_closing_guard_voters_missing_dob_noti_expiry_and_auto_backup` | Khoảng kỳ, xung đột khi chốt, ngày sinh thiếu, thông báo hết hạn và gọi tác vụ sao lưu tự động | Pass |
+| AT-06 | `test_maker_checker_update_resident_conflict_detection_and_attachment` | Đề xuất có chứng từ, quyền đọc, đối chiếu hồ sơ và xử lý xung đột | Pass |
+| AT-07 | `test_nfr_scale_500_households_performance` | Thêm 500 hộ mẫu, tìm hộ cuối ≤ 2 giây, lập kỳ ≥ 500 hộ ≤ 30 giây và API tài chính cho khoảng chọn ≤ 10 giây | Pass |
+| AT-08 | `test_residence_overlap_extend_end_early_and_excel_import` | Khoảng ngày chồng lấn, gia hạn, kết thúc sớm, biểu mẫu và nhập Excel | Pass |
+| AT-09 | `test_security_encryption_at_rest_session_revocation_and_generic_login` | Lưu trường nhạy cảm trên fixture, thông báo đăng nhập sai và thu hồi phiên | Pass |
+
+Đợt chạy trên có **9/9 hàm tích hợp đạt**. Một hàm có thể chứa nhiều phép kiểm tra. Ca AT-07 chỉ kiểm tra ngưỡng trên bộ mẫu và một chuỗi thao tác tuần tự. Bộ seed chứa hóa đơn mẫu từ tháng 6 đến tháng 11/2026. Việc chọn khoảng báo cáo dài trong ca chưa thay thế phép đo trên dữ liệu phát sinh đủ năm năm. Môi trường ghi cảnh báo deprecation về HTTPX trong Starlette TestClient và vẫn chạy đạt. [Bộ kiểm thử API](../../bluemoon-web/tests/test_bluemoon_api.py) · [Bộ kiểm thử bổ sung và NFR](../../bluemoon-web/tests/test_srs_compliance_and_nfr.py)
+
+### 4.2 Kiểm tra giao diện và đối soát số liệu
+
+| Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
+| --- | --- | --- | --- |
+| SM-01 | Gửi đăng ký từ biểu mẫu khách | Hiển thị xác nhận gửi yêu cầu | Pass |
+| SM-02 | Đăng nhập tài khoản BQT | Hiển thị menu quản trị gồm 9 mục | Pass |
+| SM-03 | Chọn lập kỳ và xem trước | Có trạng thái kết quả từ API tính thử | Pass |
+| SM-04 | Ghi nhận thu tiền mặt và xem biên lai | Trả 201, hiển thị biên lai ở trình duyệt | Pass |
+| SM-05 | Mở màn hình báo cáo tài chính | Màn hình và bảng kết quả hiển thị. Tổng tiền được kiểm tra riêng ở SM-06 | Pass, phạm vi hiển thị |
+| SM-06 | Đối chiếu quỹ tháng 11/2026 bằng bộ lọc một tháng và khoảng 11/2026–11/2026 | Lần lượt **3.250.000 đ** và **2.450.000 đ**. Chênh **800.000 đ** thuộc tháng 10 | **Fail, BM-01** |
+| SM-07 | Tải CSV tài chính theo khoảng | Kiểu nội dung CSV và BOM UTF-8 đúng | Pass, phạm vi tải tệp |
+
+Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT-03. Ca SM-05 xác minh việc mở màn hình, còn tính đúng số liệu thuộc SM-06. Không quan sát lỗi JavaScript chưa xử lý trong lượt smoke đã hoàn thành.
+
+### 4.3 Danh sách vấn đề và điều kiện nghiệm thu còn lại
+
+| Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
+| --- | --- | --- | --- |
+| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | Đã xác nhận bằng SM-06. Cao, UC016 | Thống nhất bộ lọc, chạy lại TC-20 với dữ liệu chuẩn. Màn hình và CSV cùng cho 2.450.000 đ tháng 11 mẫu |
+| BM-02 | Lập kỳ chọn phí theo trạng thái hoạt động, còn thiếu lọc ngày hiệu lực | Rà mã. Cao, UC011 | Chốt quy tắc chọn mức phí có hiệu lực theo kỳ và chạy TC-12 |
+| BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
+| BM-04 | Đường chạy MySQL chưa đồng bộ seed, kiểu bản ghi, SQL và backup/restore | Rà mã, chờ môi trường. Cao nếu bàn giao MySQL | Hoàn thiện tích hợp, chạy lại TC-27 trên MySQL thật và lưu bằng chứng |
+| BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
+| BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO và UAT | Chưa chạy TC-28 và môi trường liên quan | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và biên bản khi có |
+
+Đợt kiểm thử xác nhận các luồng tích hợp và các thao tác demo đã nêu trên SQLite. Vì SM-06 lệch số liệu ở một luồng chính của đề, bộ kết quả này chưa đủ điều kiện xác nhận nghiệm thu toàn bộ. [Truy vấn báo cáo](../../bluemoon-web/app/services/report_service.py) · [Logic lập kỳ và thu](../../bluemoon-web/app/services/billing_service.py) · [Bộ kết nối](../../bluemoon-web/app/db/database.py)
+
+## 5. Tài liệu bàn giao
+
+- [05A – Đặc tả test case và dữ liệu vào/ra](05A-test-cases.md)
+- [05B – Hướng dẫn cài đặt và vận hành demo](05B-huong-dan-cai-dat.md)
+- [01 – Kế hoạch và rủi ro dự án](01-tai-lieu-du-an.md) · [02 – Ma trận truy vết](02-phan-tich-yeu-cau.md) · [03 – Thiết kế hệ thống](03-thiet-ke.md)

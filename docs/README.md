@@ -1,6 +1,8 @@
-# Thư mục Hồ sơ Tài liệu Dự án (`docs/`)
+# Tài liệu phát triển nội bộ (`docs/`)
 
-Thư mục này lưu trữ toàn bộ bộ tài liệu phân tích, lập kế hoạch và đặc tả yêu cầu của dự án **BlueMoon AMS v1.0** (đồng bộ từ giai đoạn Khởi tạo và Phân tích yêu cầu).
+Thư mục này lưu các báo cáo làm việc của nhóm **BlueMoon AMS** để theo dõi tiến độ, quyết định kỹ thuật và việc triển khai trong mã nguồn. Các tài liệu trong danh mục dưới đây dùng nội bộ.
+
+Đề bài, tài liệu tham khảo, kế hoạch và báo cáo nộp thầy được lưu tại [`plan_and_report/`](../plan_and_report/). Đề bài và mẫu báo cáo nằm trong [`topic_and_references/`](../plan_and_report/topic_and_references/).
 
 ## Danh mục Tài liệu
 
