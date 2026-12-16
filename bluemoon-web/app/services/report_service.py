@@ -162,17 +162,7 @@ def get_dashboard_summary(actor: dict[str, Any] | None) -> dict[str, Any]:
             for m in months_sorted
         ]
 
-        # Quỹ tự nguyện
-        vol_rows = conn.execute(
-            """
-            SELECT fc.name, COALESCE(SUM(CASE WHEN p.status = 'CONFIRMED' THEN CAST(p.amount AS REAL) ELSE 0 END), 0) AS approx
-            FROM fee_categories fc
-            LEFT JOIN payments p ON p.fee_category_id = fc.id
-            WHERE fc.type = 'TU_NGUYEN'
-            GROUP BY fc.id, fc.name
-            """
-        ).fetchall()
-        # Tính chính xác bằng Decimal
+        # Tổng hợp quỹ tự nguyện bằng Decimal.
         vol_payments = conn.execute(
             """
             SELECT fc.id, fc.name, p.amount

@@ -5,8 +5,13 @@ from __future__ import annotations
 import sqlite3
 import ssl
 from contextlib import contextmanager
+from datetime import date, datetime
+from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, Iterator
+
+import pymysql
 
 from app.core.config import (
     SCHEMA_MYSQL_PATH,
@@ -17,21 +22,58 @@ from app.core.config import (
 )
 
 
+def _sqlite_value(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    return value
+
+
+class _MySQLRow:
+    """Hỗ trợ chỉ số, tên cột và dict(row) như sqlite3.Row."""
+
+    def __init__(self, columns: tuple[str, ...], values: tuple[Any, ...]) -> None:
+        self._columns = columns
+        self._values = tuple(_sqlite_value(value) for value in values)
+
+    def __getitem__(self, key: int | slice | str) -> Any:
+        if isinstance(key, str):
+            for index, name in enumerate(self._columns):
+                if name == key or name.lower() == key.lower():
+                    return self._values[index]
+            raise IndexError("No item with that key")
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def keys(self) -> tuple[str, ...]:
+        return self._columns
+
+
 class _MySQLCursorWrapper:
     """Adapter giúp cursor PyMySQL tương thích giao diện sqlite3.Cursor."""
 
     def __init__(self, cursor: Any) -> None:
         self._cur = cursor
+        self._columns = tuple(column[0] for column in cursor.description or ())
 
     @property
     def lastrowid(self) -> int:
         return int(self._cur.lastrowid or 0)
 
-    def fetchone(self) -> Any:
-        return self._cur.fetchone()
+    def fetchone(self) -> _MySQLRow | None:
+        row = self._cur.fetchone()
+        return _MySQLRow(self._columns, row) if row is not None else None
 
-    def fetchall(self) -> list[Any]:
-        return list(self._cur.fetchall())
+    def fetchall(self) -> list[_MySQLRow]:
+        return [_MySQLRow(self._columns, row) for row in self._cur.fetchall()]
 
 
 class MySQLConnectionAdapter:
@@ -45,6 +87,11 @@ class MySQLConnectionAdapter:
         converted = sql.replace("?", "%s")
         cur = self._conn.cursor()
         cur.execute(converted, tuple(params) if params is not None else ())
+        return _MySQLCursorWrapper(cur)
+
+    def executemany(self, sql: str, params: Any) -> _MySQLCursorWrapper:
+        cur = self._conn.cursor()
+        cur.executemany(sql.replace("?", "%s"), params)
         return _MySQLCursorWrapper(cur)
 
     def begin(self) -> None:
@@ -64,14 +111,6 @@ class MySQLConnectionAdapter:
 
 
 def _open_mysql_connection() -> MySQLConnectionAdapter:
-    try:
-        import pymysql
-        from pymysql.cursors import DictCursor
-    except ImportError as exc:
-        raise RuntimeError(
-            "Chưa cài đặt thư viện PyMySQL để kết nối MySQL Server. Chạy: pip install pymysql cryptography"
-        ) from exc
-
     cfg = get_mysql_config()
     kwargs: dict[str, Any] = {
         "host": cfg["host"],
@@ -81,7 +120,6 @@ def _open_mysql_connection() -> MySQLConnectionAdapter:
         "database": cfg["database"],
         "charset": "utf8mb4",
         "autocommit": True,
-        "cursorclass": DictCursor,
         "connect_timeout": 10,
     }
     if cfg["ssl_enabled"]:
@@ -173,18 +211,22 @@ def _apply_sqlite_migrations(conn: sqlite3.Connection) -> None:
 def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
     if db_path is None and get_db_backend() == "mysql":
         schema_sql = SCHEMA_MYSQL_PATH.read_text(encoding="utf-8")
+        database = str(get_mysql_config()["database"])
+        lock_name = "bluemoon:init:" + sha256(database.encode()).hexdigest()[:48]
         with db_session() as conn:
-            for stmt in schema_sql.split(";"):
-                s = stmt.strip()
-                if s and not s.upper().startswith(("CREATE DATABASE", "USE ")):
-                    conn.execute(s)
+            if conn.execute("SELECT GET_LOCK(?, 60)", (lock_name,)).fetchone()[0] != 1:
+                raise RuntimeError("Không lấy được khóa khởi tạo MySQL.")
+            # MySQL giải phóng khóa khi db_session đóng kết nối.
+            for statement in schema_sql.split(";"):
+                if statement.strip():
+                    conn.execute(statement)
             if seed_data:
-                row = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
-                cnt = row["cnt"] if isinstance(row, dict) else row[0]
-                if cnt == 0:
-                    from app.db.seed import seed_database
+                with transaction(conn):
+                    count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+                    if count == 0:
+                        from app.db.seed import seed_database
 
-                    seed_database(conn)
+                        seed_database(conn)
         return
 
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")

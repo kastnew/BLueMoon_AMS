@@ -84,6 +84,12 @@ export BLUEMOON_PORT=8000
 
 Repo cũng cung cấp `bash start_unix.sh`. Hướng dẫn tham chiếu cho macOS/Linux dùng cùng cấu hình ứng dụng. Mốc kiểm chứng trong hồ sơ là Windows.
 
+### 3.3 Khởi tạo dữ liệu mẫu trên MySQL 8.x
+
+Tạo một cơ sở dữ liệu thử trống với bộ ký tự `utf8mb4` và cấp cho tài khoản ứng dụng quyền `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE` và `REFERENCES` trên cơ sở dữ liệu đó. Lệnh cài `requirements.txt` ở §3.1 hoặc §3.2 cài luôn trình điều khiển PyMySQL.
+
+Đặt `BLUEMOON_DB_BACKEND=mysql` cùng các biến `BLUEMOON_MYSQL_HOST`, `BLUEMOON_MYSQL_PORT`, `BLUEMOON_MYSQL_DATABASE`, `BLUEMOON_MYSQL_USER` và `BLUEMOON_MYSQL_PASSWORD`. Khi dùng TLS có xác thực, đặt `BLUEMOON_MYSQL_SSL=1` và trỏ `BLUEMOON_MYSQL_SSL_CA` đến tệp CA. Chạy `run.py` với cấu hình trên. Ứng dụng sẽ tạo bảng trong cơ sở dữ liệu đã chọn và nạp dữ liệu mẫu ở lần khởi động đầu tiên. Dùng tài khoản mẫu ở §4 để kiểm tra đăng nhập sau khi khởi động và sau khi chạy lại ứng dụng.
+
 ## 4. Truy cập và sử dụng
 
 | Vai trò | Tài khoản mẫu | Thao tác trong demo |
@@ -128,6 +134,8 @@ set "BLUEMOON_DB_BACKEND=sqlite"
 ```
 
 Mỗi đợt ghi phiên bản mã, cấu hình, bộ dữ liệu và kết quả. Đối chiếu ca kiểm thử với [05A](05A-test-cases.md) và kết quả chuẩn của đợt này với [05 – Kiểm thử](05-kiem-thu.md).
+
+Để chạy thêm ca PL-02/PL-03 trên MySQL, thiết lập kết nối như §3.3 và đặt `BLUEMOON_TEST_MYSQL_DATABASE` thành tên một cơ sở dữ liệu **trống và dành riêng cho kiểm thử**, có tiền tố `bluemoon_test_`. Chạy cùng lệnh `unittest discover` ở trên, giữ `BLUEMOON_DB_BACKEND=sqlite` cho các ca SQLite. Ca MySQL chọn cơ sở dữ liệu thử riêng và để lại dữ liệu mẫu sau khi chạy.
 
 ## 7. Tài liệu tham khảo
 

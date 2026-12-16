@@ -9,14 +9,14 @@ from decimal import Decimal, ROUND_HALF_UP
 from app.core.config import get_backup_dir, get_db_path
 from app.core.crypto import blind_index, encrypt_field
 from app.core.security import hash_password
-from app.db.database import transaction
+from app.db.database import MySQLConnectionAdapter, transaction
 
 
 def _dec(val: Decimal) -> str:
     return f"{val.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):.2f}"
 
 
-def seed_database(conn: sqlite3.Connection) -> None:
+def seed_database(conn: sqlite3.Connection | MySQLConnectionAdapter) -> None:
     pw_hash = hash_password("BlueMoon@2026")
 
     with transaction(conn):
@@ -552,7 +552,12 @@ def seed_database(conn: sqlite3.Connection) -> None:
             ],
         )
 
-    # 11. Tạo 1 bản sao lưu khởi tạo thực tế (UC020) nếu chưa có
+    if isinstance(conn, sqlite3.Connection):
+        _create_sqlite_seed_backup(conn, admin_id)
+
+
+def _create_sqlite_seed_backup(conn: sqlite3.Connection, admin_id: int) -> None:
+    """Tạo hồ sơ sao lưu mẫu từ tệp SQLite thực tế (UC020)."""
     backup_dir = get_backup_dir()
     snap_name = "bluemoon_init_20261101.db"
     snap_path = backup_dir / snap_name

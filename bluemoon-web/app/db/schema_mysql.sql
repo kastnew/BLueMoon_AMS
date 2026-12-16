@@ -2,13 +2,8 @@
 -- HỆ THỐNG QUẢN LÝ VÀ THU PHÍ CHUNG CƯ BLUEMOON (BLUEMOON AMS v1.0)
 -- Lược đồ MySQL 8.x chuẩn hóa (15 bảng: 14 bảng nghiệp vụ + phiên thu hồi)
 -- Bắt buộc dùng DECIMAL cho tiền tệ và diện tích (NFR-03), hỗ trợ TLS (NFR-005)
+-- Chạy lược đồ trong cơ sở dữ liệu BlueMoon đã được tạo và chọn khi kết nối.
 -- ============================================================================
-
-CREATE DATABASE IF NOT EXISTS bluemoon_ams
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
-
-USE bluemoon_ams;
 
 -- 1. Căn hộ (UC005, UC006)
 CREATE TABLE IF NOT EXISTS apartments (

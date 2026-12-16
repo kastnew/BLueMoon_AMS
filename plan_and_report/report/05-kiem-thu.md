@@ -124,6 +124,14 @@ OK
 
 Đợt chạy trên có **9/9 hàm tích hợp đạt**. Một hàm có thể chứa nhiều phép kiểm tra. Ca AT-07 chỉ kiểm tra ngưỡng trên bộ mẫu và một chuỗi thao tác tuần tự. Bộ seed chứa hóa đơn mẫu từ tháng 6 đến tháng 11/2026. Việc chọn khoảng báo cáo dài trong ca chưa thay thế phép đo trên dữ liệu phát sinh đủ năm năm. Môi trường ghi cảnh báo deprecation về HTTPX trong Starlette TestClient và vẫn chạy đạt. [Bộ kiểm thử API](../../bluemoon-web/tests/test_bluemoon_api.py) · [Bộ kiểm thử bổ sung và NFR](../../bluemoon-web/tests/test_srs_compliance_and_nfr.py)
 
+#### PL-02 và PL-03 · 16/12/2026
+
+Chạy `python -m unittest discover -s tests -v` trên bản thay đổi PL-02/PL-03 của nhánh `work/ducanh/db-compat`, nền `19c1219`. Môi trường dùng Windows, Python 3.14.7, PyMySQL 1.2.4, SQLite tạm và MySQL 8.4.7 trên localhost với cơ sở dữ liệu thử trống. Kết quả **11/11 đạt** trong 8,217 giây. [Ca kiểm thử PL-02/PL-03](../../bluemoon-web/tests/test_mysql_bootstrap.py)
+
+- **PL-02:** Kiểm tra rollback toàn bộ dữ liệu khi seed lỗi, hai lượt khởi tạo MySQL đồng thời, khởi động lại giữ số bản ghi, đăng nhập mẫu và luồng sao lưu khởi tạo SQLite. MySQL có 5 tài khoản và 18 căn hộ sau khi seed, không tạo tệp hay bản ghi sao lưu SQLite.
+- **PL-03:** API hộ, hóa đơn còn nợ và dashboard trả đúng tổng, tiền dạng chuỗi thập phân, ngày và thời gian dạng chuỗi. Ghi trùng mã căn trả HTTP 409 với `CONFLICT` trên cả hai DB và rollback bản ghi đã thêm trong cùng giao dịch.
+- **Phạm vi TC-27:** Kết nối MySQL thử có bộ mã TLS. Việc xác thực CA/tên máy, HTTPS của bản triển khai, thu phí đồng thời và phục hồi cả DB lẫn chứng từ còn chờ kiểm thử trên môi trường bàn giao.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -157,7 +165,7 @@ Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT
 | BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | Đã xác nhận bằng SM-06. Cao, UC016 | Thống nhất bộ lọc, chạy lại TC-20 với dữ liệu chuẩn. Màn hình và CSV cùng cho 2.450.000 đ tháng 11 mẫu |
 | BM-02 | Lập kỳ chọn phí theo trạng thái hoạt động, còn thiếu lọc ngày hiệu lực | Rà mã. Cao, UC011 | Chốt quy tắc chọn mức phí có hiệu lực theo kỳ và chạy TC-12 |
 | BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
-| BM-04 | Đường chạy MySQL chưa đồng bộ seed, kiểu bản ghi, SQL và backup/restore | Rà mã, chờ môi trường. Cao nếu bàn giao MySQL | Hoàn thiện tích hợp, chạy TC-27 với MySQL và lưu bằng chứng |
+| BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
 | BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO, UAT và uptime | Chưa có kết quả cho TC-28 trên cấu hình vận hành | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và nhật ký theo dõi uptime |
 

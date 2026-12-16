@@ -8,11 +8,12 @@ import os
 import sqlite3
 from typing import Any, Callable
 
+import pymysql
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from app.core.config import SESSION_COOKIE_NAME
-from app.core.security import AppError, ValidationError, verify_session_token
+from app.core.security import AppError, ConflictError, ValidationError, verify_session_token
 from app.services.auth_service import get_authenticated_user
 
 
@@ -70,22 +71,23 @@ def int_param(val: str | None) -> int | None:
         raise ValidationError("Tham số ID phải là số nguyên hợp lệ.") from exc
 
 
+def _app_error_response(err: AppError) -> JSONResponse:
+    return JSONResponse(
+        {"error": err.message, "field": err.field, "code": err.code, "details": err.details},
+        status_code=err.status_code,
+    )
+
+
 def handle_errors(fn: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(fn)
     async def wrapper(request: Request, *args: Any, **kwargs: Any) -> Response:
         try:
             return await fn(request, *args, **kwargs)
         except AppError as err:
-            return JSONResponse(
-                {
-                    "error": err.message,
-                    "field": err.field,
-                    "code": err.code,
-                    "details": err.details,
-                },
-                status_code=err.status_code,
-            )
-        except sqlite3.Error:
+            return _app_error_response(err)
+        except (sqlite3.IntegrityError, pymysql.IntegrityError):
+            return _app_error_response(ConflictError("Dữ liệu xung đột với ràng buộc cơ sở dữ liệu."))
+        except (sqlite3.Error, pymysql.MySQLError):
             # FR-C02: Phân biệt lỗi CSDL/hệ thống, không rò rỉ chi tiết kỹ thuật
             return JSONResponse(
                 {
