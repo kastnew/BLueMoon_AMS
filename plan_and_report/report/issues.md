@@ -1,8 +1,18 @@
 # Nhật ký vấn đề · BlueMoon AMS · Nhóm 20
 
-**Khởi tạo 16/12/2026** · Mốc sản phẩm `main@2cc07a7` · Mốc hồ sơ `bang-phan-cong@0afc018`
+**Khởi tạo 16/12/2026** · Mốc sản phẩm `main@2cc07a7` · Mốc hồ sơ đối chiếu `bang-phan-cong@b1ba56b`
 
 [Kế hoạch Git 8 ngày](BlueMoon_Nhom20_Ke_hoach_Phan_cong_Git_8_ngay.xlsx) · [Checklist đóng góp](20261_IT3180_Nhom_20_Checklist.xlsx) · [Kết quả kiểm thử](05-kiem-thu.md) · [Đặc tả ca kiểm thử](05A-test-cases.md)
+
+## Khi nào ghi nhận
+
+Ghi một dòng khi có ít nhất một trong các trường hợp sau.
+
+- Lỗi nghiệp vụ đã tồn tại, số liệu tài chính sai hoặc nguy cơ mất dữ liệu có căn cứ.
+- Vấn đề ảnh hưởng nhiều thành viên hoặc module, hoặc lỗi tích hợp, migration, merge hay triển khai đáng kể.
+- Công việc thực tế khác phạm vi dự kiến, quy tắc nghiệp vụ cần nhóm quyết định hoặc vấn đề còn phải theo dõi.
+
+Lỗi cú pháp, tên biến, import, đường dẫn, CSS nhỏ, test thất bại tạm thời và chỉnh sửa nội bộ nhỏ được xử lý trong hạng mục đang làm. Chỉ ghi vào nhật ký nếu chúng có tác động hoặc cần theo dõi theo các tiêu chí trên. Nếu vấn đề đáng kể được sửa trong cùng commit, vẫn ghi một dòng kèm kết quả kiểm tra.
 
 ## Vấn đề và điểm cần theo dõi
 
@@ -15,12 +25,19 @@
 | BM-05 | 15/12/2026 | Báo cáo quỹ từ thiện còn thiếu nguồn chứng từ chi đã xác minh từ BQT. [05 §4.3](05-kiem-thu.md#43-danh-sách-vấn-đề-và-điều-kiện-nghiệm-thu-còn-lại) | Nam, Ngạn · PL-32, PL-38 | Chờ dữ liệu BQT | Chưa kiểm trên bản bàn giao | **Theo dõi.** Kiểm số thu và chú thích thiếu nguồn chi theo UC016. Ghi tiếp khi có nguồn xác minh. |
 | BM-06 | 15/12/2026 | AT-07 mới đo tuần tự trên 500 hộ. Còn thiếu số đo tải 1.000 hộ/200 phiên với dữ liệu 5 năm, UAT/SUS, RPO/RTO và uptime. [TC-28](05A-test-cases.md#32-đo-tải-nghiệm-thu-và-uptime) | Dũng điều phối, Hiếu, Nam, Đức Anh · PL-01, PL-37, PL-40, PL-42, PL-49 | Chờ môi trường và lượt đo | Pass · AT-07, phạm vi 500 hộ · TC-28 chưa chạy đủ | **Mở.** Uptime cần 7 ngày trên cấu hình được ghi nhận. Nếu dựng staging muộn, ghi rõ cửa sổ đo thực. |
 | OBS-01 | 16/12/2026 | Cần xác minh hai lượt thu trên cùng hóa đơn và hai lượt gửi cùng mã chuyển khoản. Đường kiểm tra trước khi ghi có rủi ro với hai kết nối MySQL. [Logic thu và đối soát](../../bluemoon-web/app/services/billing_service.py) | Nam, Dũng · PL-18, PL-20, PL-24 | Chưa | Rà mã · Chưa chạy ca đồng thời | **Mở.** Chạy TC-15, TC-17 và TC-27 trên dữ liệu thử. Ghi số giao dịch, số dư và kết quả của cả hai yêu cầu. |
-| OBS-02 | 16/12/2026 | File khóa tạm Excel bắt đầu bằng `~$` đã vào lịch sử tại `0afc018` và đang được gỡ trong bản làm việc. | Nam · Phát sinh ngoài kế hoạch | Đã gỡ trong bản làm việc | Đã đối chiếu Git · Chờ kiểm diff trước commit | **Mở.** Xác nhận commit gỡ file tạm. Kiểm danh sách file staged khi cập nhật các workbook. |
+| OBS-02 | 16/12/2026 | File khóa Excel `~$` của kế hoạch vào Git tại `0afc018`. Ở `b1ba56b`, Git nhận diện nó được thay bằng file khóa của checklist. | Nam · Phát sinh ngoài kế hoạch | File khóa hiện vắng trong bản làm việc. Git vẫn theo dõi tại `b1ba56b`. | Đã đối chiếu lịch sử và `git ls-files` | **Mở.** Rà staged diff trước commit hồ sơ. Ghi SHA khi file khóa được gỡ khỏi nhánh. |
+| OBS-03 | 16/12/2026 | Excel giữ khóa ghi khi cập nhật checklist. Chỉ lưu được vào file chính thức sau khi đóng workbook đang mở. | Nam · Phát sinh ngoài kế hoạch | Đã xử lý lần cập nhật này. | Đã mở lại file chính thức và đối chiếu đủ 49 dòng với mẫu. | **Đã xử lý.** Khi cập nhật đồng thời, thống nhất người đang ghi và mốc workbook trước khi lưu. |
 
-## Cập nhật sau mỗi commit
+## Ý tưởng cải tiến có căn cứ
 
-1. Đọc SHA, tác giả, nhánh và diff. Dùng `git show --format=fuller --stat --name-status <SHA>` để rà đầu việc. Kiểm lại nội dung diff ở các file có thay đổi.
-2. Cập nhật **kế hoạch 8 ngày** tại mã PL liên quan. Ghi phần đã làm, phần còn lại, trạng thái, % và PR/minh chứng. Với việc phát sinh, ghi mã issue và chỉ sửa lịch/phân công nếu việc đó ảnh hưởng kế hoạch.
-3. Ghi commit thật vào **checklist đóng góp**, kể cả phát sinh ngoài kế hoạch. Khi merge, bổ sung dữ liệu PR đã xác minh và đếm lại non-merge commit trên `main` theo tác giả/email. Mỗi SHA chỉ góp một lần vào số liệu.
-4. Cập nhật **nhật ký vấn đề** nếu phát hiện, sửa hoặc kiểm lại vấn đề. Kể cả khi phát hiện và sửa trong cùng commit, ghi ngày, mã việc, SHA sửa, kết quả kiểm và trạng thái. Ghi riêng câu hỏi chờ quyết định và test chưa chạy. Khi đóng, gắn log hoặc ca kiểm đã đạt. Nếu cùng commit xử lý nhiều vấn đề, mỗi dòng trỏ tới cùng SHA.
-5. Trước khi bàn giao, đối chiếu **mã PL hoặc issue ↔ SHA/PR ↔ ca kiểm thử** giữa ba file. Ghi kết quả chạy chi tiết theo SHA và môi trường trong [05 – Tài liệu kiểm thử](05-kiem-thu.md).
+| Ngày | Căn cứ | Đề xuất để nhóm xem xét |
+| --- | --- | --- |
+| 16/12/2026 | OBS-02, OBS-03 | Khi nhóm xử lý quy trình cập nhật Excel, cân nhắc gỡ file khóa đã được theo dõi và thêm mẫu bỏ qua file `~$` trong thư mục báo cáo. Phối hợp người ghi workbook để tránh khóa ghi hoặc hai bản cập nhật đồng thời. |
+
+Ghi ý tưởng khi một phát hiện thực tế chỉ ra vấn đề có thể giải quyết hoặc cách làm có thể cải thiện. Giữ ghi chú ngắn kèm căn cứ, lợi ích dự kiến và mã issue nếu có. Ý tưởng được đưa vào kế hoạch sau khi người dùng duyệt.
+
+## Đồng bộ khi có thay đổi
+
+1. Cập nhật dòng issue khi phát hiện, quyết định, sửa hoặc kiểm lại vấn đề. Ghi ngày cập nhật, SHA/PR đã xác minh, ca test, môi trường và kết quả nếu có. Ghi riêng tình trạng sửa và tình trạng kiểm thử. Khi đóng, dẫn tới kết quả kiểm thử hoặc bằng chứng xử lý tương ứng.
+2. Đối chiếu mã PL hoặc issue, diff, SHA/PR và minh chứng giữa ba file theo [AGENTS.md](../../AGENTS.md). Cập nhật phần tiến độ thực tế có liên quan trong kế hoạch. Mọi thay đổi nội dung kế hoạch cần được người dùng phê duyệt.
+3. Ghi chi tiết kết quả kiểm thử theo SHA và môi trường trong [05 – Tài liệu kiểm thử](05-kiem-thu.md). Tại đây giữ kết luận, việc tiếp theo và đường dẫn minh chứng.
