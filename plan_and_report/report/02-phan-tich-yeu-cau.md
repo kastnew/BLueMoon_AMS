@@ -3,7 +3,7 @@
 **Đại học Bách khoa Hà Nội · Viện Công nghệ thông tin và Truyền thông**  
 **Học phần** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ** 20261 · **Nhóm** 20  
 **Đề tài** Xây dựng phần mềm quản lý và thu phí ở chung cư BlueMoon  
-**Phiên bản SRS** 1.0 · **Mốc đối chiếu** 15/12/2026 · **Mã nguồn sản phẩm** `2cc07a7`
+**Phiên bản SRS** 1.0 · **Phạm vi đặc tả** BlueMoon AMS Web v1.0
 
 ## Mục lục
 
@@ -17,20 +17,20 @@
 
 ### 1.1 Mục đích
 
-Tài liệu đặc tả tác nhân, quy trình, dữ liệu và tiêu chí nghiệm thu của BlueMoon AMS. Ban quản trị (BQT) và thủ quỹ dùng tài liệu để đối chiếu nghiệp vụ. Nhóm phát triển dùng mã use case xuyên suốt thiết kế, mã nguồn và kiểm thử.
+Tài liệu xác định phạm vi, tác nhân, quy tắc nghiệp vụ và tiêu chí nghiệm thu của BlueMoon AMS. Ban quản trị (BQT) và thủ quỹ dùng đặc tả để xác nhận quy trình. Nhóm phát triển và kiểm thử dùng mã use case để nối từng yêu cầu với thiết kế và ca kiểm thử.
 
 ### 1.2 Bối cảnh và phạm vi
 
-Chung cư BlueMoon có 30 tầng tại ngã tư Văn Phú. BQT lập danh sách thu theo hộ hằng tháng, quản lý phí dịch vụ, phí quản lý, các đợt đóng góp và thông tin người cư trú. Quy trình hiện tại dùng sổ giấy và Excel. Vấn đề chính là đối chiếu diện tích, đúng hộ, kỳ thu, số đã nộp và danh sách cư trú từ các bảng rời. [Đề bài, trang 1–3](<../topic_and_references/topic_and_report_format/20261 - Chu de BTL.pdf>)
+Chung cư BlueMoon có 30 tầng tại ngã tư Văn Phú. Trong bài toán, BQT theo dõi phí dịch vụ, phí quản lý, các đợt đóng góp và thông tin cư trú bằng sổ giấy và nhiều bảng Excel. BlueMoon AMS cần tập trung dữ liệu để BQT xác định đúng hộ, diện tích, kỳ thu, số đã nộp và lịch sử cư trú. [Đề bài, trang 1–3](<../topic_and_references/topic_and_report_format/20261 - Chu de BTL.pdf>)
 
 | Phạm vi | Nội dung |
 | --- | --- |
-| Đề bài V1.0 | Đăng ký/cấp tài khoản, đăng nhập, hồ sơ và đổi mật khẩu. Quản lý căn hộ, hộ, nhân khẩu và biến động. Tạo khoản thu, thu phí, tìm kiếm và thống kê |
-| Mở rộng V1 của Nhóm 20 | Vai trò BQT/thủ quỹ/cư dân, nhập CSV/Excel, công nợ và chốt sổ, yêu cầu có phê duyệt, thông báo trong ứng dụng, audit, backup/restore |
-| Đề bài V2.0 | Phí gửi xe theo phương tiện đăng ký, xe máy 70.000 đ/xe/tháng. Cần xác nhận cách ghi đơn vị của phí ô tô ở đề. Phí điện, nước, internet thu hộ theo thông báo nhà cung cấp |
+| Nghiệp vụ cốt lõi V1.0 | Đăng ký và cấp tài khoản, đăng nhập, hồ sơ và đổi mật khẩu. Quản lý căn hộ, hộ, nhân khẩu và biến động. Tạo khoản thu, thu phí, tra cứu và thống kê |
+| Nghiệp vụ bổ sung V1.0 của Nhóm 20 | Phân quyền BQT, thủ quỹ và cư dân, nhập CSV/Excel, công nợ và chốt sổ, phê duyệt đề xuất của cư dân, thông báo trong ứng dụng, nhật ký và sao lưu/phục hồi |
+| Lộ trình V2.0 | Tính phí gửi xe theo phương tiện đăng ký. Dùng mức 70.000 đ/xe máy/tháng và xác nhận đơn vị phí ô tô trước khi đặc tả chi tiết. Thu hộ tiền điện, nước và internet theo thông báo của nhà cung cấp |
 | Roadmap bổ sung | Khách vãng lai và sự cố an ninh theo yêu cầu khai phá của nhóm |
 
-Đề dự kiến ứng dụng Java desktop và MySQL tập trung. Bản hiện thực đối chiếu là Python Web với SQLite mặc định. Nhóm có schema và adapter MySQL, còn kết quả vận hành MySQL là hạng mục xác minh bàn giao. Trạng thái triển khai và thay đổi kiến trúc được ghi trong SDD. [Thiết kế](03-thiet-ke.md)
+BlueMoon AMS v1.0 là ứng dụng Web. BQT, thủ quỹ và cư dân sử dụng các chức năng được cấp quyền qua trình duyệt. Hệ thống dùng MySQL tập trung cho môi trường vận hành để các vai trò làm việc trên cùng dữ liệu. [Tuyên ngôn dự án](01-tai-lieu-du-an.md#2-tuyên-ngôn-dự-án) · [Thiết kế](03-thiet-ke.md)
 
 ### 1.3 Từ điển thuật ngữ
 
@@ -50,7 +50,7 @@ Chung cư BlueMoon có 30 tầng tại ngã tư Văn Phú. BQT lập danh sách 
 
 - Nguồn nghiệp vụ và kế hoạch thu thập yêu cầu của nhóm. [Tài liệu dự án](01-tai-lieu-du-an.md) · [Khảo sát nội bộ](../../docs/04_Tai_lieu_Tim_hieu_Khao_sat_Yeu_cau_BlueMoon.md)
 - Cấu trúc SRS, tác nhân, đặc tả use case và dữ liệu đầu vào. [Mẫu SRS của giảng viên](<../topic_and_references/references/02 - Phan tich yeu cau/Mau_Tai lieu yeu cau phan mem SRS.docx>) · [Báo cáo Nhóm 12, chương 2–3](<../topic_and_references/references/06 - Ket qua BTL cuoi cung/BAO_CAO_BTL.pdf>)
-- Cơ sở đối chiếu mã UC của bản triển khai. [README](../../README.md) · [SRS nội bộ](../../docs/05_Tai_lieu_Dac_ta_Yeu_cau_Phan_mem_SRS_BlueMoon.md)
+- Tài liệu định hướng phạm vi và nội dung thiết kế. [Đặc tả yêu cầu nội bộ](../../docs/05_Tai_lieu_Dac_ta_Yeu_cau_Phan_mem_SRS_BlueMoon.md) · [SDD](03-thiet-ke.md)
 
 ## 2. Mô tả tổng quan
 
@@ -67,12 +67,12 @@ Chung cư BlueMoon có 30 tầng tại ngã tư Văn Phú. BQT lập danh sách 
 
 ### 2.2 Biểu đồ use case tổng quan
 
-![H?nh 02.1. Use case tổng quan](figures/02-use-case-tong-quan.svg)
+![Hình 02.1. Use case tổng quan](figures/02-use-case-tong-quan.svg)
 
-*H?nh 02.1. Use case tổng quan*
+*Hình 02.1. Use case tổng quan*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -104,12 +104,12 @@ flowchart LR
 
 **Nhóm cư trú và Maker–Checker**
 
-![H?nh 02.2. Phân rã cư trú và Maker–Checker](figures/02-use-case-cu-tru.svg)
+![Hình 02.2. Phân rã cư trú và Maker–Checker](figures/02-use-case-cu-tru.svg)
 
-*H?nh 02.2. Phân rã cư trú và Maker–Checker*
+*Hình 02.2. Phân rã cư trú và Maker–Checker*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -128,12 +128,12 @@ flowchart LR
 
 **Nhóm khoản thu, thanh toán và thống kê**
 
-![H?nh 02.3. Phân rã thu phí và báo cáo](figures/02-use-case-thu-phi.svg)
+![Hình 02.3. Phân rã thu phí và báo cáo](figures/02-use-case-thu-phi.svg)
 
-*H?nh 02.3. Phân rã thu phí và báo cáo*
+*Hình 02.3. Phân rã thu phí và báo cáo*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -153,12 +153,12 @@ flowchart LR
 
 **Nhóm tài khoản, thông báo và hệ thống**
 
-![H?nh 02.4. Phân rã tài khoản và hệ thống](figures/02-use-case-tai-khoan.svg)
+![Hình 02.4. Phân rã tài khoản và hệ thống](figures/02-use-case-tai-khoan.svg)
 
-*H?nh 02.4. Phân rã tài khoản và hệ thống*
+*Hình 02.4. Phân rã tài khoản và hệ thống*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -200,12 +200,12 @@ flowchart LR
 
 **Lập kỳ, ghi nhận thu và chốt sổ**
 
-![H?nh 02.5. Quy trình thu phí và chốt sổ](figures/02-quy-trinh-thu-phi.svg)
+![Hình 02.5. Quy trình thu phí và chốt sổ](figures/02-quy-trinh-thu-phi.svg)
 
-*H?nh 02.5. Quy trình thu phí và chốt sổ*
+*Hình 02.5. Quy trình thu phí và chốt sổ*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart TD
@@ -228,12 +228,12 @@ flowchart TD
 
 **Cập nhật cư trú qua yêu cầu**
 
-![H?nh 02.6. Quy trình duyệt hồ sơ cư trú](figures/02-quy-trinh-cu-tru.svg)
+![Hình 02.6. Quy trình duyệt hồ sơ cư trú](figures/02-quy-trinh-cu-tru.svg)
 
-*H?nh 02.6. Quy trình duyệt hồ sơ cư trú*
+*Hình 02.6. Quy trình duyệt hồ sơ cư trú*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart TD
@@ -259,16 +259,14 @@ flowchart TD
 | BR-01 | Dữ liệu nghiệp vụ chỉ truy cập sau xác thực. Quyền và phạm vi hộ được kiểm tra ở phía máy chủ |
 | BR-02 | Mã căn và mã hộ duy nhất. Tầng 1–30, diện tích dương. Tại một thời điểm một căn có tối đa một hộ đang hoạt động theo quy tắc nghiệp vụ |
 | BR-03 | CCCD nếu được khai có 12 chữ số và duy nhất. Luồng tạo/cập nhật yêu cầu CCCD từ đủ 14 tuổi. Tạm trú/tạm vắng kiểm tra khoảng ngày của cùng nhân khẩu |
-| BR-04 | Phí kỳ = diện tích × đơn giá áp dụng, làm tròn hai chữ số thập phân theo `ROUND_HALF_UP`. Mức tham chiếu trong đề là 2.500–16.500 đ/m²/tháng cho phí dịch vụ và từ 7.000 đ/m² cho phí quản lý. Dữ liệu demo dùng 6.000 và 7.000 đ/m² |
-| BR-05 | Mỗi bộ hộ–loại phí–kỳ có tối đa một hóa đơn. Diện tích và đơn giá được chụp ở lúc phát hành. Nợ kỳ trước dùng để tham chiếu, số phải thu gốc vẫn gắn với hóa đơn của kỳ phát sinh |
-| BR-06 | Thu phí bắt buộc cần hóa đơn của đúng hộ và loại phí. Số thu dương, tối đa bằng dư nợ. Cập nhật giao dịch, hóa đơn, audit và thông báo trong cùng giao dịch xử lý |
-| BR-07 | Quỹ tự nguyện ghi số thực thu và thông tin đợt, tách khỏi nợ bắt buộc. Báo cáo theo tháng hoặc khoảng tháng phải dùng cùng quy tắc bao gồm các mốc |
-| BR-08 | Giao dịch chuyển khoản chờ đối soát chưa làm tăng số đã đóng. Việc xác nhận có người xử lý và cập nhật đúng hóa đơn khi giao dịch gắn hóa đơn |
-| BR-09 | Ảnh chụp lúc chốt kỳ được giữ nguyên khi thu bù. Báo cáo phải cho biết đang hiển thị ảnh chụp kỳ chốt hay số dư hiện tại |
+| BR-04 | Khi lập kỳ, hệ thống chỉ chọn khoản phí bắt buộc đang hoạt động và có đơn giá áp dụng cho kỳ thu đã chọn. Phí kỳ bằng diện tích nhân đơn giá, làm tròn nửa lên đến hai chữ số thập phân. Mức tham chiếu trong đề là 2.500–16.500 đ/m²/tháng cho phí dịch vụ và từ 7.000 đ/m² cho phí quản lý |
+| BR-05 | Mỗi bộ hộ–loại phí–kỳ có tối đa một hóa đơn. Hóa đơn lưu diện tích và đơn giá lúc phát hành. Nợ kỳ trước được hiển thị để tham chiếu và chỉ được tính vào dư nợ của hóa đơn phát sinh |
+| BR-06 | Thu phí bắt buộc phải tham chiếu hóa đơn của đúng hộ và đúng loại phí. Số thu dương và tối đa bằng dư nợ tại lúc xác nhận. Giao dịch thu, cập nhật hóa đơn, nhật ký và thông báo phải được ghi đồng thời hoặc hoàn tác cùng nhau |
+| BR-07 | Quỹ tự nguyện ghi số thực thu theo đợt và giữ riêng với công nợ bắt buộc. Tổng thu quỹ chỉ bao gồm giao dịch đã xác nhận có ngày ghi nhận thuộc kỳ đã chọn. Bộ lọc một tháng và khoảng có cùng tháng đầu, tháng cuối phải cho kết quả bằng nhau trên màn hình và tệp xuất |
+| BR-08 | Giao dịch chuyển khoản chờ đối soát chưa làm tăng số đã đóng. Thủ quỹ xác nhận hoặc từ chối một lần cho mỗi giao dịch. Chỉ giao dịch được xác nhận mới cập nhật số đã nộp và có biên lai |
+| BR-09 | Lưu tổng phải thu, đã thu và còn nợ tại lúc chốt. Thu bù cập nhật dư nợ hiện hành và giữ nguyên các tổng đã chốt. Báo cáo ghi rõ loại số liệu được trình bày |
 | BR-10 | Ticket cập nhật chỉ áp dụng khi BQT chấp thuận và xác nhận áp dụng. Hồ sơ thay đổi kể từ lúc gửi phải được đối chiếu trong màn hình duyệt |
 | BR-11 | Báo cáo hành chính do BQT xuất theo mục đích. Danh sách cử tri tính tuổi tại ngày mốc và đánh dấu trường hợp thiếu ngày sinh cần xác minh |
-
-BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ sơ còn cần hoàn chỉnh lọc hiệu lực đơn giá, kiểm tra quan hệ giữa loại phí và hóa đơn trong luồng thu, và tổng hợp quỹ đúng kỳ. [SDD – ràng buộc hiện thực](03-thiet-ke.md) · [Kiểm thử – vấn đề cần xử lý](05-kiem-thu.md)
 
 ### 3.2 UC001 – Đăng ký tài khoản
 
@@ -286,7 +284,7 @@ BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ 
 | --- | --- |
 | Tác nhân, tiền điều kiện | Khách có tài khoản hoạt động. Đăng xuất áp dụng cho phiên hiện tại |
 | Dữ liệu | Tên đăng nhập và mật khẩu |
-| Luồng chính | 1. Kiểm tra mật khẩu và trạng thái. 2. Tạo cookie phiên ký. 3. Tải hồ sơ và menu theo vai trò. 4. Đăng xuất thu hồi phiên và trở về màn hình khách |
+| Luồng chính | 1. Hệ thống kiểm tra mật khẩu và trạng thái. 2. Mở phiên đăng nhập. 3. Hiển thị hồ sơ và menu theo vai trò. 4. Khi người dùng đăng xuất, hệ thống kết thúc phiên và trở về màn hình khách |
 | Luồng thay thế | Báo lỗi chung nếu tên hoặc mật khẩu sai. Sau 5 lần sai liên tiếp khóa tài khoản và ghi cảnh báo. Phiên hết hạn yêu cầu đăng nhập lại |
 | Hậu điều kiện | Phiên hợp lệ cho phép truy cập trong phạm vi. Phiên đã thu hồi hết hiệu lực phía máy chủ |
 
@@ -296,7 +294,7 @@ BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ 
 | --- | --- |
 | Tác nhân, tiền điều kiện | BQT, thủ quỹ hoặc cư dân đã đăng nhập |
 | Dữ liệu | Họ tên, email, số điện thoại. Mật khẩu cũ, mới và xác nhận khi đổi mật khẩu |
-| Luồng chính | 1. Người dùng xem/sửa hồ sơ. 2. Hệ thống kiểm tra và lưu trường liên hệ. 3. Khi đổi mật khẩu, xác thực mật khẩu cũ, cập nhật hash và cấp lại phiên hiện tại |
+| Luồng chính | 1. Người dùng xem và sửa hồ sơ. 2. Hệ thống kiểm tra và lưu thông tin liên hệ. 3. Khi đổi mật khẩu, hệ thống xác thực mật khẩu cũ, lưu mật khẩu mới ở dạng băm và cấp lại phiên cho thiết bị đang thao tác |
 | Luồng thay thế | Báo lỗi trường liên hệ hoặc chính sách mật khẩu. Mật khẩu cũ sai thì giữ thông tin hiện tại |
 | Hậu điều kiện | Hồ sơ đã cập nhật. Phiên cũ của thiết bị khác mất hiệu lực khi đổi mật khẩu |
 
@@ -376,7 +374,7 @@ BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ 
 | --- | --- |
 | Tác nhân, tiền điều kiện | BQT hoặc thủ quỹ, có hộ hoạt động và khoản bắt buộc |
 | Dữ liệu | Kỳ thu, loại phí hoặc toàn bộ phí bắt buộc, diện tích, đơn giá, hạn |
-| Luồng chính | 1. Chọn kỳ và xem trước. 2. Tính số tiền và nợ kỳ trước tham chiếu. 3. Kiểm tra tính hợp lệ và bản ghi đã phát hành. 4. Ghi hóa đơn và thông báo |
+| Luồng chính | 1. BQT hoặc thủ quỹ chọn kỳ và khoản phí cần lập. 2. Hệ thống chọn đơn giá theo kỳ, tính số phải thu cho từng hộ và hiển thị nợ kỳ trước để tham chiếu. 3. Người dùng xem bảng tính và xác nhận. 4. Hệ thống tạo hóa đơn chưa có và thông báo cho hộ tương ứng |
 | Luồng thay thế | Báo lỗi kỳ hoặc diện tích. Bỏ qua hóa đơn đã có. Khi toàn bộ hóa đơn đã tồn tại, phản hồi xung đột |
 | Hậu điều kiện | Mỗi hóa đơn mới có kỳ, diện tích, đơn giá và số tiền theo BR-04–05 |
 
@@ -426,7 +424,7 @@ BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ 
 | --- | --- |
 | Tác nhân, tiền điều kiện | BQT xem tài chính và hành chính. Thủ quỹ xem tài chính. Cơ quan chức năng nhận bản do BQT cung cấp |
 | Dữ liệu | Kỳ hoặc khoảng kỳ, loại báo cáo hành chính, ngày tham chiếu hoặc khoảng ngày, tham số độ tuổi/quỹ |
-| Luồng chính | 1. Chọn bộ lọc. 2. Tổng hợp khoản bắt buộc, quỹ tự nguyện và danh sách nợ. Với hành chính, lọc cư trú hoặc tính tuổi tại ngày mốc. 3. Xem kết quả và xuất CSV hoặc in khi có chức năng |
+| Luồng chính | 1. Chọn loại báo cáo và bộ lọc. 2. Báo cáo tài chính tổng hợp hóa đơn theo kỳ phí và khoản tự nguyện theo ngày ghi nhận, theo BR-07. Báo cáo hành chính lọc hồ sơ cư trú hoặc tính tuổi tại ngày tham chiếu. 3. Hiển thị bảng kết quả và cung cấp tệp CSV hoặc bản in |
 | Luồng thay thế | Báo lỗi kỳ/ngày không hợp lệ. Hiển thị thiếu ngày sinh cần xác minh. Nếu thiếu chứng từ chi, chỉ hiển thị số thu đã xác nhận và ghi chú thiếu nguồn chi |
 | Hậu điều kiện | Báo cáo phản ánh đúng bộ lọc, quyền và mục đích. Thống kê quỹ được đối chiếu với giao dịch đã xác nhận trong khoảng đã chọn |
 
@@ -468,7 +466,7 @@ BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ 
 | Dữ liệu | Loại sao lưu, bản sao lưu cần kiểm tra hoặc phục hồi |
 | Luồng chính | 1. Tạo bản sao lưu thủ công hoặc tự động khi đến hạn. 2. Kiểm tra toàn vẹn và checksum. 3. BQT chọn bản hợp lệ. 4. Tạo bản an toàn trước phục hồi và phục hồi dữ liệu |
 | Luồng thay thế | Báo tệp thiếu hoặc bản sao hỏng và giữ dữ liệu đang dùng. Ghi cảnh báo nếu lịch sao lưu thất bại |
-| Hậu điều kiện | Có trạng thái kiểm tra và kết quả phục hồi. Mốc hồ sơ xác nhận luồng này trên SQLite |
+| Hậu điều kiện | BQT xem được kết quả kiểm tra bản sao và trạng thái phục hồi. Dữ liệu và chứng từ được phục hồi phải khớp với cùng một điểm sao lưu |
 
 ## 4. Các yêu cầu khác
 
@@ -477,34 +475,34 @@ BR-04, BR-06 và BR-07 là tiêu chí đặc tả. Mã nguồn tại mốc hồ 
 - Biểu mẫu chỉ rõ trường bắt buộc. Phản hồi lỗi chỉ ra dữ liệu cần sửa. Bảng có lọc, phân trang và kết quả rỗng rõ ràng.
 - Trình bày tiền theo VNĐ, căn phải ở bảng số. Kỳ nghiệp vụ hiển thị tháng/năm. Dữ liệu xuất CSV sử dụng UTF-8 BOM để mở tiếng Việt.
 - Luồng thu phí nhanh ưu tiên chọn hộ → chọn khoản → xác nhận số tiền. Số thao tác của người dùng mới, hiệu quả hướng dẫn và SUS được xác định trong UAT.
-- Đầu ra đề xuất trong tài liệu nội bộ gồm Excel/PDF. Bản đối chiếu dùng CSV cho xuất dữ liệu, in qua trình duyệt ở màn hình hỗ trợ và Excel cho nhập liệu.
+- Nhập liệu bằng CSV hoặc Excel `.xlsx`. Báo cáo xuất CSV theo bộ lọc đang áp dụng. Báo cáo tài chính và biên lai có bố cục in để lưu PDF qua trình duyệt.
 
 ### 4.2 Yêu cầu phi chức năng và tiêu chí đo
 
-| Mã | Yêu cầu | Cách đánh giá và tình trạng |
+| Mã | Yêu cầu | Tiêu chí xác minh |
 | --- | --- | --- |
-| NFR-01 | Tìm hộ ≤ 2 giây, lập kỳ 500 hộ ≤ 30 giây, báo cáo ≤ 10 giây | Ca tích hợp SQLite đạt các ngưỡng trên mẫu hiện có. Tải đồng thời và bộ lịch sử đầy đủ đo riêng |
-| NFR-02 | Kiểm tra vai trò và phạm vi hộ, 5 lần sai thì khóa, có thu hồi phiên | Ca tích hợp kiểm tra luồng đã nêu. HTTPS và xác thực kết nối MySQL cần kiểm chứng theo môi trường bàn giao |
-| NFR-03 | Giá trị tiền chính xác và ghi nhận thu nguyên tử | Dùng `Decimal`, đối chiếu với hóa đơn và biên lai, kiểm tra giao dịch sai và hồi quy thống kê |
-| NFR-04 | Các thao tác cốt lõi bằng tiếng Việt, mục tiêu thu nhanh trong ba bước và SUS ≥ 70 | Đã kiểm tra một số luồng Chrome. UAT là phép đo riêng cho thao tác thực tế và SUS |
-| NFR-05 | Sao lưu mỗi ngày, RPO ≤ 24 giờ và RTO ≤ 2 giờ theo mục tiêu | Đã kiểm tra việc tạo và phục hồi SQLite trong ca tích hợp. Cần đo lịch tự động, RPO/RTO và backend dữ liệu chính thức |
-| NFR-06 | Hướng đến 1.000 hộ, 200 người dùng đồng thời, 5 năm dữ liệu, uptime mục tiêu 99% | Năng lực này cần phép đo tải, lịch sử đủ dài và quan sát vận hành riêng |
+| NFR-01 | Tìm hộ ≤ 2 giây, lập kỳ 500 hộ ≤ 30 giây, truy vấn báo cáo theo khoảng ≤ 10 giây | Đo ba thao tác trên bộ dữ liệu thử, ghi cấu hình và phạm vi khoảng báo cáo. Đo tải đồng thời riêng theo NFR-06 |
+| NFR-02 | Kiểm tra vai trò và phạm vi hộ trên máy chủ. Khóa tài khoản sau 5 lần đăng nhập sai liên tiếp. Hỗ trợ thu hồi phiên và bảo vệ dữ liệu nhạy cảm | Thử tài khoản chờ duyệt, ca truy cập khác hộ, đăng nhập sai đủ ngưỡng và phiên sau đăng xuất hoặc đổi mật khẩu. Kiểm tra kết nối HTTPS và MySQL/TLS trên cấu hình vận hành |
+| NFR-03 | Tính tiền tệ theo độ chính xác thập phân cố định. Ghi nhận thu và cập nhật hóa đơn trong cùng giao dịch | Đối chiếu đơn giá, hóa đơn, biên lai, công nợ và tổng quỹ với bộ dữ liệu có kết quả chuẩn. Kiểm tra hoàn tác khi xảy ra lỗi ghi dữ liệu |
+| NFR-04 | Giao diện nghiệp vụ bằng tiếng Việt. Sau khi mở màn hình Thu phí nhanh, quy trình thu chuẩn gồm ba bước chọn hộ, chọn khoản và xác nhận. Mục tiêu SUS ≥ 70 điểm | Quan sát thao tác và thu phiếu SUS trong kiểm thử nghiệm thu |
+| NFR-05 | Sao lưu tự động hằng ngày, RPO ≤ 24 giờ và RTO ≤ 2 giờ | Theo dõi thời điểm tạo bản sao. Diễn tập khôi phục cơ sở dữ liệu và chứng từ từ cùng điểm sao lưu, đo mất mát dữ liệu và thời gian phục hồi |
+| NFR-06 | Mục tiêu quy mô 1.000 hộ, 200 người dùng đồng thời, lưu dữ liệu lịch sử 5 năm và uptime ≥ 99% | Kiểm thử trên bộ dữ liệu đủ quy mô, sinh tải đồng thời và theo dõi uptime trong khoảng quan sát được xác định cho đợt nghiệm thu |
 
 ## 5. Ma trận truy vết
 
 | Nguồn | PBI | Use case | Ca/nhóm kiểm thử |
 | --- | --- | --- | --- |
-| Đề bài 3.1, RAW-014, 021 | PBI-01 | UC001–004 | TC-01–04, AT-01, AT-09 |
+| Đề bài, luồng 1 và RAW-014, 021 | PBI-01 | UC001–004 | TC-01–04, AT-01, AT-09 |
 | Đề bài phần cư trú, RAW-010–012, 022 | PBI-02 | UC005–006 | TC-05–07, AT-02, AT-08 |
 | Quy trình chuyển dữ liệu, RAW-011–012 | PBI-03 | UC007 | TC-08, AT-02, AT-08 |
-| Đề bài 3.2, RAW-013, 025 | PBI-04 | UC010 | TC-11, AT-03 |
-| Đề bài 3.2, RAW-003, 005, 006, 023 | PBI-05 | UC011–012 | TC-12–14, AT-03, AT-07 |
-| Đề bài 3.3, RAW-025–026 | PBI-06 | UC013–014 | TC-15–18, AT-03 |
+| Đề bài, luồng 2 và RAW-013, 025 | PBI-04 | UC010 | TC-11, AT-03 |
+| Đề bài, luồng 2 và RAW-003, 005, 006, 023 | PBI-05 | UC011–012 | TC-12–14, AT-03, AT-07 |
+| Đề bài, luồng 3 và RAW-025–026 | PBI-06 | UC013–014 | TC-15–18, AT-03 |
 | RAW-024 | PBI-07 | UC015 | TC-19, AT-03, AT-05 |
-| Đề bài 3.4, RAW-027–030 | PBI-08 | UC016 | TC-20–22, AT-04, AT-05, AT-07 |
+| Đề bài, luồng 4 và RAW-027–030 | PBI-08 | UC016 | TC-20–22, AT-04, AT-05, AT-07 |
 | RAW-001–002, 004, 008–010, 017 | PBI-09 | UC008–009 | TC-09–10, AT-02, AT-06 |
 | RAW-007, 016 | PBI-10 | UC017–018 | TC-23, AT-04, AT-05 |
 | RAW-015, 020, 021 | PBI-11 | UC019–020 | TC-24–25, AT-04, AT-05 |
 | Đề bài V2, RAW-018–019 | PBI-12–14 | Roadmap | Lập bộ ca theo quyết định phạm vi V2 |
 
-Chi tiết đầu vào, đầu ra và trạng thái thực nghiệm theo [Báo cáo kiểm thử](05-kiem-thu.md) và [Đặc tả ca kiểm thử](05A-test-cases.md).
+Đầu vào, kết quả mong đợi và các bước xác minh từng yêu cầu được quy định trong [đặc tả ca kiểm thử](05A-test-cases.md).

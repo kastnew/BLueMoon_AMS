@@ -21,7 +21,7 @@ Xác minh BlueMoon AMS theo bốn luồng của đề bài, kiểm tra tính nh�
 
 ### 1.2 Phạm vi
 
-Đặc tả ca cho UC001–UC020 gồm tài khoản, cư trú, ticket, khoản thu, thanh toán, công nợ, báo cáo, thông báo và vận hành. Bản thực nghiệm là Python Web trên Windows với SQLite tạm. Phí gửi xe và thu hộ thuộc V2. MySQL/TLS, tải đồng thời, bộ dữ liệu nhiều năm và UAT được ghi là hạng mục cần kiểm chứng theo môi trường bàn giao.
+Phạm vi kiểm thử là ứng dụng Web của Nhóm 20. Đặc tả ca cho UC001–UC020 gồm tài khoản, cư trú, ticket, khoản thu, thanh toán, công nợ, báo cáo, thông báo và vận hành. Đợt đã chạy dùng máy chủ Python và trình duyệt Chrome trên Windows với SQLite tạm. Phí gửi xe và thu hộ thuộc V2. MySQL/TLS, tải đồng thời, bộ dữ liệu nhiều năm và UAT được ghi là hạng mục cần kiểm chứng theo môi trường bàn giao.
 
 ### 1.3 Thuật ngữ và trạng thái
 
@@ -90,13 +90,13 @@ Dữ liệu mẫu sinh từ `seed.py`, gồm căn, hộ, các vai trò, khoản 
 | TC-01–04 | Tài khoản | Đăng ký, duyệt, xác thực, khóa, hồ sơ và quyền |
 | TC-05–08 | Cư trú | Căn/hộ/nhân khẩu, giới hạn theo hộ, lịch cư trú, CSV/Excel |
 | TC-09–10 | Ticket | Gửi đề xuất, quyền xem chứng từ, xử lý và phát hiện hồ sơ đổi |
-| TC-11–14 | Khoản thu | Danh mục, hiệu lực, lập kỳ, chống trùng, khoảng kỳ và biên lai |
-| TC-15–19 | Thu và chốt | Chuyển khoản, thu mặt, thu tự nguyện, kiểm tra số tiền và chốt |
-| TC-20–22 | Báo cáo | Quỹ theo kỳ, CSV, tài chính và hành chính |
-| TC-23–25 | Hệ thống | Hiệu lực thông báo, audit và backup/restore |
-| TC-26–28 | Phi chức năng | Quy mô mẫu, môi trường MySQL, UAT và tải bàn giao |
+| TC-11–14 | Khoản thu | Danh mục và lịch sử giá, hiệu lực, điều chỉnh giữa kỳ, lập kỳ, chống trùng, tra cứu và biên lai |
+| TC-15–19 | Thu và chốt | Chuyển khoản và gửi trùng, thu mặt, thu tự nguyện, ghi thu đồng thời, chốt sổ và thu bù |
+| TC-20–22 | Báo cáo | Đối chiếu quỹ trên màn hình và hai CSV, báo cáo tài chính và hành chính |
+| TC-23–25 | Hệ thống | Hiệu lực thông báo, nhật ký, sao lưu và phục hồi dữ liệu cùng chứng từ |
+| TC-26–28 | Phi chức năng | Quy mô mẫu, HTTPS và MySQL/TLS, UAT, tải, RPO/RTO và uptime |
 
-Mỗi ca có mã UC/NFR, bối cảnh, dữ liệu vào, các bước, kết quả mong đợi và dẫn chiếu lần chạy. Hồ sơ 05A là tài liệu ca kiểm thử riêng, kèm các bảng dữ liệu vào/ra. [Đặc tả test case và fixture](05A-test-cases.md)
+Mỗi ca có mã UC/NFR, bối cảnh, dữ liệu vào, các bước và kết quả mong đợi. Bằng chứng thực nghiệm và mức bao phủ ghi ở §4. [Đặc tả test case và dữ liệu vào/ra](05A-test-cases.md)
 
 ## 4. Tổng hợp kết quả kiểm thử
 
@@ -138,6 +138,18 @@ OK
 
 Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT-03. Ca SM-05 xác minh việc mở màn hình, còn tính đúng số liệu thuộc SM-06. Không quan sát lỗi JavaScript chưa xử lý trong lượt smoke đã hoàn thành.
 
+#### Phạm vi bằng chứng theo mã ca
+
+| Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
+| --- | --- | --- |
+| TC-01–10 | AT-01, AT-02, AT-06, AT-08, AT-09 và SM-01–02 bao phủ các luồng đăng ký, phiên, cư trú, nhập liệu và đề xuất | Các biến thể CRUD và bộ lọc chưa có phép đối chiếu đầy đủ ở từng bước |
+| TC-11–14 | AT-03 xác nhận chặn sửa hồi tố đơn giá, số tiền xem trước và chặn phát hành lại. AT-05 xác nhận lọc khoảng kỳ. SM-03–04 xác nhận màn hình xem trước và mở biên lai | Đọc lịch sử hai mức giá, kiểm tra khoản hết hiệu lực, khoản bắt đầu ở kỳ sau và điều chỉnh giá giữa kỳ |
+| TC-15–18 | AT-03 xác nhận khoản chuyển chờ chưa giảm nợ, kết quả sau đối soát, chặn thu vượt dư và ghi quỹ tự nguyện. SM-04 xác nhận thu tại quầy | Gửi trùng chuyển khoản trước và sau xác nhận, kiểm tra loại phí không khớp và hai cặp yêu cầu thu đồng thời |
+| TC-19 | AT-03 xác nhận chặn chốt lại. AT-05 xác nhận chặn khi còn giao dịch chờ và nhánh xác nhận tiếp tục | Thu bù sau chốt và đối chiếu riêng bản chốt lịch sử với dư nợ hiện hành |
+| TC-20–22 | SM-06 ghi nhận lỗi tổng quỹ trên hai bộ lọc. AT-04, AT-05 và SM-07 kiểm tra quyền, báo cáo cử tri, cấu trúc CSV và BOM theo từng phép thử | Đối chiếu tổng quỹ giữa hai màn hình, hai CSV và dữ liệu chuẩn theo TC-20 |
+| TC-23–25 | AT-04 và AT-05 kiểm tra thông báo, nhật ký, tạo bản sao và khôi phục cơ sở dữ liệu SQLite. AT-06 kiểm tra quyền tải chứng từ khi ứng dụng đang chạy | Phục hồi vào đích riêng và xác minh nội dung chứng từ từ cùng điểm sao lưu |
+| TC-26–28, E2E-01 | AT-07 có bằng chứng thao tác tuần tự trên 500 hộ mẫu. AT-01, AT-03 và SM-01–07 ghi nhận các phần riêng của luồng bàn giao | Chạy kịch bản liền mạch có tạo khoản thu mới. Xác minh HTTPS và TLS trên cấu hình vận hành, ghi thu đồng thời trên MySQL, phục hồi chứng từ, đo tải, UAT và uptime |
+
 ### 4.3 Danh sách vấn đề và điều kiện nghiệm thu còn lại
 
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
@@ -145,9 +157,9 @@ Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT
 | BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | Đã xác nhận bằng SM-06. Cao, UC016 | Thống nhất bộ lọc, chạy lại TC-20 với dữ liệu chuẩn. Màn hình và CSV cùng cho 2.450.000 đ tháng 11 mẫu |
 | BM-02 | Lập kỳ chọn phí theo trạng thái hoạt động, còn thiếu lọc ngày hiệu lực | Rà mã. Cao, UC011 | Chốt quy tắc chọn mức phí có hiệu lực theo kỳ và chạy TC-12 |
 | BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
-| BM-04 | Đường chạy MySQL chưa đồng bộ seed, kiểu bản ghi, SQL và backup/restore | Rà mã, chờ môi trường. Cao nếu bàn giao MySQL | Hoàn thiện tích hợp, chạy lại TC-27 trên MySQL thật và lưu bằng chứng |
+| BM-04 | Đường chạy MySQL chưa đồng bộ seed, kiểu bản ghi, SQL và backup/restore | Rà mã, chờ môi trường. Cao nếu bàn giao MySQL | Hoàn thiện tích hợp, chạy TC-27 với MySQL và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
-| BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO và UAT | Chưa chạy TC-28 và môi trường liên quan | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và biên bản khi có |
+| BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO, UAT và uptime | Chưa có kết quả cho TC-28 trên cấu hình vận hành | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và nhật ký theo dõi uptime |
 
 Đợt kiểm thử xác nhận các luồng tích hợp và các thao tác demo đã nêu trên SQLite. Vì SM-06 lệch số liệu ở một luồng chính của đề, bộ kết quả này chưa đủ điều kiện xác nhận nghiệm thu toàn bộ. [Truy vấn báo cáo](../../bluemoon-web/app/services/report_service.py) · [Logic lập kỳ và thu](../../bluemoon-web/app/services/billing_service.py) · [Bộ kết nối](../../bluemoon-web/app/db/database.py)
 

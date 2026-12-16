@@ -167,7 +167,7 @@ Bộ kiểm thử `tests/test_bluemoon_api.py` có bốn nhóm ca tích hợp AP
 
 ## 7. Checklist triển khai theo đặc tả
 
-Mã use case trong checklist theo SRS Word v1.0. Mục 4.6 của SRS xác định Java Desktop là ứng dụng chính và để mở việc bổ sung cổng Web. Thiết kế MySQL và phân tầng được nêu trong WBS mục 2.0.4. [Tuyên ngôn](docs/01_Tai_lieu_Tuyen_ngon_Du_an_BlueMoon.md) · [Kế hoạch dự án](docs/02_Tai_lieu_Ke_hoach_Du_an_BlueMoon.md) · [Quản lý rủi ro](docs/03_Tai_lieu_Quan_ly_Rui_ro_Du_an_BlueMoon.md)
+Nhóm 20 chọn ứng dụng Web làm sản phẩm duy nhất trong giai đoạn hiện tại. Mã use case trong checklist được đối chiếu với SRS của bản Web. Thiết kế MySQL và phân tầng được nêu trong WBS mục 2.0.4. [Tài liệu dự án](plan_and_report/report/01-tai-lieu-du-an.md) · [SRS](plan_and_report/report/02-phan-tich-yeu-cau.md) · [SDD](plan_and_report/report/03-thiet-ke.md)
 
 ### Kiến trúc và cơ sở dữ liệu
 

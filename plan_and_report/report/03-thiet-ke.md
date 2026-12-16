@@ -3,20 +3,20 @@
 **Đại học Bách khoa Hà Nội · Viện Công nghệ thông tin và Truyền thông**  
 **Học phần** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ** 20261 · **Nhóm** 20  
 **Đề tài** Xây dựng phần mềm quản lý và thu phí ở chung cư BlueMoon  
-**Phiên bản SDD** 1.0 · **Mốc đối chiếu** 15/12/2026 · **Mã nguồn sản phẩm** `2cc07a7`
+**Phiên bản SDD** 1.0 · **Phạm vi thiết kế** BlueMoon AMS Web v1.0
 
 ## Mục lục
 
 1. [Giới thiệu](#1-giới-thiệu)
 2. [Thiết kế kiến trúc](#2-thiết-kế-kiến-trúc)
 3. [Thiết kế chi tiết](#3-thiết-kế-chi-tiết)
-4. [Đối chiếu hiện thực và phạm vi phát triển](#4-đối-chiếu-hiện-thực-và-phạm-vi-phát-triển)
+4. [Thiết kế vận hành và định hướng mở rộng](#4-thiết-kế-vận-hành-và-định-hướng-mở-rộng)
 
 ## 1. Giới thiệu
 
 ### 1.1 Mục đích và phạm vi
 
-SDD mô tả cách hiện thực các UC001–UC020 của BlueMoon AMS. Tài liệu bao gồm kiến trúc, phụ thuộc gói, lớp và trình tự xử lý, mô hình lưu trữ, API và giao diện. Mô hình bên dưới dựa trên cấu trúc bản Web hiện hành. Phần §4 nêu các điểm khác biệt so với đặc tả và công việc còn lại.
+Tài liệu quy định cách thiết kế BlueMoon AMS Web để đáp ứng UC001–UC020 trong SRS. Kiến trúc, mô hình dữ liệu, giao diện và hợp đồng API là căn cứ triển khai. Các quy tắc giao dịch, kiểm soát truy cập và phục hồi xác định cách bảo vệ dữ liệu trong vận hành.
 
 ### 1.2 Thuật ngữ
 
@@ -30,82 +30,82 @@ SDD mô tả cách hiện thực các UC001–UC020 của BlueMoon AMS. Tài li�
 
 ### 1.3 Nguồn tham khảo
 
-- Nghiệp vụ và định hướng của nhóm. [SRS](02-phan-tich-yeu-cau.md) · [WBS](../../docs/02_Tai_lieu_Ke_hoach_Du_an_BlueMoon.md)
+- Nghiệp vụ và phạm vi của Nhóm 20. [SRS](02-phan-tich-yeu-cau.md) · [Tài liệu dự án](01-tai-lieu-du-an.md)
 - Bố cục kiến trúc, gói, cơ sở dữ liệu, lớp, API và GUI. [Mẫu SDD](<../topic_and_references/references/03 - Thiet ke/Mau_Tai lieu thiet ke phan mem SDD.docx>) · [SDD Nhóm 12](<../topic_and_references/references/03 - Thiet ke/SDD_BlueMoon_Nhom12_copy.docx>) · [Báo cáo Nhóm 12, chương 4](<../topic_and_references/references/06 - Ket qua BTL cuoi cung/BAO_CAO_BTL.pdf>)
-- Mã đối chiếu. [Khởi tạo ứng dụng](../../bluemoon-web/app/main.py) · [Schema SQLite](../../bluemoon-web/app/db/schema.sql) · [Schema MySQL](../../bluemoon-web/app/db/schema_mysql.sql)
 
 ## 2. Thiết kế kiến trúc
 
 ### 2.1 Lựa chọn kiến trúc
 
-Nhóm tổ chức ứng dụng theo các tầng giao diện, API, nghiệp vụ và truy xuất dữ liệu trong cùng tiến trình web. Cấu trúc này cho phép một route dùng chung quy tắc nghiệp vụ với các route khác và giúp bộ kiểm thử ASGI gọi API với dữ liệu riêng. Trình duyệt nhận cả giao diện tĩnh lẫn API từ cùng ứng dụng. SQLite giúp khởi động bản demo với bộ dữ liệu mẫu trên một máy. MySQL tập trung là hướng hoàn thiện lưu trữ nhiều máy theo đề bài. Lịch sử mã từng có Java/Swing và chuyển sang bản Web tại `e31399b`. Định hướng Java desktop của đề và trạng thái xác nhận nền tảng được theo dõi trong RL-06. [README dự án](../../README.md) · [Tuyên ngôn và kế hoạch](01-tai-lieu-du-an.md)
+BlueMoon AMS được thiết kế theo kiến trúc Web phân tầng **UI → API → Service → DAO**. Giao diện HTML, CSS và JavaScript gọi REST API cùng nguồn với máy chủ Python/Starlette chạy trên Uvicorn. Một ứng dụng máy chủ phục vụ các phân hệ tài khoản, cư trú và tài chính. Cách tổ chức này giúp giữ quy tắc phân quyền và các thao tác ghi phí, thanh toán, nhật ký trong cùng một ranh giới giao dịch khi nghiệp vụ yêu cầu.
+
+MySQL là cơ sở dữ liệu tập trung của môi trường vận hành. Cấu hình phát triển hoặc kiểm thử cục bộ có thể dùng SQLite với dữ liệu riêng. Cả hai cấu hình dùng cùng hợp đồng API và quy tắc nghiệp vụ. Tầng DAO chịu trách nhiệm về khác biệt kiểu dữ liệu và cú pháp truy vấn.
 
 ### 2.2 Thiết kế tổng quan và triển khai
 
-![H?nh 03.1. Kiến trúc và triển khai bản demo](figures/03-kien-truc.svg)
+![Hình 03.1. Kiến trúc triển khai Web](figures/03-kien-truc.svg)
 
-*H?nh 03.1. Kiến trúc và triển khai bản demo*
+*Hình 03.1. Kiến trúc triển khai Web*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart TB
-    U["BQT · Thủ quỹ · Cư dân"]
-    subgraph Host["Máy chạy bản demo"]
-      UI["Trình duyệt<br/>HTML · CSS · JavaScript"]
-      subgraph Server["Python · Uvicorn · Starlette"]
-        R["Static route và REST API"]
-        S["Service theo nghiệp vụ"]
-        D["DAO và bộ kết nối DB"]
-        J["Lifespan và lịch sao lưu"]
-      end
-      DB[("SQLite<br/>15 bảng")]
-      FS["Tệp đính kèm và bản sao lưu"]
+    UI["Trình duyệt của BQT, thủ quỹ và cư dân"]
+    subgraph Server["Máy chủ Web · Python, Uvicorn, Starlette"]
+      R["Giao diện tĩnh và REST API"]
+      S["Service nghiệp vụ"]
+      D["DAO và giao dịch dữ liệu"]
+      J["Bộ lập lịch sao lưu"]
     end
-    MY[("MySQL tập trung<br/>schema và adapter")]
-    U --> UI
-    UI -- "HTTP loopback · JSON và tệp" --> R
-    R --> S --> D --> DB
+    DB[("MySQL tập trung<br/>dữ liệu vận hành")]
+    DEV[("SQLite<br/>dữ liệu phát triển và kiểm thử")]
+    FS["Kho chứng từ<br/>truy cập qua máy chủ Web"]
+    BK["Kho bản sao lưu"]
+    UI -- "HTTPS" --> R
+    R --> S --> D
+    D -- "TLS" --> DB
+    D -. "Cấu hình cục bộ" .-> DEV
     J --> S
     S --> FS
-    D -. "Cấu hình tùy chọn, cần tích hợp" .-> MY
+    S --> BK
     classDef primary fill:#eaf3fc,stroke:#5482a8,color:#132d44
     class R,S,D,DB primary
 ```
 
 </details>
 
-| Khối | Trách nhiệm | Bố trí trong mã |
+| Khối | Trách nhiệm | Gói thiết kế |
 | --- | --- | --- |
-| Giao diện | Biểu mẫu, kiểm tra cơ bản, bảng/đồ thị, menu theo vai trò, in và tải tệp | `app/static/index.html`, `js/app.js`, `js/views/`, `css/styles.css` |
-| API | Đọc HTTP request, phiên, tham số lọc, điều phối tới service và đóng gói phản hồi lỗi | `app/api/*_routes.py`, `app/api/helpers.py` |
-| Service | Quan hệ căn/hộ/nhân khẩu, quy tắc phí, quyền, giao dịch, thông báo, báo cáo | `app/services/*_service.py` |
-| DAO / dữ liệu | Truy vấn tham số hóa, thao tác trên bảng, kết nối, transaction, schema và seed | `app/dao/`, `app/db/` |
-| Hỗ trợ | Kiểu Decimal, kiểm tra định dạng, cookie phiên, bảo vệ trường dữ liệu nhạy cảm, xử lý XLSX | `app/core/` |
-| Khởi tạo | Mount tệp tĩnh, tổng hợp route, init DB và khởi chạy vòng lịch | `run.py`, `app/main.py` |
+| Giao diện | Hiển thị biểu mẫu, menu theo vai trò, bảng và biểu đồ. Thực hiện in và tải tệp | `app.static` |
+| API | Đọc yêu cầu, xử lý thông tin phiên và tham số, gọi Service và định dạng phản hồi HTTP | `app.api` |
+| Service | Kiểm tra quyền, áp dụng quy tắc cư trú và tài chính, điều phối giao dịch, thông báo và báo cáo | `app.services` |
+| DAO và dữ liệu | Truy vấn tham số hóa, đọc và ghi bản ghi, chọn kết nối và quản lý giao dịch | `app.dao`, `app.db` |
+| Hỗ trợ | Kiểu tiền tệ, kiểm tra định dạng, bảo vệ phiên và dữ liệu nhạy cảm, đọc tệp XLSX | `app.core` |
+| Khởi tạo | Cấu hình kết nối, đăng ký route giao diện và API, khởi động bộ lập lịch sao lưu | Điểm vào ứng dụng Web |
 
 ### 2.3 Thiết kế chi tiết gói và phụ thuộc
 
-![H?nh 03.2. Phụ thuộc gói](figures/03-goi.svg)
+![Hình 03.2. Phụ thuộc gói](figures/03-goi.svg)
 
-*H?nh 03.2. Phụ thuộc gói*
+*Hình 03.2. Phụ thuộc gói*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart TB
-    UI["app.static<br/>app.js · views · api.js"]
-    API["app.api<br/>auth · household · ticket · billing<br/>report · notification · system"]
-    SRV["app.services<br/>các module nghiệp vụ cùng tên"]
-    DAO["app.dao<br/>base · auth · household · ticket<br/>billing · notification · system"]
-    DB["app.db<br/>database · seed · schema"]
-    CORE["app.core<br/>config · security · crypto · formatting · xlsx_util"]
+    UI["app.static<br/>điều hướng, màn hình và HTTP client"]
+    API["app.api<br/>tài khoản, cư trú, phiếu, tài chính,<br/>báo cáo, thông báo, vận hành"]
+    SRV["app.services<br/>quy tắc và điều phối giao dịch"]
+    DAO["app.dao<br/>truy xuất và tổng hợp dữ liệu"]
+    DB["app.db<br/>kết nối, giao dịch và lược đồ"]
+    CORE["app.core<br/>cấu hình, bảo mật, tiền tệ và xử lý tệp"]
     UI --> API --> SRV --> DAO --> DB
     API --> CORE
     SRV --> CORE
-    SRV -. "Giao dịch và một số truy vấn trực tiếp" .-> DB
+    SRV -. "Quản lý phạm vi giao dịch" .-> DB
     DB --> CORE
 ```
 
@@ -117,10 +117,10 @@ flowchart TB
 | Căn hộ, cư trú | `household_routes` → `household_service` | `household_dao`, `xlsx_util`, định dạng, audit | Cập nhật hồ sơ, lịch sử cư trú và xác nhận lô nhập |
 | Ticket | `ticket_routes` → `ticket_service` | `ticket_dao`, hàm cập nhật hộ/nhân khẩu, thông báo | Duyệt và áp dụng hồ sơ trong cùng đơn vị công việc |
 | Thu phí | `billing_routes` → `billing_service` | `billing_dao`, `Decimal`, audit, thông báo | Phát hành theo kỳ, thu, đối soát, chốt sổ |
-| Báo cáo | `report_routes` → `report_service` | Truy vấn đọc trực tiếp qua bộ kết nối DB, định dạng CSV | Tổng hợp theo bộ lọc và phạm vi vai trò |
+| Báo cáo | `report_routes` → `report_service` | DAO đọc và tổng hợp dữ liệu, định dạng CSV | Xác định quyền, chuẩn hóa bộ lọc và dùng chung nguồn số liệu cho màn hình và tệp xuất |
 | Thông báo và vận hành | `notification_routes`, `system_routes` → các service tương ứng | `notification_dao`, `system_dao`, bộ kết nối và hệ tệp | Công bố, thu hồi, audit, sao lưu và phục hồi |
 
-Phụ thuộc chủ yếu đi từ UI tới API rồi Service. DAO tái sử dụng các hàm đọc bản ghi, lấy giá trị đơn và ghi dữ liệu của `base_dao`. Service sở hữu ranh giới giao dịch và dùng cùng kết nối khi gọi nghiệp vụ con. Một số truy vấn còn ở Service, thể hiện bằng cạnh nét đứt trên biểu đồ.
+API xác thực phiên đối với yêu cầu cần đăng nhập và chuyển yêu cầu cho Service. Service kiểm tra quyền nghiệp vụ và mở giao dịch trước các phép ghi liên quan. DAO thực thi truy vấn với kết nối của giao dịch đó. Khi một thao tác gọi nhiều DAO, các DAO dùng chung kết nối để Service có thể xác nhận hoặc hoàn tác toàn bộ. Kiểu bản ghi trả về thống nhất nội dung trường giữa các cấu hình dữ liệu.
 
 ## 3. Thiết kế chi tiết
 
@@ -130,12 +130,12 @@ Phụ thuộc chủ yếu đi từ UI tới API rồi Service. DAO tái sử d�
 
 **Căn hộ, cư trú và tài chính**
 
-![H?nh 03.3. ERD căn hộ, cư trú và tài chính](figures/03-erd-nghiep-vu.svg)
+![Hình 03.3. ERD căn hộ, cư trú và tài chính](figures/03-erd-nghiep-vu.svg)
 
-*H?nh 03.3. ERD căn hộ, cư trú và tài chính*
+*Hình 03.3. ERD căn hộ, cư trú và tài chính*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 erDiagram
@@ -156,12 +156,12 @@ erDiagram
 
 **Tài khoản, tương tác và vận hành**
 
-![H?nh 03.4. ERD tài khoản, tương tác và vận hành](figures/03-erd-van-hanh.svg)
+![Hình 03.4. ERD tài khoản, tương tác và vận hành](figures/03-erd-van-hanh.svg)
 
-*H?nh 03.4. ERD tài khoản, tương tác và vận hành*
+*Hình 03.4. ERD tài khoản, tương tác và vận hành*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 erDiagram
@@ -182,101 +182,121 @@ erDiagram
 
 </details>
 
-`head_resident_id` là liên kết nghiệp vụ từ hộ đến một nhân khẩu thuộc hộ. Service kiểm tra giá trị này. Lược đồ SQLite không khai báo khóa ngoại cho trường đó. `revoked_sessions` lưu mã phiên đã thu hồi với khóa `jti`. Bảng thông báo định tuyến qua `target_group` và `related_entity_id` tùy loại sự kiện. [Lược đồ SQLite](../../bluemoon-web/app/db/schema.sql)
+`head_resident_id` tham chiếu một nhân khẩu thuộc chính hộ đó. Service xác minh quan hệ này khi gán chủ hộ. `revoked_sessions` lưu mã phiên đã thu hồi với khóa `jti`. Bảng thông báo chọn đối tượng nhận qua `target_group` và có thể tham chiếu hóa đơn, giao dịch hoặc phiếu qua `related_entity_id`.
 
 #### 3.1.2 Đặc tả bảng
 
-Các bảng nghiệp vụ dùng `id` kiểu INTEGER làm khóa chính SQLite, ngoại trừ `revoked_sessions`. Ngày và thời điểm SQLite lưu dạng TEXT. Tiền và diện tích lưu dưới dạng TEXT chuẩn hóa, tính toán bằng `Decimal`. MySQL mô tả `DECIMAL(15,2)` cho tiền và `DECIMAL(10,2)` cho diện tích. Khóa ngoại SQLite được bật khi kết nối.
+Các bảng dùng khóa chính số nguyên `id`, riêng `revoked_sessions` dùng `jti`. Trên MySQL, tiền lưu kiểu `DECIMAL(15,2)`, diện tích lưu kiểu `DECIMAL(10,2)`, ngày và thời điểm dùng `DATE` và `DATETIME`. Kỳ thu lưu dưới dạng `YYYY-MM`. Service dùng `Decimal` để tính tiền, API trao đổi các giá trị tiền dưới dạng chuỗi thập phân. Trong cấu hình SQLite cục bộ, DAO ánh xạ tiền và diện tích sang chuỗi thập phân chuẩn hóa và bật kiểm tra khóa ngoại.
 
 | Bảng | Cột và kiểu dữ liệu quan trọng | Ràng buộc và ý nghĩa |
 | --- | --- | --- |
-| `apartments` | `apartment_number` TEXT, `floor` INTEGER, `area` số thập phân, `status` TEXT | Mã căn duy nhất, tầng 1–30, diện tích dương tại Service, trạng thái trống/đang ở/ngừng dùng |
+| `apartments` | `apartment_number` chuỗi, `floor` số nguyên, `area` số thập phân, `status` mã trạng thái | Mã căn duy nhất, tầng 1–30, diện tích dương, trạng thái trống/đang ở/ngừng dùng |
 | `households` | `household_code`, `apartment_id`, `head_resident_id`, `phone`, `status` | Mã hộ duy nhất, khóa ngoại căn. Liên kết chủ hộ được kiểm tra ở Service. Điện thoại mã hóa ở tầng ứng dụng |
 | `residents` | `full_name`, `date_of_birth`, `gender`, `id_number`, `id_number_hash`, `relationship`, `household_id`, `status` | Khóa ngoại hộ, CCCD bảo vệ khi lưu, chỉ mục băm có khóa duy nhất nếu có CCCD |
 | `users` | `username`, `password_hash`, `full_name`, `email`, `phone`, `role`, `status`, `household_id`, `failed_login_attempts`, `token_version`, `created_at` | Tên duy nhất, vai trò do Service kiểm tra, liên kết hộ có thể rỗng với tài khoản nội bộ |
 | `residence_records` | `resident_id`, `type`, `from_date`, `to_date`, `address`, `reason`, `status` | Khóa ngoại nhân khẩu, ghi biến động và khoảng ngày cư trú |
 | `import_histories` | `data_type`, `file_name`, `valid_rows`, `error_rows`, `imported_by`, `created_at` | Ghi kết quả từng lô và người nhập |
 | `tickets` | `type`, `title`, `content`, `household_id`, `author_id`, `proposed_data`, `attachment_name`, `attachment_path`, `status`, `response`, `handler_id`, `created_at`, `responded_at` | Khóa ngoại hộ, người gửi và người xử lý. JSON đề xuất có thể lưu giá trị gốc |
-| `fee_categories` | `name`, `type`, `unit_price`, `start_date`, `end_date`, `due_day`, `status` | Phân biệt phí bắt buộc theo diện tích và quỹ tự nguyện. Khoảng ngày dùng để mô tả hiệu lực |
+| `fee_categories` | `name`, `type`, `unit_price`, `start_date`, `end_date`, `due_day`, `status` | Phân biệt phí bắt buộc theo diện tích và quỹ tự nguyện. Khoảng hiệu lực dùng để chọn danh mục và đơn giá phù hợp với kỳ |
 | `invoices` | `household_id`, `fee_category_id`, `billing_month`, `area`, `unit_price`, `amount`, `previous_debt`, `paid_amount`, `due_date`, `status` | Duy nhất hộ–loại phí–kỳ, lưu ảnh chụp diện tích và đơn giá, dư kỳ = số phải thu − đã nộp |
-| `payments` | `receipt_code`, `household_id`, `invoice_id`, `fee_category_id`, `amount`, `method`, `reference_code`, `paid_at`, `collector_id`, `status` | Mã biên lai duy nhất. `invoice_id` có thể rỗng với đóng góp tự nguyện. Mã tham chiếu có chỉ mục và được kiểm tra tại Service |
+| `payments` | `receipt_code`, `household_id`, `invoice_id`, `fee_category_id`, `amount`, `method`, `reference_code`, `paid_at`, `collector_id`, `status` | Thanh toán bắt buộc gắn với hóa đơn đúng hộ và đúng loại phí. Đóng góp tự nguyện để trống `invoice_id`. Mã biên lai duy nhất, chỉ cấp biên lai cho giao dịch đã xác nhận |
 | `debt_closings` | `billing_month`, `total_receivable`, `total_collected`, `total_remaining`, `closed_by`, `closed_at` | Mỗi kỳ một bản ghi. Các tổng là ảnh chụp ở thời điểm chốt |
 | `notifications` | `title`, `content`, `type`, `target_group`, `related_entity_id`, `publisher_id`, `effective_from`, `effective_to`, `status`, `created_at` | Chọn tập người nhận, trạng thái công bố và khoảng hiệu lực |
 | `audit_logs` | `user_id`, `action`, `target`, `result`, `is_alert`, `created_at` | Audit thao tác. Xác nhận cảnh báo tạo thêm dòng nhật ký |
-| `backups` | `file_name`, `type`, `status`, `created_by`, `created_at` | Lưu siêu dữ liệu bản sao. Bản DB và tệp checksum nằm ngoài bảng |
-| `revoked_sessions` | `jti` TEXT, `revoked_at` TEXT | Khóa phiên đã thu hồi và thời điểm thu hồi |
+| `backups` | `file_name`, `type`, `status`, `created_by`, `created_at` | Lưu siêu dữ liệu. Kho sao lưu chứa dữ liệu, chứng từ liên quan và thông tin kiểm tra toàn vẹn |
+| `revoked_sessions` | `jti` chuỗi, `revoked_at` thời điểm | Khóa phiên đã thu hồi và thời điểm thu hồi |
 
-Các bảng tách dữ liệu căn/hộ/nhân khẩu, danh mục, hóa đơn và giao dịch. Việc lưu diện tích, đơn giá và nợ tham chiếu trên hóa đơn là chủ đích để giữ ngữ cảnh lúc phát hành. Bộ chỉ mục phục vụ mã căn, mã hộ, định danh, kỳ/trạng thái hóa đơn, mã tham chiếu thanh toán, thông báo và audit. Khi sao lưu, tệp SQLite và bản đính kèm thuộc các nơi lưu khác nhau. Quy trình phục hồi đầy đủ cần kiểm chứng cả tệp liên quan. [Cấu hình thư mục](../../bluemoon-web/app/core/config.py) · [Backup/restore](../../bluemoon-web/app/services/system_service.py)
+Tách danh mục, hóa đơn và giao dịch để việc sửa cấu hình hoặc thay đổi diện tích căn hộ chỉ ảnh hưởng đến lần lập kỳ sau. Lưu bản chụp đơn giá và diện tích trên hóa đơn tại thời điểm phát hành. Dùng chỉ mục cho mã căn, mã hộ, định danh cư dân, kỳ và trạng thái hóa đơn, mã tham chiếu, người nhận thông báo và thời điểm ghi nhật ký.
+
+#### 3.1.3 Tính nhất quán của số liệu
+
+| Nghiệp vụ | Ràng buộc thiết kế |
+| --- | --- |
+| Phát hành kỳ thu | Service chọn danh mục theo loại, trạng thái và khoảng hiệu lực của kỳ. Khi phát hành, kiểm tra lại dữ liệu và dùng khóa duy nhất `(household_id, fee_category_id, billing_month)` để bảo vệ khỏi ghi trùng |
+| Thu và đối soát | Trong giao dịch, kiểm tra trạng thái khoản thu, đối chiếu cặp hộ–loại phí của hóa đơn, đọc lại dư nợ và kiểm tra mã tham chiếu. Khóa bản ghi cần cập nhật trên MySQL để hai lượt thu cùng lúc dùng đúng số dư. Ghi giao dịch, cập nhật hóa đơn, nhật ký và thông báo trước khi commit |
+| Báo cáo quỹ | Chuẩn hóa một tháng thành khoảng tháng có cùng hai đầu. Lọc giao dịch đã xác nhận từ đầu tháng đầu tiên đến trước đầu tháng sau tháng cuối. Màn hình và CSV dùng chung truy vấn và tổng hợp |
+| Báo cáo phí bắt buộc | Lọc hóa đơn theo kỳ phát sinh. Số đã nộp và dư nợ tính trên hóa đơn của kỳ đó. Nợ tham chiếu trên hóa đơn kỳ mới không được cộng lại vào tổng công nợ |
+| Chốt sổ | Mỗi kỳ có một bộ tổng lưu tại lúc chốt. Thu bổ sung cập nhật dư nợ trên hóa đơn. Khi người dùng xem lại, ghi nhãn để phân biệt tổng đã chốt và số dư hiện hành |
 
 ### 3.2 Thiết kế lớp và xử lý nghiệp vụ
 
-#### 3.2.1 Lớp và đối tượng kỹ thuật
+#### 3.2.1 Mô hình lớp nghiệp vụ thu phí
 
-Các thực thể nghiệp vụ được biểu diễn bằng bản ghi và từ điển Python. Service và DAO là các module hàm. Biểu đồ lớp thể hiện những lớp Python hiện có ở biên kết nối và xử lý lỗi.
+Mô hình lớp xác định thuộc tính và trách nhiệm của các đối tượng trong luồng lập kỳ, tra cứu và thu tiền. Thực thể dữ liệu thuộc mô hình nghiệp vụ. Service áp dụng quy tắc tính phí và điều phối giao dịch. DAO cung cấp các thao tác lưu trữ cần cho Service.
 
-![H?nh 03.5. Biểu đồ lớp kỹ thuật](figures/03-lop.svg)
+![Hình 03.5. Mô hình lớp nghiệp vụ thu phí](figures/03-lop.svg)
 
-*H?nh 03.5. Biểu đồ lớp kỹ thuật*
+*Hình 03.5. Mô hình lớp nghiệp vụ thu phí*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 classDiagram
-    class MySQLConnectionAdapter {
-      -Any _conn
-      +bool in_transaction
-      +execute(sql, params)
-      +begin()
-      +commit()
-      +rollback()
-      +close()
+    direction TB
+    class FeeCategory {
+      +int id
+      +string type
+      +Decimal unitPrice
+      +Date startDate
+      +Date endDate
     }
-    class _MySQLCursorWrapper {
-      -Any _cur
-      +int lastrowid
-      +fetchone()
-      +fetchall()
+    class Invoice {
+      +int id
+      +int householdId
+      +string billingMonth
+      +Decimal area
+      +Decimal unitPrice
+      +Decimal amount
+      +Decimal paidAmount
     }
-    class AppError {
-      +int status_code
-      +str message
-      +str field
+    class Payment {
+      +int invoiceId
+      +Decimal amount
+      +string status
+      +string referenceCode
+      +string receiptCode
     }
-    class ValidationError
-    class AuthError
-    class ForbiddenError
-    class NotFoundError
-    class ConflictError
-    MySQLConnectionAdapter ..> _MySQLCursorWrapper : tạo
-    AppError <|-- ValidationError
-    AppError <|-- AuthError
-    AppError <|-- ForbiddenError
-    AppError <|-- NotFoundError
-    AppError <|-- ConflictError
+    class BillingService {
+      +previewMonthlyBilling(month, category)
+      +issueMonthlyBilling(month, category)
+      +recordPayment(household, invoice, amount)
+      +reconcileTransfer(payment, decision)
+      +closeDebtPeriod(month)
+    }
+    class BillingDAO {
+      +findFeesForPeriod(month)
+      +findInvoiceForUpdate(id)
+      +insertPayment(payment)
+      +updateInvoiceBalance(invoice)
+    }
+    BillingService ..> BillingDAO : gọi truy xuất
+    BillingDAO ..> Invoice : ghi và đọc
+    FeeCategory "1" -- "0..*" Invoice : áp dụng
+    FeeCategory "1" -- "0..*" Payment : phân loại
+    Invoice "0..1" -- "0..*" Payment : ghi nhận thu
 ```
 
 </details>
 
-| Thành phần | Thuộc tính hoặc dữ liệu vào | Phương thức/hàm | Trách nhiệm |
+| Thành phần | Thuộc tính hoặc dữ liệu vào | Hành vi hoặc quy tắc |
 | --- | --- | --- | --- |
-| `MySQLConnectionAdapter` | Driver connection, `in_transaction` | `execute`, `begin`, `commit`, `rollback`, `close` | Đổi placeholder, trả cursor tương thích mức cơ bản, theo dõi giao dịch |
-| `_MySQLCursorWrapper` | Driver cursor | `lastrowid`, `fetchone`, `fetchall` | Cung cấp ID vừa ghi và bản ghi |
-| `AppError` và lớp con | `message`, `status_code`, `code`, `field`, `details` | Khởi tạo và được handler chuyển thành JSON | Phân biệt lỗi dữ liệu, xác thực, quyền, tìm kiếm, xung đột |
-| `database` | Đường dẫn hoặc cấu hình MySQL | `get_connection`, `db_session`, `transaction`, `init_db` | Tách đời sống kết nối và ranh giới commit/rollback |
-| `billing_service` | Người dùng, kỳ, danh mục, hóa đơn và số tiền | `preview_monthly_billing`, `issue_monthly_billing`, `record_payment`, `reconcile_bank_transfer`, `close_debt_period` | Giữ quy tắc tài chính nhất quán qua API |
-| `ticket_service` | Phiếu, bản gốc, bản hiện tại, đề xuất, quyết định | `create_ticket`, `get_ticket_detail`, `process_ticket` | Kiểm soát hai bước gửi và duyệt |
+| `FeeCategory` | Loại khoản, đơn giá và thời gian hiệu lực | Chọn đúng đơn giá cho kỳ hoặc đúng đợt đóng góp tự nguyện |
+| `Invoice` | Hộ, kỳ, ảnh chụp đơn giá và diện tích, số phải thu, số đã nộp | Cung cấp số dư của kỳ. Chỉ thay đổi số đã nộp khi giao dịch đủ điều kiện |
+| `Payment` | Hộ, loại phí, hóa đơn nếu có, số tiền, phương thức, tham chiếu và trạng thái | Di chuyển từ chờ đối soát đến xác nhận hoặc từ chối. Giao dịch được xác nhận có biên lai |
+| `BillingService` | Người thao tác, kỳ, khoản thu và số tiền | Định giá, phát hành, ghi nhận thu, đối soát và chốt sổ theo BR-04–BR-09 của SRS |
+| `BillingDAO` | Tiêu chí lọc và kết nối trong phạm vi giao dịch | Đọc danh mục, khóa hóa đơn khi ghi thu, thêm giao dịch và cập nhật số đã nộp |
 
 #### 3.2.2 Biểu đồ trình tự
 
 **Đăng nhập và phục hồi phiên – UC002**
 
-![H?nh 03.6. Trình tự đăng nhập và kiểm tra phiên](figures/03-trinh-tu-phien.svg)
+![Hình 03.6. Trình tự đăng nhập và kiểm tra phiên](figures/03-trinh-tu-phien.svg)
 
-*H?nh 03.6. Trình tự đăng nhập và kiểm tra phiên*
+*Hình 03.6. Trình tự đăng nhập và kiểm tra phiên*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 sequenceDiagram
@@ -306,14 +326,14 @@ sequenceDiagram
 
 </details>
 
-**Tạo khoản phải thu và ghi nhận thu – UC011, UC014**
+**Tạo khoản phải thu và ghi nhận phí bắt buộc – UC011, UC014**
 
-![H?nh 03.7. Trình tự lập kỳ và ghi nhận thu](figures/03-trinh-tu-thu-phi.svg)
+![Hình 03.7. Trình tự lập kỳ và thu phí bắt buộc](figures/03-trinh-tu-thu-phi.svg)
 
-*H?nh 03.7. Trình tự lập kỳ và ghi nhận thu*
+*Hình 03.7. Trình tự lập kỳ và thu phí bắt buộc*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 sequenceDiagram
@@ -321,24 +341,25 @@ sequenceDiagram
     participant UI as Quản lý Thu phí
     participant API as Billing routes
     participant S as Billing service
-    participant DB as DAO và SQLite
+    participant DB as DAO và cơ sở dữ liệu
     T->>UI: Chọn kỳ và loại phí
     UI->>API: POST /api/billing/preview
     API->>S: preview_monthly_billing
-    S->>DB: Đọc danh mục, hộ, diện tích và hóa đơn cũ
+    S->>DB: Đọc đơn giá theo hiệu lực, hộ và hóa đơn cũ
     S-->>API: Bảng phí xem trước
     API-->>UI: 200 và bảng phí xem trước
     T->>UI: Xác nhận phát hành
     UI->>API: POST /api/billing/issue
     API->>S: issue_monthly_billing
-    S->>DB: Ghi hóa đơn, thông báo và audit trong giao dịch
+    S->>DB: Kiểm tra lại và ghi hóa đơn, thông báo, nhật ký
     API-->>UI: 201 và số hóa đơn
     T->>UI: Chọn hộ, hóa đơn và số tiền đã nhận
     UI->>API: POST /api/payments/record
     API->>S: record_payment
-    S->>DB: Đọc dư nợ và ghi giao dịch
+    S->>DB: Kiểm tra hóa đơn, hộ, loại phí và khóa số dư
     alt Xử lý thành công
-        S->>DB: Cập nhật số đã thu, ghi log và commit
+        S->>DB: Ghi khoản thu, hóa đơn, nhật ký và thông báo
+        S->>DB: Commit giao dịch
         API-->>UI: 201 và thông tin biên lai
     else Dữ liệu hoặc lỗi lưu
         S->>DB: Rollback giao dịch
@@ -350,12 +371,12 @@ sequenceDiagram
 
 **Duyệt cập nhật hồ sơ – UC008, UC009**
 
-![H?nh 03.8. Trình tự duyệt đề xuất](figures/03-trinh-tu-ticket.svg)
+![Hình 03.8. Trình tự duyệt đề xuất](figures/03-trinh-tu-ticket.svg)
 
-*H?nh 03.8. Trình tự duyệt đề xuất*
+*Hình 03.8. Trình tự duyệt đề xuất*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 sequenceDiagram
@@ -386,7 +407,7 @@ sequenceDiagram
 
 ### 3.3 Đặc tả giao diện API
 
-Địa chỉ demo mặc định là `http://127.0.0.1:8000`. Tiền tố nghiệp vụ `/api`. Các thao tác ghi nhận dữ liệu dùng JSON. Các danh sách phân trang có `page` và `page_size`, tối đa 200 bản ghi/trang. Tệp được trả với kiểu nội dung phù hợp.
+API cùng nguồn với giao diện và sử dụng tiền tố `/api`. Môi trường vận hành phục vụ qua HTTPS. Yêu cầu và phản hồi nghiệp vụ dùng JSON, các danh sách phân trang dùng `page` và `page_size` với giới hạn 200 bản ghi/trang. Route tải tệp trả nội dung theo định dạng tương ứng.
 
 | Module | Method và tài nguyên dưới `/api` | Dữ liệu chủ yếu và quyền |
 | --- | --- | --- |
@@ -414,23 +435,23 @@ sequenceDiagram
 | POST `/api/fee-categories` | `name`, `type`, `unit_price` cho phí bắt buộc, `start_date`, `end_date`, `due_day` | 201, `fee_category` | 400 dữ liệu sai, 403 thiếu quyền |
 | POST `/api/billing/preview` | `billing_month`, `fee_category_id` hoặc `ALL` | 200, `items`, `count`, tổng số tiền và số bản ghi bỏ qua | 400 kỳ/danh mục sai |
 | POST `/api/billing/issue` | Cùng đầu vào xem trước | 201, `issued_count`, kỳ thu và tổng | 409 khi toàn bộ hóa đơn đã tồn tại |
-| POST `/api/payments/record` | `household_id`, `fee_category_id`, `invoice_id` cho hóa đơn, `amount`, `method`, `reference_code` khi chuyển khoản | 201, `payment` có mã biên lai và trạng thái | 400 số tiền hoặc thông tin khoản thu sai, 409 trùng tham chiếu |
+| POST `/api/payments/record` | `household_id`, `fee_category_id`, `invoice_id` cho hóa đơn, `amount`, `method`, `reference_code` khi chuyển khoản | 201, `payment` có mã biên lai và trạng thái | 400 nếu tiền không hợp lệ hoặc hộ và loại phí không khớp với hóa đơn, 409 nếu trùng tham chiếu |
 | POST `/api/payments/{id}/reconcile` | `approve`, `note` | 200, giao dịch đã xử lý | 409 trạng thái không còn chờ |
-| GET `/api/reports/financial` | `billing_month` hoặc `from_month` / `to_month` | 200, tổng phải thu, đã thu, còn nợ và thu quỹ | 400 bộ lọc không hợp lệ, 403 thiếu quyền |
+| GET `/api/reports/financial` | `billing_month` hoặc `from_month` / `to_month`. Hai dạng bộ lọc dùng cùng quy tắc kỳ | 200, tổng phải thu, đã thu, còn nợ và thu quỹ theo phạm vi đã chọn | 400 bộ lọc không hợp lệ, 403 thiếu quyền |
 | GET `/api/reports/export` | `kind`, bộ lọc tương ứng với kỳ tài chính hoặc báo cáo hành chính | 200, CSV UTF-8 BOM và tên tệp tải xuống | 400 bộ lọc sai, 403 thiếu quyền |
 
-Phản hồi lỗi nghiệp vụ dùng `error`, `code`, và trường `field` hoặc `details` khi có. Các mã chính gồm 400 kiểm tra đầu vào, 401 xác thực, 403 phân quyền, 404 tài nguyên, 409 xung đột, 500 lỗi hệ thống/lưu trữ. Tên tham số và kiểu kết quả được đối chiếu với route. [Auth routes](../../bluemoon-web/app/api/auth_routes.py) · [Billing routes](../../bluemoon-web/app/api/billing_routes.py) · [Report routes](../../bluemoon-web/app/api/report_routes.py) · [Xử lý lỗi](../../bluemoon-web/app/api/helpers.py)
+Phản hồi lỗi dùng `error` và `code`, kèm `field` hoặc `details` khi có dữ liệu để người dùng sửa lỗi. Mã 400 dành cho đầu vào không hợp lệ, 401 cho xác thực, 403 cho quyền, 404 cho tài nguyên không tồn tại, 409 cho xung đột và 500 cho lỗi hệ thống hoặc dữ liệu.
 
 ### 3.4 Thiết kế giao diện người dùng
 
-#### 3.4.1 Điều hướng và hiện trạng
+#### 3.4.1 Điều hướng và bố cục màn hình
 
-![H?nh 03.9. Điều hướng các màn hình](figures/03-dieu-huong.svg)
+![Hình 03.9. Điều hướng các màn hình](figures/03-dieu-huong.svg)
 
-*H?nh 03.9. Điều hướng các màn hình*
+*Hình 03.9. Điều hướng các màn hình*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -461,16 +482,16 @@ flowchart LR
 | Ticket | Danh sách, trạng thái, modal nội dung, bảng giá trị cũ/mới/hiện tại | Gửi, xem chứng từ, quyết định hoặc yêu cầu bổ sung |
 | Thông báo / hệ thống | Danh sách, bộ lọc, trạng thái và thao tác theo vai trò | Công bố, xem, thu hồi, ghi nhận audit, kiểm tra bản sao lưu |
 
-Giao diện dùng bảng màu xanh cho điều hướng, xanh lá cho thành công, đỏ cho lỗi và cam cho cảnh báo. Giao diện có quy tắc responsive dưới 960 px và stylesheet riêng khi in. Màn hình làm việc cho BQT/thủ quỹ ưu tiên bảng dễ đọc, nút thao tác gần dữ liệu và thông báo lỗi cạnh trường. Quyền hiển thị menu hỗ trợ điều hướng. Quyền API là căn cứ thực thi. [Cấu trúc màn hình](../../bluemoon-web/app/static/index.html) · [Menu và điều hướng](../../bluemoon-web/app/static/js/app.js) · [Stylesheet](../../bluemoon-web/app/static/css/styles.css)
+Giao diện dùng màu xanh cho điều hướng, xanh lá cho thành công, đỏ cho lỗi và cam cho cảnh báo. Màn hình BQT và thủ quỹ đặt hành động gần dữ liệu và hiển thị lỗi cạnh trường. Với màn hình hẹp, giao diện thu gọn menu và cho phép cuộn bảng. Biên lai và báo cáo tài chính có bố cục in riêng. Menu hiển thị chức năng theo vai trò. Máy chủ xác minh quyền ở từng API.
 
 #### 3.4.2 Mockup và đặc tả item màn hình Thu phí nhanh
 
-![H?nh 03.10. Mockup chức năng Thu phí nhanh](figures/03-mockup-thu-phi.svg)
+![Hình 03.10. Luồng thao tác Thu phí nhanh](figures/03-mockup-thu-phi.svg)
 
-*H?nh 03.10. Mockup chức năng Thu phí nhanh*
+*Hình 03.10. Luồng thao tác Thu phí nhanh*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart TB
@@ -506,14 +527,20 @@ flowchart TB
 | Xác nhận | Nút submit | Gửi yêu cầu ghi nhận, trả lỗi vào biểu mẫu hoặc mở biên lai |
 | Quỹ tự nguyện | Chọn quỹ đang mở và nhập số tiền | Ghi theo quỹ riêng, không gắn khoản đóng góp với hóa đơn bắt buộc |
 
-## 4. Đối chiếu hiện thực và phạm vi phát triển
+## 4. Thiết kế vận hành và định hướng mở rộng
 
-| Hạng mục | Hiện trạng tại commit | Điều kiện hoàn thiện |
-| --- | --- | --- |
-| SQLite/MySQL | SQLite là backend đã chạy demo. MySQL có schema và TLS cấu hình được. Seed còn gọi `executemany` ngoài giao diện adapter, một số truy vấn đọc kết quả theo chỉ số, và backup/restore dùng SQLite | Chốt nền tảng, hoàn thiện adapter, cú pháp từng backend, kiểm tra TLS, cài và chạy lại các luồng với MySQL thật |
-| Kiểm tra quyền và dữ liệu | Có các kiểm tra phía máy chủ, phiên ký, PBKDF2-SHA256, thu hồi phiên và cơ chế mã hóa các trường được chọn | Đánh giá theo môi trường chính thức, dữ liệu cũ và phạm vi bảo vệ thực tế |
-| Lập kỳ và ghi nhận tiền | Có giao dịch, khóa duy nhất hóa đơn, snapshot đơn giá và biên lai. Điều kiện chọn danh mục còn dựa vào trạng thái, cần áp dụng ngày hiệu lực. Luồng thu bắt buộc cần kiểm tra hai ID loại phí và hóa đơn cùng khớp | Rà BR-04–06, bổ sung hồi quy theo kỳ, loại khoản thu và dữ liệu đối soát |
-| Báo cáo tháng | Có truy vấn theo tháng/khoảng và chức năng xuất. Đường truy vấn theo một tháng hiện cộng cả quỹ ngoài tháng | Thống nhất bộ lọc và đối chiếu báo cáo/CSV từ dữ liệu chuẩn nhiều tháng |
-| V2 | Schema và API hiện tại phục vụ phí theo diện tích và quỹ. Phương tiện và thu hộ nằm ở backlog | Xác nhận đơn giá xe, hiệu lực đăng ký và số tiền theo thông báo nhà cung cấp trước thiết kế chi tiết |
+### 4.1 Bảo vệ phiên và dữ liệu
 
-Mức kiểm chứng theo môi trường và các ca liên quan được ghi trong [Báo cáo kiểm thử](05-kiem-thu.md). Nguồn hiện thực cho các điểm đối chiếu gồm [DB adapter](../../bluemoon-web/app/db/database.py), [seed](../../bluemoon-web/app/db/seed.py), [thu phí](../../bluemoon-web/app/services/billing_service.py) và [báo cáo](../../bluemoon-web/app/services/report_service.py).
+Mật khẩu được băm bằng PBKDF2-SHA256 với salt riêng. Máy chủ ký cookie phiên, giới hạn thời hạn và cấu hình `HttpOnly`, `SameSite` và `Secure` trong môi trường HTTPS. Mỗi yêu cầu nghiệp vụ xác minh chữ ký, hạn phiên, trạng thái tài khoản và quyền đối với dữ liệu được gọi. Đăng xuất thu hồi mã phiên `jti`. Đổi mật khẩu cập nhật phiên bản xác thực của tài khoản để thu hồi các phiên cũ.
+
+Các trường CCCD, điện thoại và email thuộc phạm vi mã hóa khi lưu. Chỉ mục HMAC của CCCD phục vụ kiểm tra trùng và tra cứu chính xác trong phạm vi quyền. API chọn trường được phép trả theo vai trò và hộ. Tệp chứng từ lưu trong kho do máy chủ quản lý và chỉ tải qua API đã xác thực. Khi BQT xác nhận cảnh báo, hệ thống ghi thêm nhật ký với người thao tác và thời điểm.
+
+### 4.2 Sao lưu và phục hồi
+
+Bộ lập lịch yêu cầu sao lưu tối thiểu hằng ngày để đáp ứng RPO của SRS. Mỗi bản sao có thời điểm, trạng thái, dữ liệu MySQL, tập chứng từ tương ứng và thông tin kiểm tra toàn vẹn. Môi trường kiểm thử SQLite dùng cơ chế tạo bản sao phù hợp với cơ sở dữ liệu cục bộ.
+
+BQT chọn một điểm sao lưu, kiểm tra tính toàn vẹn và tạo bản bảo toàn trước khi phục hồi. Trong thời gian chuyển dữ liệu, hệ thống tạm dừng thao tác ghi cần thiết. Sau khi phục hồi, kiểm tra lại hóa đơn, giao dịch, cư trú và khả năng mở chứng từ trước khi cho phép người dùng thao tác. [UC020](02-phan-tich-yeu-cau.md#321-uc020--sao-lưu-và-phục-hồi) · [NFR-05](02-phan-tich-yeu-cau.md#42-yêu-cầu-phi-chức-năng-và-tiêu-chí-đo)
+
+### 4.3 Định hướng V2
+
+Thiết kế V2 dùng lại căn hộ, hộ, kỳ thu, giao dịch và quyền tài chính. Phí gửi xe bổ sung hồ sơ phương tiện, hộ đăng ký, thời gian hiệu lực và bảng đơn giá theo loại xe. Thu hộ bổ sung loại dịch vụ, nguồn thông báo, hộ, kỳ và số tiền từ nhà cung cấp. Khi đưa hai nhóm phí này vào thiết kế chi tiết, truy vết nguồn tính tiền trên khoản phải thu và giữ nguyên số liệu đã phát hành của các kỳ trước. [Phạm vi V2 và backlog](01-tai-lieu-du-an.md#32-product-backlog-và-kế-hoạch-sprint)

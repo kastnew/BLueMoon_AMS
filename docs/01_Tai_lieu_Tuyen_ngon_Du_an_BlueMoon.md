@@ -67,7 +67,7 @@ Phần mềm **BlueMoon v1.0** phải đạt được các chỉ số đo lườ
 
 #### **Sản phẩm bàn giao** *(Liệt kê danh sách các đầu mục sản phẩm cần bàn giao)*
 - **Cho khách hàng (Ban Quản trị Chung cư Blue Moon):**
-  - Bộ cài đặt / Hệ thống phần mềm hoàn chỉnh **BlueMoon v1.0** hoạt động trên các máy tính cá nhân sử dụng hệ điều hành Windows 10+ và trình duyệt Web phổ biến (Chrome, Edge, Safari – `NFR-013`, `NFR-05`).
+  - Gói triển khai ứng dụng Web **BlueMoon v1.0** kèm hướng dẫn khởi chạy trên Windows 10+. Người dùng thao tác qua trình duyệt Web (Chrome, Edge, Safari – `NFR-013`, `NFR-05`).
   - Chứng nhận Bản quyền phần mềm.
   - Tài liệu Hướng dẫn sử dụng (dành cho Ban quản trị, Thủ quỹ/Kế toán và Cư dân).
   - Tài liệu Hướng dẫn cài đặt, cấu hình sao lưu tự động (Backup) và phục hồi dữ liệu (Restore).

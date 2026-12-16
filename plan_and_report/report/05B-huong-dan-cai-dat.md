@@ -116,7 +116,7 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 | Thiếu Starlette/Uvicorn | Cài `requirements.txt` trong cùng môi trường ảo được dùng để chạy |
 | Cổng 8000 đang bận | Chọn cổng khác bằng `BLUEMOON_PORT`, sau đó cập nhật địa chỉ trình duyệt và lệnh health check |
 | Tài khoản mẫu đã đổi hoặc DB có dữ liệu cũ | Khởi tạo bản demo bằng đường dẫn DB mới và giữ bản cũ để đối chiếu |
-| Phần MySQL chưa chạy đủ luồng | Dùng SQLite cho demo ở mốc này. Mốc MySQL theo TC-27 và xác nhận nền tảng của dự án |
+| Phần MySQL chưa chạy đủ luồng | Dùng SQLite để chạy demo Web ở mốc này. Môi trường MySQL được kiểm chứng riêng theo TC-27 |
 
 ## 6. Chạy lại bộ kiểm thử
 

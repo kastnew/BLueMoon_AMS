@@ -73,7 +73,7 @@ Nhóm dùng đề bài, mẫu sổ thu đóng góp và báo cáo khảo sát n�
 | RL-03 | Thu tự nguyện | Ghi khoản đã đóng theo quỹ và thời điểm ghi nhận. Dư nợ chỉ tính từ hóa đơn bắt buộc | Đề bài và UC014–UC016 |
 | RL-04 | Số liệu sau chốt sổ | Giữ số liệu tại thời điểm chốt, cho phép thu bổ sung và hiển thị dư nợ hiện tại | UC015 và thiết kế `debt_closings` |
 | RL-05 | Nguồn tiền chi quỹ | Báo cáo ghi rõ khi thiếu số chi đã xác minh | Xác nhận nguồn với BQT hoặc thủ quỹ nếu mở rộng báo cáo thu–chi |
-| RL-06 | Nền tảng bàn giao | Bản hiện thực được rà soát là Web/SQLite. Đề dự kiến Java desktop/MySQL và nhóm đã tạo schema MySQL | PM và Tech Lead xác nhận lựa chọn với giảng viên trước khi chốt bản nộp |
+| RL-06 | Nền tảng bàn giao | Nhóm chọn ứng dụng Web cho giai đoạn hiện tại. Bản demo dùng Python/Starlette và SQLite. MySQL tập trung là mục tiêu lưu trữ | Ghi rõ chênh lệch với định hướng Java desktop trong đề khi trình bày phương án với giảng viên |
 | RL-07 | Phí ô tô | Giữ nguyên vấn đề cần xác nhận vì đề ghi “1.200.000 nghìn đồng”. Đơn vị phải được xác nhận trước khi cấu hình V2 | Đề bài, trang 3 |
 
 ### 1.6 Yêu cầu phi chức năng thô
@@ -117,13 +117,15 @@ Nhóm dùng đề bài, mẫu sổ thu đóng góp và báo cáo khảo sát n�
 
 V1 bao gồm ba phân hệ trong tuyên ngôn nội bộ, gồm người dùng và hệ thống, căn hộ và cư trú, tài chính và báo cáo. Phí gửi xe và thu hộ điện, nước, internet thuộc V2. Khách vãng lai và sự cố an ninh là hướng mở rộng do nhóm đề xuất. Dữ liệu nghiệm thu học phần dùng bộ mẫu có thể tái tạo. Thông tin hỗ trợ triển khai thực tế, biểu mẫu chính thức và nguồn chi quỹ phụ thuộc vào BQT. Mức 100 triệu đồng trong tuyên ngôn nội bộ là dự toán của tình huống học tập. [Tuyên ngôn nội bộ](../../docs/01_Tai_lieu_Tuyen_ngon_Du_an_BlueMoon.md)
 
+**Định hướng triển khai cập nhật ngày 16/12/2026.** Nhóm 20 chỉ triển khai ứng dụng Web trong giai đoạn hiện tại. BQT, thủ quỹ và cư dân thao tác qua trình duyệt. Công việc phát triển Desktop được tạm gác. [Thiết kế](03-thiet-ke.md) · [Hướng dẫn chạy demo Web](05B-huong-dan-cai-dat.md)
+
 ### 2.4 Sản phẩm bàn giao, truyền thông và xác nhận
 
 | Sản phẩm | Nội dung | Người điều phối |
 | --- | --- | --- |
 | Hồ sơ 01, 02 | Charter, kế hoạch, rủi ro, khai phá yêu cầu và SRS | Hiếu, Dũng |
 | Hồ sơ 03 | Kiến trúc, mô hình dữ liệu, lớp, trình tự, API, giao diện | Nam, Đức Anh, Ngạn |
-| Hồ sơ 04 | Mã nguồn theo commit, schema, dữ liệu mẫu và cách khởi động | Hiếu, Nam, Đức Anh |
+| Hồ sơ 04 | Mã nguồn Web theo commit, schema, dữ liệu mẫu và hướng dẫn khởi chạy qua trình duyệt | Hiếu, Nam, Đức Anh |
 | Hồ sơ 05 | Test plan, ca kiểm thử, kết quả, lỗi và hướng dẫn cài đặt | Dũng |
 | Hồ sơ 06 | Báo cáo tổng hợp, slide và nội dung bảo vệ | Cả nhóm |
 
@@ -201,7 +203,7 @@ Theo quy trình, nhóm thu thập yêu cầu → thiết kế → hiện thực 
 | 2.3 | S2 – Lập kỳ, thu phí, báo cáo | Nam, Ngạn, Dũng | 05–25/11 | 2.4, dữ liệu căn/hộ từ S1 | Chạy được luồng qua hóa đơn, biên lai và báo cáo |
 | 2.1 và 2.2 | S3 – Thông báo, ticket, sao lưu | Hiếu, Đức Anh, Nam | 19–28/11 | S1, S2 | Duyệt yêu cầu, cảnh báo và diễn tập sao lưu |
 | 3.1 | Kiểm thử tích hợp, UAT 1 và UAT 2 | Dũng, cả nhóm | 26/11–15/12 | S1–S3 | Báo cáo kết quả, lỗi, biên bản nếu đã xác nhận |
-| 3.2–3.3 | Chốt nền tảng, sửa lỗi, ổn định hồ sơ và demo | Hiếu, Nam, Dũng, Ngạn, Đức Anh | 16–30/12 | 3.1 | Mã nguồn và hồ sơ cùng phiên bản |
+| 3.2–3.3 | Sửa lỗi, kiểm thử lại và đóng gói demo Web cùng hồ sơ | Hiếu, Nam, Dũng, Ngạn, Đức Anh | 16–30/12 | 3.1 | Gói Web chạy được qua trình duyệt, mã nguồn và hồ sơ cùng phiên bản |
 
 ![H?nh 01.2. Gantt kế hoạch học kỳ](figures/01-gantt.svg)
 
@@ -232,7 +234,7 @@ gantt
 
 </details>
 
-Một hạng mục đủ điều kiện đóng khi có mã PBI/UC, người phụ trách, đường dẫn mã hoặc tài liệu, kết quả kiểm thử và SHA/PR làm bằng chứng. Kế hoạch Git theo dõi SHA, tác giả, PR và đầu việc tương ứng. Số commit không phải merge trên `main` lấy từ lịch sử tại mốc nộp. Với hồ sơ hiện tại, nhóm có bản demo SQLite và bằng chứng tích hợp. Các đầu việc cần đóng gồm quyết định nền tảng, hoàn thiện MySQL theo phạm vi bàn giao, sửa báo cáo lệch kỳ và xác nhận kết quả UAT. [Báo cáo kiểm thử](05-kiem-thu.md) · [Kế hoạch nội bộ](../../docs/02_Tai_lieu_Ke_hoach_Du_an_BlueMoon.md) · [Mẫu checklist đóng góp](../topic_and_references/topic_and_report_format/20261_IT3180_Nhom_XX_Checklist_Template.xlsx)
+Một hạng mục đủ điều kiện đóng khi có mã PBI/UC, người phụ trách, đường dẫn mã hoặc tài liệu, kết quả kiểm thử và SHA/PR làm bằng chứng. Kế hoạch Git theo dõi SHA, tác giả, PR và đầu việc tương ứng. Số commit không phải merge trên `main` lấy từ lịch sử tại mốc nộp. Với hồ sơ hiện tại, nhóm có bản demo Web dùng SQLite và bằng chứng tích hợp. Các đầu việc cần đóng gồm sửa báo cáo lệch kỳ, hoàn thiện MySQL theo phạm vi bàn giao và xác nhận kết quả UAT. [Báo cáo kiểm thử](05-kiem-thu.md) · [Kế hoạch nội bộ](../../docs/02_Tai_lieu_Ke_hoach_Du_an_BlueMoon.md) · [Mẫu checklist đóng góp](../topic_and_references/topic_and_report_format/20261_IT3180_Nhom_XX_Checklist_Template.xlsx)
 
 ## 4. Kế hoạch quản lý rủi ro
 
@@ -250,7 +252,7 @@ Xác suất P và tác động I có ba mức. P1 là ít khả năng, P2 là c�
 
 | Mã | Rủi ro và dấu hiệu | P × I | Người theo dõi | Phòng ngừa và phương án ứng phó |
 | --- | --- | ---: | --- | --- |
-| R01 | Nền tảng Web khác định hướng Java desktop trong đề | 3×3 | Hiếu, Nam | Chốt nền tảng với giảng viên. Giữ mốc Java/Swing trong lịch sử để có cơ sở lựa chọn khi cần |
+| R01 | Nền tảng Web khác định hướng Java desktop trong đề | 3×3 | Hiếu, Nam | Trình bày lựa chọn Web với giảng viên và dùng kịch bản demo để chứng minh các luồng nghiệp vụ đáp ứng đề |
 | R02 | MySQL có schema nhưng lỗi khởi tạo hoặc không chạy đủ luồng | 3×3 | Nam, Đức Anh | Kiểm tra cài sạch, dữ liệu mẫu, đăng xuất, lập kỳ, thu, báo cáo, backup/restore trên MySQL trước khi xác nhận hỗ trợ |
 | R03 | Sai số hoặc sai kỳ trong báo cáo quỹ | 3×3 | Nam, Ngạn, Dũng | Dùng dữ liệu nhiều tháng có tổng chuẩn. Rà hóa đơn, khoản đã thu, CSV và biểu đồ trên cùng bộ lọc |
 | R04 | Dữ liệu cư trú thiếu hoặc trùng định danh | 2×2 | Đức Anh | Dùng mẫu nhập chuẩn, thử preview, thông báo theo dòng và lưu dấu vết lô nhập |

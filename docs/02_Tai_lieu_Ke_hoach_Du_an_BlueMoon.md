@@ -49,7 +49,7 @@ flowchart TD
     - **2.3. Cài đặt (Lập trình):** Cài đặt tầng `UI – Service – DAO` cho 3 Module.
     - **2.4. Kiểm thử:** Unit Test, Integration Test, System Test, Kiểm thử hiệu năng & UAT 1, UAT 2.
   - **3. Chăm sóc hỗ trợ:** `3.1. Đào tạo & hướng dẫn người dùng cuối` | `3.2. Hỗ trợ xử lý lỗi sau bàn giao`.
-  - **4. Vận hành phần mềm:** `4.1. Đóng gói bộ cài đặt Windows` | `4.2. Triển khai & cấu hình sao lưu tự động tại BQT`.
+  - **4. Vận hành phần mềm:** `4.1. Đóng gói ứng dụng Web và hướng dẫn khởi chạy` | `4.2. Triển khai & cấu hình sao lưu tự động tại BQT`.
 
 ### 2.2. Cấu trúc phân cấp công việc theo quy trình Scrum (Hình 4-3)
 
@@ -139,7 +139,7 @@ flowchart TD
 | 2.4.3 | Khắc phục lỗi (Bug fixing), tối ưu giao diện (SUS $\ge 70$) & hoàn thiện hệ thống | `NFR-04`, `NFR-009` | Lê Hoàng Cường, Phạm Minh Đức, Hoàng Thu Hà | 06/12/2026 | 14/12/2026 | 9 | 2.4.2 |
 | 2.4.4 | **Bàn giao phiên bản chính thức (Second UAT – 15/12/2026)** | Mốc UAT 2 | Toàn đội dự án & Khách hàng | 15/12/2026 | 15/12/2026 | 1 | 2.4.3 |
 | **3** | **CHĂM SÓC HỖ TRỢ & VẬN HÀNH PHẦN MỀM** | **Bàn giao cuối** | **Toàn đội dự án** | **01/10/2026** | **30/12/2026** | **90** | — |
-| 3.1 | Hỗ trợ người dùng cuối: Biên soạn Hướng dẫn sử dụng, Hướng dẫn cài đặt, đóng gói bộ cài Windows & Đào tạo BQT/Thủ quỹ | Sản phẩm bàn giao | Trần Thị Bình, Hoàng Thu Hà | 16/12/2026 | 28/12/2026 | 13 | 2.4.4 |
+| 3.1 | Đóng gói demo Web, biên soạn hướng dẫn khởi chạy và sử dụng qua trình duyệt, đào tạo BQT và thủ quỹ | Sản phẩm bàn giao | Trần Thị Bình, Hoàng Thu Hà | 16/12/2026 | 28/12/2026 | 13 | 2.4.4 |
 | 3.2 | Áp dụng công cụ hỗ trợ (Quản trị Git/GitHub, Trello/Jira, CI/CD, MySQL Workbench) | Công cụ dự án | Lê Hoàng Cường | 01/10/2026 | 30/12/2026 | 90 | — |
 | 3.3 | Áp dụng tiêu chuẩn chất lượng (INVEST, GWT, Coding Convention, NĐ 13/2023/NĐ-CP) | Tiêu chuẩn | Vũ Quốc Khánh, Trần Thị Bình | 01/10/2026 | 30/12/2026 | 90 | — |
 
@@ -161,5 +161,5 @@ Bảng biểu đồ Gantt dưới đây thể hiện tiến độ thực hiện 
 | **2.2 (P2)** | **Module 2 (Phần 2):** Thông báo, Nội quy, Phản ánh, Audit & Backup | | | | | | | ██ | ███ | | | | |
 | **2.4.1 - 2.4.2** | Kiểm thử hệ thống & **Bàn giao thử nghiệm (First UAT: 30/11)** | | | | | | | | ★██ | ██ | | | |
 | **2.4.3 - 2.4.4** | Sửa lỗi, tối ưu UI/UX & **Bàn giao chính thức (Second UAT: 15/12)** | | | | | | | | | █ | ██★ | | |
-| **3.1** | Đóng gói bộ cài Windows, Hướng dẫn sử dụng & **Hoàn thành (30/12)** | | | | | | | | | | | ███ | ██★ |
+| **3.1** | Đóng gói demo Web, hướng dẫn sử dụng và **hoàn thành (30/12)** | | | | | | | | | | | ███ | ██★ |
 | **3.2 - 3.3** | Áp dụng công cụ hỗ trợ (Git, Jira) & Tiêu chuẩn chất lượng | ███ | ███ | ███ | ███ | ███ | ███ | ███ | ███ | ███ | ███ | ███ | ███ |

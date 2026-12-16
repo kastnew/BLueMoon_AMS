@@ -1,89 +1,148 @@
 # 05A – Đặc tả test case và dữ liệu kiểm thử
 
-**IT3180 · Học kỳ 20261 · Nhóm 20 · BlueMoon AMS**  
-**Tài liệu đi kèm mục 05** · **Mã nguồn đối chiếu** `2cc07a7`
+**IT3180 · Học kỳ 20261 · Nhóm 20 · BlueMoon AMS Web v1.0**
 
-[Kế hoạch và kết quả](05-kiem-thu.md) · [Yêu cầu và quy tắc nghiệp vụ](02-phan-tich-yeu-cau.md)
+**Tài liệu đi kèm mục 05**
+
+[Tài liệu yêu cầu (SRS)](02-phan-tich-yeu-cau.md) · [Tài liệu thiết kế (SDD)](03-thiet-ke.md) · [Kế hoạch và kết quả kiểm thử](05-kiem-thu.md)
 
 ## 1. Thiết lập mẫu và quy ước
 
-Khởi tạo SQLite riêng cho mỗi ca hoặc nhóm ca liên hoàn. `admin_bqt`, `thuquy`, `cudan1201` và `cudan1202` là tài khoản mẫu. Dùng kịch bản hoặc fixture mới khi cần kiểm tra quyền trên hai hộ, các khoảng tháng, bản chốt và phục hồi. Ngày và số tiền dưới đây là dữ liệu kiểm thử. Các bản ghi có mô tả “tạo thêm” được nhập riêng trong lần chạy tương ứng.
+Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước trong cùng ca dùng chung dữ liệu. Khi một ca có nhiều biến thể độc lập, khôi phục trạng thái ban đầu trước mỗi biến thể. Có thể dùng SQLite cho kiểm thử cục bộ. Dùng cấu hình Web HTTPS và MySQL tập trung cho TC-27 và các phép đo trên môi trường nghiệm thu. Mốc, cấu hình, đầu ra quan sát và đánh giá của từng lần chạy được ghi trong [mục 05](05-kiem-thu.md).
 
 ### 1.1 Dữ liệu đầu vào
 
-| ID | Đối tượng | Đầu vào và bối cảnh |
+| Mã | Đối tượng | Đầu vào và bối cảnh |
 | --- | --- | --- |
-| DI-01 | Tài khoản | BQT và thủ quỹ mẫu ở trạng thái hoạt động, cư dân hộ H1201 và H1202. Tên đăng ký mới `nhom20_qa` dùng mật khẩu mạnh và xác nhận khớp |
+| DI-01 | Tài khoản | BQT và thủ quỹ đang hoạt động, hai cư dân thuộc H1201 và H1202. Tên đăng ký mới `nhom20_qa` dùng mật khẩu mạnh và xác nhận khớp |
 | DI-02 | Căn hộ | Hộ H1201, căn 1201, diện tích 85,50 m². Thêm căn thử bằng mã mới, tầng hợp lệ và diện tích dương. Ca sai dùng mã trùng hoặc diện tích bằng 0 |
 | DI-03 | Cư trú | Với cùng nhân khẩu, lập hồ sơ từ 05–15/12/2026. Thử khoảng trùng 10–18/12, gia hạn đến 20/12 và kết thúc sớm theo ngày hợp lệ |
-| DI-04 | Lô nhập | Một dòng căn mới hợp lệ, một dòng sai tầng hoặc trùng mã. Dùng mẫu CSV và .xlsx tương ứng với loại dữ liệu |
-| DI-05 | Lập kỳ | Phí quản lý 7.000 đ/m². Kỳ chưa phát hành ở bộ dữ liệu mới, ví dụ 12/2026. Kiểm tra thêm loại có ngày bắt đầu sau kỳ chọn |
-| DI-06 | Thanh toán | Hóa đơn 598.500 đ, ghi 200.000 đ. Ca quá số dư thử 398.501 đ sau lần thu trên. Thử khoản quỹ 100.000 đ ở một ca riêng |
-| DI-07 | Thống kê | Từ seed sạch, các đóng góp tháng 11/2026 là 300.000, 200.000, 1.000.000, 200.000, 250.000 và 500.000 đ. Tháng 10 có 300.000 và 500.000 đ |
-| DI-08 | Báo cáo cư trú | Nhân khẩu đủ 18 tuổi đúng ngày mốc, người chưa đủ 18, người thiếu ngày sinh. Tạo dữ liệu riêng nếu seed không có ca biên mong muốn |
-| DI-09 | Ticket | H1201 đề nghị sửa hồ sơ, tệp thử PDF hợp lệ. BQT cập nhật cùng trường sau lúc gửi để kiểm tra xung đột |
-| DI-10 | Phục hồi | DB seed sạch, bản sao lưu đã kiểm tra, sau đó thêm căn thử chưa có trong bản sao |
+| DI-04 | Lô nhập | Một dòng căn mới hợp lệ, một dòng sai tầng hoặc trùng mã. Dùng mẫu CSV và `.xlsx` tương ứng |
+| DI-05 | Hiệu lực lập kỳ | H1201 hoạt động và chưa có hóa đơn các tháng 11/2026–01/2027. Phí quản lý 7.000 đ/m² hiệu lực từ 01/12 đến 31/12/2026. Khoản A hiệu lực 01–30/11/2026, khoản B bắt đầu hiệu lực ngày 01/01/2027. Cả ba là phí bắt buộc ở trạng thái hoạt động |
+| DI-06 | Thanh toán | Hóa đơn 598.500 đ. Thử chuyển khoản 200.000 đ với mã tham chiếu thử duy nhất. Thử nộp 398.501 đ khi dư nợ còn 398.500 đ. Đóng góp quỹ 100.000 đ thuộc một ca riêng |
+| DI-07 | Thống kê | Sáu khoản quỹ xác nhận trong tháng 11/2026 gồm 300.000, 200.000, 1.000.000, 200.000, 250.000 và 500.000 đ. Có 800.000 đ xác nhận trong tháng 10, một khoản xác nhận lúc 00:00 ngày 01/12 theo giờ nghiệp vụ và một khoản chờ đối soát trong tháng 11 |
+| DI-08 | Báo cáo cư trú | Nhân khẩu đủ 18 tuổi đúng ngày tham chiếu, người chưa đủ 18 tuổi và người thiếu ngày sinh |
+| DI-09 | Phiếu đề xuất | H1201 đề nghị sửa hồ sơ, có tệp PDF hợp lệ. BQT thay đổi cùng trường sau lúc gửi để kiểm tra xung đột |
+| DI-10 | Phục hồi | Trước bản sao B1, tạo phiếu H1201 với tệp PDF A và lưu mã phiếu cùng SHA-256 của A. Sau B1, tạo căn thử và một phiếu khác có tệp B. Chuẩn bị đích phục hồi riêng với cơ sở dữ liệu và kho tệp trống |
 | DI-11 | Hiệu năng | Thêm 500 căn và 500 hộ hoạt động, mã từ `HS0001` đến `HS0500`, diện tích 80 m² |
+| DI-12 | Lịch sử giá | Phí quản lý có mức 7.000 đ/m² dùng khi phát hành hóa đơn tháng 12/2026 cho H1201. Sau đó ghi nhận mức kế tiếp 8.000 đ/m² từ 16/12/2026, kết thúc mức cũ ngày 15/12. Hai mức thuộc cùng loại phí. Tháng 01/2027 chưa có hóa đơn |
+| DI-13 | Thu đồng thời | Hóa đơn DO-03 đã nộp 200.000 đ, còn 398.500 đ. Có hai phiên thủ quỹ độc lập. Mỗi cặp yêu cầu là hai lần thu tiền mặt riêng trên cùng hóa đơn |
+| DI-14 | Chốt kỳ và thu bù | Kỳ thử có một hóa đơn DO-03 và một khoản chuyển khoản 50.000 đ đang chờ. Từ chối khoản chờ sau khi thử điều kiện chốt. Chuẩn bị thu bù 100.000 đ sau khi chốt |
+| DI-15 | Nghiệm thu vận hành | Bản triển khai Web có HTTPS, MySQL qua TLS, kho chứng từ và kho sao lưu thử. Bộ tải gồm 1.000 hộ, lịch sử 5 năm và 200 phiên đồng thời. Dùng một hộ và hóa đơn thử cố định để theo dõi khả năng phục vụ |
 
 ### 1.2 Dữ liệu đầu ra chuẩn
 
-| ID | Đầu ra | Phép đối chiếu |
+| Mã | Đầu ra | Giá trị để đối chiếu |
 | --- | --- | --- |
-| DO-01 | Trạng thái sau đăng ký và phê duyệt | `PENDING` → `ACTIVE`, menu theo quyền và hộ |
-| DO-02 | Phí quản lý căn 1201 | 85,50 × 7.000 = **598.500 đ**, tương ứng chuỗi tiền `598500.00` |
-| DO-03 | Thu một phần | Sau khi xác nhận 200.000 đ, số đã thu **200.000 đ**, còn **398.500 đ**, trạng thái `PARTIAL` |
-| DO-04 | Tổng quỹ tháng 11/2026 | **2.450.000 đ**. Tổng riêng tháng 10 là **800.000 đ** |
-| DO-05 | CSV tài chính | UTF-8 BOM, nhãn kỳ đúng, có phần phí bắt buộc, quỹ tự nguyện và hộ còn nợ |
-| DO-06 | Lô nhập mẫu | Phản hồi ghi số dòng hợp lệ và lỗi. Xác nhận nhập tạo đúng bản ghi hợp lệ và một mục lịch sử nhập |
-| DO-07 | Báo cáo cư trú/cử tri | Người đủ tuổi xuất hiện, người thiếu ngày sinh được đánh dấu cần xác minh, trường nhạy cảm được che khi loại báo cáo yêu cầu |
-| DO-08 | Bản sao lưu | Bản sao được kiểm tra toàn vẹn. Sau phục hồi, DB trở về trạng thái đã sao lưu |
-
-Nguồn đối chiếu dữ liệu mẫu và phép tính. [Seed SQLite](../../bluemoon-web/app/db/seed.py) · [Bộ test nghiệp vụ](../../bluemoon-web/tests/test_bluemoon_api.py)
+| DO-01 | Đăng ký và phê duyệt | `PENDING` → `ACTIVE`. Người dùng thấy menu theo quyền và phạm vi hộ được gán |
+| DO-02 | Phí quản lý căn 1201 | 85,50 × 7.000 = **598.500 đ**, tương ứng `598500.00` |
+| DO-03 | Thu một phần | Sau khi xác nhận 200.000 đ, đã nộp **200.000 đ**, còn **398.500 đ**, trạng thái `PARTIAL` |
+| DO-04 | Tổng quỹ tháng 11/2026 | **2.450.000 đ**. Khoản của tháng 10, khoản lúc đầu tháng 12 và khoản chờ đối soát nằm ngoài tổng |
+| DO-05 | CSV tài chính | UTF-8 BOM, nhãn kỳ đúng, gồm phí bắt buộc, quỹ tự nguyện và hộ còn nợ. Số liệu khớp màn hình với cùng bộ lọc |
+| DO-06 | Lô nhập mẫu | Có số dòng hợp lệ và lỗi. Xác nhận nhập lưu đúng dòng hợp lệ và một mục lịch sử nhập |
+| DO-07 | Báo cáo cử tri | Người đủ tuổi xuất hiện. Người thiếu ngày sinh được đánh dấu cần xác minh. Trường nhạy cảm được che khi loại báo cáo yêu cầu |
+| DO-08 | Phục hồi B1 | Phiếu trước B1 vẫn mở được tệp A với đúng SHA-256. Căn và phiếu tạo sau B1 vắng trong dữ liệu phục hồi |
+| DO-09 | Giá theo kỳ sau lần điều chỉnh | Hóa đơn tháng 12 đã phát hành giữ giá **7.000 đ/m²** và **598.500 đ**. Hóa đơn tháng 01 mới dùng **8.000 đ/m²** và **684.000 đ** |
+| DO-10 | Công nợ sau chốt | Bản chốt giữ **598.500 đ phải thu**, **200.000 đ đã thu** và **398.500 đ còn nợ**. Sau thu bù, hóa đơn còn **298.500 đ**, số đã thu hiện hành là **300.000 đ** |
 
 ## 2. Đặc tả ca chức năng
 
-| Mã / use case | Bối cảnh và dữ liệu | Các bước kiểm thử | Kết quả mong đợi | Kết quả liên quan tại mốc hồ sơ |
-| --- | --- | --- | --- | --- |
-| TC-01 · UC001 | Khách, DI-01 | 1. Gửi đăng ký. 2. Thử đăng nhập trước duyệt. 3. Thử gửi lại cùng tên | Đăng ký nhận 201 và chờ duyệt. Phiên trước duyệt bị từ chối. Trùng tên trả 409 | AT-01, SM-01 |
-| TC-02 · UC002 | Tài khoản hoạt động | 1. Thử đăng nhập đúng. 2. Với tài khoản thử khác, thử sai liên tiếp 5 lần. 3. Thử đúng sau khi bị khóa. 4. Kiểm tra cảnh báo với BQT | Đăng nhập đúng tạo phiên. Tài khoản sai đủ ngưỡng bị khóa và có vết cảnh báo | AT-01, SM-02 |
-| TC-03 · UC003 | Tài khoản có hai phiên thử | 1. Sửa liên hệ. 2. Thử mật khẩu mới yếu. 3. Đổi sang mật khẩu hợp lệ. 4. Kiểm tra phiên hiện tại và phiên trước đó | Lưu liên hệ hợp lệ, từ chối mật khẩu yếu. Phiên được cấp lại và phiên cũ hết hiệu lực | AT-01, AT-09 |
-| TC-04 · UC004 | BQT, hồ sơ đang `PENDING` | 1. Duyệt và gán vai trò/hộ. 2. Đăng nhập bằng tài khoản đã duyệt. 3. Kiểm tra ràng buộc giữ BQT hoạt động cuối | DO-01. Chặn thao tác làm mất BQT hoạt động cuối | AT-01 |
-| TC-05 · UC005 | BQT, DI-02 | 1. Thêm căn và hộ thử. 2. Thử tạo dữ liệu trùng hoặc diện tích không hợp lệ. 3. Đổi diện tích căn đã lập kỳ và đọc lại hóa đơn cũ | Hồ sơ hợp lệ được lưu, lỗi đầu vào được báo. Hóa đơn cũ giữ diện tích và giá trị đã ghi | AT-02 kiểm tra giữ số tiền cũ. Các biến thể dữ liệu là ca kiểm tra trước bàn giao |
-| TC-06 · UC006 | Hai cư dân, BQT và thủ quỹ ở DI-01 | 1. Cư dân xem hộ mình. 2. Kiểm tra quyền đọc hộ khác. 3. Thủ quỹ tra cứu nhân khẩu hộ để thu phí | Cư dân chỉ thấy hộ mình. Yêu cầu ngoài phạm vi bị từ chối. CCCD được che ở chi tiết thủ quỹ | AT-02 |
-| TC-07 · UC005–006 | BQT và DI-03 | 1. Tạo hồ sơ hợp lệ. 2. Tạo khoảng trùng. 3. Gia hạn. 4. Kết thúc sớm. 5. Rà bộ lọc | Lưu đúng lịch, báo xung đột khi trùng, cập nhật mốc thời gian và trạng thái | AT-08 |
-| TC-08 · UC007 | BQT, lô DI-04 | 1. Tải mẫu. 2. Xem trước hai dòng. 3. Xác nhận. 4. Kiểm lịch sử nhập | DO-06 cho CSV. Biểu mẫu và nhập .xlsx đọc được tiêu đề/dữ liệu mẫu | AT-02, AT-08 |
-| TC-09 · UC008 | Hai hộ thử và DI-09 | 1. Cư dân gửi đề xuất và tệp. 2. Kiểm tra trạng thái và dữ liệu hộ. 3. Kiểm tra quyền người gửi/khác hộ đối với chứng từ | Ticket chờ, hồ sơ gốc giữ nguyên trước duyệt, chứng từ chỉ đọc trong phạm vi quyền | AT-02, AT-06 |
-| TC-10 · UC009 | Ticket chờ, BQT và DI-09 | 1. Mở bảng đối chiếu. 2. Cập nhật hồ sơ gốc sau khi gửi. 3. Kiểm tra xung đột. 4. Chọn cách xử lý được xác nhận | Phát hiện chênh lệch hồ sơ, chỉ áp dụng khi quyết định hợp lệ, lưu audit và kết quả | AT-02, AT-06 |
-| TC-11 · UC010 | BQT và khoản phí đã có hóa đơn | 1. Tạo khoản bắt buộc và quỹ. 2. Kiểm tra thông tin ngày/đơn giá. 3. Thử đổi đơn giá của khoản đã phát hành | Lưu danh mục hợp lệ, chặn dữ liệu sai và khóa sửa hồi tố đơn giá | AT-03 kiểm tra chặn đổi đơn giá đã phát hành |
-| TC-12 · UC011 | DI-02 và DI-05 | 1. Xem trước theo kỳ. 2. Đối chiếu DO-02. 3. Thêm phí bắt đầu sau kỳ chọn. 4. Kiểm tra phí tương lai có bị đưa vào kỳ hay không | Phí hợp lệ cho 598.500 đ. Phí chưa hiệu lực bị loại khỏi kỳ xét | Phép tính đạt theo AT-03. Nhánh hiệu lực cần chạy hồi quy sau BM-02 |
-| TC-13 · UC011 | Kỳ và danh mục chưa có hóa đơn | 1. Phát hành. 2. Kiểm tra dữ liệu hóa đơn. 3. Phát hành lại cùng kỳ và loại phí | 201 lần đầu. Cùng hộ/loại/kỳ có một hóa đơn. Lần phát hành lại đã đủ trả 409 | AT-03. SM-03 kiểm tra riêng màn hình xem trước |
-| TC-14 · UC012 | Cư dân có hóa đơn nhiều kỳ | 1. Lọc khoảng kỳ. 2. Xem số đã nộp và còn lại. 3. Mở biên lai giao dịch đã xác nhận | Kết quả bao gồm đúng hai mốc lọc, biên lai đúng giao dịch | AT-05 kiểm tra lọc. SM-04 kiểm tra biên lai sau thu |
-| TC-15 · UC013–014 | Hóa đơn DO-02 chưa thanh toán, DI-06 | 1. Cư dân gửi mã chuyển khoản và số tiền. 2. Xem số đã nộp khi chờ. 3. Thủ quỹ xác nhận. 4. Đọc lại hóa đơn | Trạng thái chờ, sau duyệt số tiền và dư nợ theo DO-03 | AT-03 |
-| TC-16 · UC014 | Thủ quỹ, hóa đơn còn nợ | 1. Chọn hộ và hóa đơn. 2. Thu tiền mặt số hợp lệ. 3. Mở biên lai. 4. Đối chiếu số tiền thực thu | Biên lai đúng số tiền, hộ, mã giao dịch và trạng thái | SM-04 |
-| TC-17 · UC014 | Dư nợ DO-03 và dữ liệu danh mục | 1. Thử giá trị vượt dư. 2. Kiểm tra loại phí khai báo khớp với hóa đơn được chọn. 3. Đọc lại hóa đơn và giao dịch sau trường hợp bị từ chối | Báo lỗi, dữ liệu tài chính giữ nguyên sau khi từ chối | AT-03 kiểm tra vượt dư. Điều kiện khớp loại phí cần chạy hồi quy sau BM-03 |
-| TC-18 · UC014 | Quỹ đang hoạt động, 100.000 đ ở DI-06 | 1. Chọn đóng góp quỹ. 2. Nhập số tiền. 3. Kiểm tra giao dịch và danh sách hóa đơn | Giao dịch quỹ có số tiền và quỹ tương ứng. Danh sách nghĩa vụ bắt buộc giữ nguyên | AT-03 |
-| TC-19 · UC015 | Kỳ có hóa đơn và một giao dịch chờ | 1. Xem trước. 2. Chốt khi chưa xác nhận giấy tờ chờ. 3. Đối soát hoặc xác nhận tiếp tục theo quyền. 4. Chốt và thử lại | Chặn lúc còn giao dịch chờ. Có duy nhất một bản chốt và giữ số tổng tại thời điểm chốt | AT-03, AT-05 |
-| TC-20 · UC016 | Seed sạch và DI-07 | 1. Chọn tháng 11/2026. 2. Chọn lại bằng từ kỳ 11/2026 đến kỳ 11/2026. 3. So tổng quỹ với DO-04 | Hai bộ lọc cùng cho 2.450.000 đ. CSV và màn hình thống nhất theo phạm vi đã chọn | **Fail ở SM-06**, lần lượt 3.250.000 đ và 2.450.000 đ |
-| TC-21 · UC016 | BQT hoặc thủ quỹ, báo cáo tài chính | 1. Chọn kỳ/khoảng đã biết. 2. Xuất CSV. 3. Kiểm tra encoding, đề mục và số liệu | DO-05. Giá trị bảng phải khớp kết quả của cùng bộ lọc | AT-04 và SM-07 xác nhận tải/encoding. Kiểm tra tổng quỹ thuộc TC-20 |
-| TC-22 · UC016 | BQT, thủ quỹ, DI-08 | 1. Xem báo cáo cử tri bằng BQT. 2. Kiểm tra thiếu ngày sinh và giới hạn dữ liệu. 3. Kiểm tra quyền xem báo cáo hành chính của thủ quỹ | DO-07 và xử lý phạm vi quyền | AT-04, AT-05 |
-| TC-23 · UC017–018 | Thông báo theo vai trò và ngày | 1. Phát hành cho đối tượng chọn. 2. Đọc từ đối tượng khác nhau. 3. Thử thu hồi hoặc để hết hiệu lực | Nhìn thấy đúng phạm vi và thời gian, ẩn khi thu hồi hoặc hết hạn | AT-04, AT-05 |
-| TC-24 · UC019 | Có sự kiện cảnh báo trong DB thử | 1. BQT lọc audit. 2. Xác nhận đã xử lý có ghi chú. 3. Kiểm tra log gốc | Có log xác nhận mới và lưu thông tin log gốc | AT-04 |
-| TC-25 · UC020 | SQLite và DI-10 | 1. Tạo bản sao. 2. Xác minh. 3. Ghi thêm căn thử. 4. Phục hồi bản sao. 5. Đọc lại dữ liệu | DO-08. Kiểm tra thêm rằng tác vụ tự động có thể tạo bản sao theo điều kiện hạn | AT-04, AT-05 |
+| Mã / use case | Bối cảnh và dữ liệu | Các bước kiểm thử | Kết quả mong đợi |
+| --- | --- | --- | --- |
+| TC-01 · UC001 | Khách, DI-01 | Gửi đăng ký, thử đăng nhập trước duyệt, gửi lại cùng tên | Đăng ký trả 201 và chờ duyệt. Đăng nhập trước duyệt bị từ chối. Tên trùng trả 409 |
+| TC-02 · UC002 | Hai tài khoản thử đang hoạt động | Đăng nhập đúng bằng tài khoản thứ nhất. Với tài khoản thứ hai, đăng nhập sai 5 lần liên tiếp rồi thử đúng. BQT xem cảnh báo | Tài khoản thứ nhất có phiên. Tài khoản thứ hai bị khóa và có nhật ký cảnh báo |
+| TC-03 · UC003 | Một tài khoản có hai phiên | Sửa liên hệ, thử mật khẩu mới yếu, đổi sang mật khẩu hợp lệ và kiểm tra hai phiên | Lưu liên hệ hợp lệ, từ chối mật khẩu yếu, cấp lại phiên cho thiết bị thao tác và thu hồi phiên cũ trên thiết bị còn lại |
+| TC-04 · UC004 | BQT và hồ sơ đang `PENDING` | Duyệt và gán vai trò hoặc hộ, đăng nhập bằng tài khoản đã duyệt, thử thao tác làm mất BQT hoạt động cuối | DO-01. Hệ thống chặn thao tác làm mất BQT hoạt động cuối |
+| TC-05 · UC005 | BQT, DI-02 và hóa đơn đã phát hành | Thêm căn và hộ, thử mã trùng hoặc diện tích không hợp lệ, đổi diện tích căn đã lập kỳ và đọc lại hóa đơn cũ | Hồ sơ hợp lệ được lưu. Đầu vào sai bị từ chối. Hóa đơn cũ giữ diện tích và số tiền đã ghi |
+| TC-06 · UC006 | BQT, thủ quỹ và hai cư dân ở DI-01 | Cư dân xem hộ mình và thử tra hộ khác bằng quyền của mình. Thủ quỹ tra cứu nhân khẩu hộ để thu phí | Kết quả cư dân giới hạn theo hộ được gán. Yêu cầu ngoài phạm vi bị từ chối. CCCD được che ở chi tiết dành cho thủ quỹ |
+| TC-07 · UC005–006 | BQT, DI-03 | Tạo hồ sơ hợp lệ, thử khoảng trùng, gia hạn, kết thúc sớm và kiểm tra bộ lọc | Khoảng trùng báo xung đột. Hồ sơ, mốc thời gian, trạng thái và bộ lọc phản ánh thay đổi hợp lệ |
+| TC-08 · UC007 | BQT, DI-04 | Tải mẫu, xem trước hai dòng, xác nhận nhập và kiểm lịch sử. Lặp lại với CSV và `.xlsx` trên dữ liệu riêng | DO-06 cho cả hai định dạng |
+| TC-09 · UC008 | Hai hộ và DI-09 | Cư dân gửi đề xuất có tệp. Xem trạng thái và hồ sơ hộ. Kiểm tra quyền tải chứng từ của người gửi, BQT và cư dân hộ khác | Phiếu chờ duyệt, hồ sơ gốc được giữ trước duyệt. Người gửi và BQT tải được tệp. Cư dân hộ khác bị từ chối |
+| TC-10 · UC009 | BQT và phiếu chờ theo DI-09 | Mở đối chiếu, thay đổi hồ sơ gốc sau lúc gửi, thử duyệt khi chưa xác nhận xử lý xung đột rồi thực hiện quyết định hợp lệ | Hệ thống phát hiện hồ sơ thay đổi, yêu cầu xác nhận xử lý, lưu nhật ký và chỉ cập nhật hồ sơ theo quyết định hợp lệ |
+| TC-11 · UC010, BR-04–05 | BQT, DI-05 và DI-12 | Tạo danh mục, kiểm tra thời hạn, điều chỉnh giá và đọc lại lịch sử theo [§2.1](#21-lịch-sử-giá-và-lập-kỳ) | Lưu danh mục hợp lệ, từ chối dữ liệu sai và bảo toàn nội dung hóa đơn đã phát hành |
+| TC-12 · UC011, BR-04–05 | DI-02, DI-05 và DI-12 | Xem trước và phát hành theo thời hạn, kiểm tra lại kỳ sau khi điều chỉnh giữa tháng theo [§2.1](#21-lịch-sử-giá-và-lập-kỳ) | Chọn đúng khoản và đơn giá theo kỳ. DO-02 và DO-09 |
+| TC-13 · UC011 | Kỳ và danh mục chưa có hóa đơn | Phát hành, xem dữ liệu hóa đơn rồi yêu cầu phát hành lại cùng kỳ và loại phí | 201 lần đầu. Chỉ có một hóa đơn cho mỗi hộ, kỳ và loại phí. Lần phát hành lại khi cả đợt đã đủ trả 409 |
+| TC-14 · UC012 | Cư dân có hóa đơn nhiều kỳ | Lọc khoảng kỳ, xem số đã nộp và còn lại, mở biên lai giao dịch đã xác nhận | Kết quả bao gồm hai tháng biên và biên lai đúng giao dịch |
+| TC-15 · UC013–014, BR-08 | Hóa đơn DO-02 chưa thanh toán, DI-06 | Gửi thông tin chuyển khoản, gửi lại trong trạng thái chờ và sau xác nhận theo [§2.2](#22-chuyển-khoản-và-ghi-thu) | Mã tham chiếu chỉ gắn một giao dịch. Khi chờ, số đã nộp bằng 0. Sau xác nhận, chỉ có một biên lai và số liệu theo DO-03 |
+| TC-16 · UC014 | Thủ quỹ, hóa đơn còn nợ | Chọn hộ và hóa đơn, thu tiền mặt, mở biên lai và đối chiếu số tiền thực thu | Biên lai đúng số tiền, hộ, mã giao dịch và trạng thái |
+| TC-17 · UC014, BR-06, NFR-03 | Dư nợ DO-03 và DI-13 | Thử số tiền vượt dư, sai loại phí và hai yêu cầu đồng thời theo [§2.2](#22-chuyển-khoản-và-ghi-thu) | Các yêu cầu hợp lệ cập nhật đủ số tiền. Tổng thu không vượt dư nợ ban đầu. Yêu cầu bị từ chối không tạo biên lai hay thay đổi số tiền |
+| TC-18 · UC014 | Quỹ đang hoạt động, DI-06 | Ghi đóng góp 100.000 đ và kiểm tra giao dịch cùng danh sách hóa đơn | Giao dịch đúng số tiền và quỹ. Nghĩa vụ bắt buộc của hộ được giữ nguyên |
+| TC-19 · UC015, BR-09 | DI-14 | Thử chốt khi còn giao dịch chờ, xử lý khoản chờ, chốt rồi thu bù theo [§2.3](#23-chốt-sổ-và-thu-bù) | Kỳ chỉ có một bản chốt. Số liệu bản chốt và số dư hiện hành đáp ứng DO-10 |
+| TC-20 · UC016, BR-07 | DI-07 | So hai cách lọc cùng tháng, xuất hai CSV và kiểm tra số theo [§2.4](#24-thống-kê-quỹ-theo-kỳ) | Cả hai màn hình và hai CSV cùng phản ánh DO-04 |
+| TC-21 · UC016 | BQT hoặc thủ quỹ, báo cáo tài chính | Chọn khoảng đã biết, xuất CSV, đối chiếu mã hóa, tiêu đề, phần nội dung và số liệu | DO-05 |
+| TC-22 · UC016 | BQT, thủ quỹ, DI-08 | BQT xem báo cáo cử tri và kiểm tra ngày tham chiếu, dữ liệu thiếu cùng trường cần che. Thủ quỹ thử mở báo cáo hành chính | DO-07. Yêu cầu của thủ quỹ bị từ chối |
+| TC-23 · UC017–018 | Thông báo theo vai trò và ngày | Phát hành cho đối tượng chọn, đọc bằng các vai trò, thu hồi hoặc kiểm tra tại thời điểm hết hạn | Đúng đối tượng nhìn thấy thông báo trong thời hạn. Thông báo hết hạn hoặc thu hồi được ẩn |
+| TC-24 · UC019 | Có sự kiện cảnh báo trong cơ sở dữ liệu thử | BQT lọc nhật ký, xác nhận đã xử lý có ghi chú và đọc lại sự kiện gốc | Có nhật ký xác nhận mới. Sự kiện gốc giữ nguyên |
+| TC-25 · UC020 | SQLite và DI-10, môi trường phục hồi riêng | Kiểm tra bản sao tự động, khôi phục cơ sở dữ liệu và chứng từ theo [§2.5](#25-phục-hồi-dữ-liệu-và-chứng-từ) | DO-08. Tệp và dữ liệu khớp cùng điểm sao lưu |
+
+### 2.1 Lịch sử giá và lập kỳ
+
+| Ca | Các bước kiểm thử | Kết quả mong đợi |
+| --- | --- | --- |
+| TC-11 · Nhập danh mục | Tạo một phí bắt buộc theo diện tích và một quỹ tự nguyện. Thử đơn giá âm và thử ngày kết thúc trước ngày bắt đầu trong các yêu cầu riêng | Lưu đúng loại, đơn giá và hiệu lực của danh mục hợp lệ. Từ chối dữ liệu sai và giữ nguyên danh mục |
+| TC-11 · Lịch sử giá | Với DI-12, lưu hóa đơn tháng 12 đã phát hành làm bản đối chiếu. Thử sửa hồi tố giá của kỳ này. Ghi nhận mức mới 8.000 đ/m² từ 16/12 và xem lại hai mốc giá cùng hóa đơn tháng 12 | Sửa hồi tố bị từ chối. Lịch sử xác định được cả mức 7.000 đ/m² đến 15/12 và mức 8.000 đ/m² từ 16/12. Hóa đơn tháng 12 giữ đơn giá, diện tích và số tiền lúc phát hành |
+| TC-12 · Hiệu lực | Với DI-05, xem trước toàn bộ phí bắt buộc lần lượt cho tháng 11, 12/2026 và 01/2027. Trong tháng 12, thử chỉ định riêng khoản A rồi khoản B khi phát hành. Phát hành tháng 12 với toàn bộ phí và đọc danh sách hóa đơn của H1201 | Tháng 11 chỉ có khoản A. Tháng 12 chỉ có phí quản lý theo DO-02. Tháng 01 chỉ có khoản B. Thao tác chỉ định riêng A hoặc B cho tháng 12 bị từ chối và không sinh hóa đơn |
+| TC-12 · Điều chỉnh giữa kỳ | Với DI-12, sau khi lưu mức mới từ 16/12, xem trước và thử phát hành lại cùng loại phí cho tháng 12. Xem trước và phát hành tháng 01. Đọc lại hóa đơn của cả hai kỳ | Tháng 12 vẫn có một hóa đơn tháng 12 với giá trị cũ. Tháng 01 sinh một hóa đơn đúng DO-09 |
+
+Tình huống đổi giá giữa kỳ ở đây dùng hóa đơn tháng 12 đã phát hành trước ngày đổi giá. Điều kiện này cho phép kiểm tra quy tắc giữ nguyên hóa đơn và áp dụng mức mới ở kỳ tiếp theo.
+
+### 2.2 Chuyển khoản và ghi thu
+
+1. **TC-15.** Dùng cư dân H1201 gửi thông tin chuyển khoản 200.000 đ cho hóa đơn DO-02. Ghi mã tham chiếu và ID giao dịch. Gửi lại cùng hóa đơn, số tiền và mã tham chiếu khi yêu cầu đầu đang chờ. Kết quả mong đợi là hệ thống báo trùng, danh sách giữ một giao dịch chờ và số đã nộp vẫn bằng 0. Thủ quỹ xác nhận giao dịch đầu rồi cư dân gửi lại lần nữa. Hệ thống vẫn báo trùng, có một giao dịch đã xác nhận, một biên lai, và công nợ đúng DO-03.
+2. **TC-17, dữ liệu sai.** Trên hóa đơn DO-03, gửi lần lượt một khoản 398.501 đ và một khoản trong giới hạn nhưng chọn loại phí bắt buộc khác trên cùng hộ. Hệ thống từ chối cả hai yêu cầu. Đọc lại hóa đơn, bảng giao dịch và biên lai để xác nhận trạng thái tài chính giữ nguyên.
+3. **TC-17, hai yêu cầu cùng lúc.** Dùng DI-13 với hai kết nối độc lập. Chuẩn bị cả hai yêu cầu ghi thu rồi phát đi từ cùng một mốc đồng bộ. Lưu bằng chứng hai yêu cầu đến máy chủ trước khi yêu cầu đầu tiên hoàn tất. Lặp lại nếu thời gian xử lý không chồng lấn. Khôi phục hóa đơn ban đầu trước mỗi biến thể dưới đây.
+
+| Biến thể | Yêu cầu 1 | Yêu cầu 2 | Kết quả mong đợi |
+| --- | ---: | ---: | --- |
+| Cả hai khoản nằm trong dư nợ | 150.000 đ | 200.000 đ | Hai giao dịch xác nhận và hai biên lai. Đã thu **550.000 đ**, còn **48.500 đ** |
+| Tổng hai khoản vượt dư nợ | 300.000 đ | 300.000 đ | Một giao dịch 300.000 đ có biên lai. Yêu cầu còn lại bị từ chối theo dư nợ tại lần ghi. Đã thu **500.000 đ**, còn **98.500 đ** |
+
+### 2.3 Chốt sổ và thu bù
+
+1. **TC-19.** Mở số liệu trước chốt trên DI-14. Thử chốt khi còn chuyển khoản chờ và chưa xác nhận tiếp tục. Hệ thống từ chối và chưa tạo bản chốt.
+2. Từ chối giao dịch đang chờ để giữ số liệu ban đầu. Chốt kỳ, lưu bản chốt và thử chốt lại. Kiểm tra kỳ chỉ có một bản chốt với bộ số DO-10.
+3. Thu bù 100.000 đ vào hóa đơn của kỳ đã chốt và mở biên lai. Xem đồng thời bản chốt và báo cáo dư nợ hiện hành. Bản chốt giữ nguyên ba số ban đầu. Hóa đơn còn 298.500 đ. Màn hình và tệp xuất ghi rõ số liệu thuộc bản chốt hay dư nợ hiện hành.
+
+### 2.4 Thống kê quỹ theo kỳ
+
+1. **TC-20.** Từ DI-07, mở báo cáo theo một tháng `11/2026` và ghi lại tổng thu quỹ trên màn hình. Xuất CSV với bộ lọc đó.
+2. Áp dụng bộ lọc khoảng `11/2026–11/2026`. Ghi lại tổng trên màn hình và xuất CSV thứ hai. Nếu giao diện dùng chung bộ chọn, thực hiện hai dạng bộ lọc qua hợp đồng API trong SDD để kiểm tra đủ hai đường nhập.
+3. Mở và đọc hai CSV. Kiểm tra kỳ hiển thị, phần tổng hợp quỹ và tổng thu quỹ. Hai màn hình và hai tệp cùng cho **2.450.000 đ**. Khoản của tháng 10, khoản tại mốc 00:00 ngày 01/12 và khoản chờ trong tháng 11 không góp vào tổng.
+
+### 2.5 Phục hồi dữ liệu và chứng từ
+
+1. **TC-25.** Với DI-10, tạo hoặc chờ lịch tạo B1 sau khi tệp A có thể tải từ chi tiết phiếu. Xác minh bản sao và ghi thời điểm dữ liệu của B1.
+2. Tạo căn và phiếu có tệp B sau B1. Phục hồi B1 vào đích thử riêng có cơ sở dữ liệu và kho chứng từ trống. Kiểm tra việc phục hồi thực sự lấy tệp từ bản sao.
+3. Đăng nhập lại, đọc phiếu H1201 và tải tệp A qua giao diện hoặc API của đích phục hồi. So mã phiếu và SHA-256 với giá trị đã ghi trước B1. Kiểm tra căn và phiếu tạo sau B1. Kết quả đạt DO-08 và bản sao tự động có dấu thời gian, trạng thái kiểm tra toàn vẹn.
 
 ## 3. Đặc tả ca phi chức năng và nghiệm thu
 
-| Mã / yêu cầu | Bối cảnh và dữ liệu | Các bước | Kết quả mong đợi | Trạng thái |
-| --- | --- | --- | --- | --- |
-| TC-26 · NFR-01 | SQLite, DI-11 | 1. Tìm `HS0500`. 2. Phát hành kỳ mới cho 500 hộ trở lên. 3. Gọi báo cáo khoảng kỳ. 4. Đo tuần tự | Tra cứu ≤ 2 giây, lập kỳ ≤ 30 giây, báo cáo ≤ 10 giây với dữ liệu mẫu đang có | Pass, AT-07 |
-| TC-27 · NFR-02/03/05 | MySQL tập trung được cấp, schema sạch và cấu hình TLS đã chốt | 1. Cài sạch và khởi tạo. 2. Chạy đăng ký, đăng nhập/đăng xuất, lập kỳ, thu và báo cáo. 3. Tạo và phục hồi bản sao trên một DB thử | Dùng MySQL xuyên suốt, đúng số liệu và quyền, xác minh kết nối/bản sao và đo RTO | Chờ môi trường và BM-04 |
-| TC-28 · NFR-04/05/06 | Bản bàn giao, người dùng thử và dữ liệu tải tách biệt | 1. UAT các vai trò theo bốn luồng. 2. Thu số bước và SUS. 3. Tải 1.000 hộ, 200 người dùng đồng thời với dữ liệu nhiều năm. 4. Quan sát lịch sao lưu và thời gian phục hồi | Ghi kết quả thực tế đối chiếu SUS ≥ 70, mục tiêu thời gian, RPO ≤ 24 giờ, RTO ≤ 2 giờ và quy mô đã chốt | Chưa chạy đầy đủ, BM-06 |
+| Mã / yêu cầu | Bối cảnh và dữ liệu | Các bước | Kết quả mong đợi |
+| --- | --- | --- | --- |
+| TC-26 · NFR-01 | Cấu hình kiểm thử, DI-11 | Tìm `HS0500`, phát hành kỳ mới cho ít nhất 500 hộ, gọi báo cáo theo khoảng và ghi thời lượng từng thao tác | Tra cứu ≤ 2 giây, lập kỳ ≤ 30 giây và báo cáo ≤ 10 giây trên cấu hình cùng bộ dữ liệu đã ghi |
+| TC-27 · NFR-02, NFR-03, NFR-05 | Triển khai Web với HTTPS, MySQL qua TLS, cơ sở dữ liệu và kho chứng từ thử theo DI-15 | Xác minh HTTPS và TLS, chạy luồng nghiệp vụ, lặp lại TC-17 và phục hồi theo [§3.1](#31-xác-minh-cấu-hình-vận-hành) | Xác minh được cấu hình bảo vệ kết nối, số liệu đúng khi thu đồng thời, và dữ liệu cùng chứng từ phục hồi từ một điểm sao lưu |
+| TC-28 · NFR-04, NFR-05, NFR-06 | Bản bàn giao, người dùng UAT và DI-15 | Đo thao tác, SUS, tải, sao lưu và uptime theo [§3.2](#32-đo-tải-nghiệm-thu-và-uptime) | SUS ≥ 70, bộ dữ liệu đủ quy mô và thời gian, tải 200 phiên, RPO ≤ 24 giờ, RTO ≤ 2 giờ và uptime quan sát ≥ 99% |
+
+### 3.1 Xác minh cấu hình vận hành
+
+1. **HTTPS từ trình duyệt đến máy chủ Web.** Mở giao diện bằng địa chỉ HTTPS đã cấu hình, kiểm tra chứng thư hợp lệ cho tên máy chủ và đăng nhập thử. Xác nhận cookie phiên có `Secure`, `HttpOnly` và `SameSite` theo SDD. Thực hiện một lượt đọc nghiệp vụ bằng phiên vừa đăng nhập và xác nhận yêu cầu đi qua HTTPS.
+2. **TLS từ ứng dụng đến MySQL.** Xác nhận từ cấu hình và thông tin phiên kết nối của ứng dụng rằng kết nối đến MySQL dùng TLS. Ghi lại căn cứ cho phiên ứng dụng sử dụng khi chạy đăng ký, đăng nhập, lập kỳ, thu, báo cáo và đăng xuất.
+3. **Cạnh tranh khi thu phí.** Trên MySQL chạy cả hai biến thể đồng thời của TC-17. Đối chiếu phản hồi, hóa đơn và biên lai với các số mong đợi, ghi môi trường và thời điểm của từng cặp yêu cầu.
+4. **Phục hồi từ MySQL.** Dùng DI-10, sao lưu cùng mốc B1 và lặp lại phép đối chiếu của TC-25 trên cơ sở dữ liệu MySQL và kho chứng từ thử riêng. Kiểm tra đăng nhập, hóa đơn, mẫu giao dịch, phiếu và SHA-256 của tệp A trên đích phục hồi. Ghi thời gian từ lúc bắt đầu dừng phục vụ để phục hồi tới lúc các chức năng đã kiểm tra dùng được trở lại.
+
+### 3.2 Đo tải, nghiệm thu và uptime
+
+| Phép kiểm tra | Cách thực hiện | Điều kiện đạt |
+| --- | --- | --- |
+| UAT | Người dùng đại diện chạy E2E-01 qua trình duyệt. Ở màn hình Thu phí nhanh, quan sát ba bước chọn hộ, chọn khoản, xác nhận. Thu phiếu SUS sau kịch bản | Hoàn thành luồng chuẩn trong ba bước thu. Điểm SUS ≥ 70 |
+| Tải và lịch sử | Xác nhận có 1.000 hộ và dữ liệu trải đủ 5 năm. Mở 200 phiên đồng thời thực hiện tra cứu, xem hóa đơn và báo cáo. Đối chiếu kết quả với dữ liệu chuẩn và lưu số lỗi, thời lượng, số phiên đạt được | Duy trì được 200 phiên trong lượt đo. Kiểm tra số liệu đúng, đủ phạm vi lịch sử và ghi rõ các ngưỡng thời gian áp dụng theo NFR-01 |
+| Sao lưu và phục hồi | Theo dõi lịch sao lưu hằng ngày, chọn một thời điểm sự cố thử và phục hồi theo TC-27. Đo RPO từ mốc dữ liệu phục hồi gần nhất đến lúc giả lập sự cố. Đo RTO từ khi dừng phục vụ để phục hồi đến khi dùng lại được các chức năng đã kiểm tra | RPO ≤ 24 giờ. RTO ≤ 2 giờ. Có bằng chứng đối chiếu cả cơ sở dữ liệu và chứng từ |
+| Uptime | Quan sát liên tục trong **7 ngày**, lấy mẫu **mỗi phút**. Từ một máy theo dõi riêng, gọi `GET /api/health` qua HTTPS và đọc hóa đơn cố định bằng `GET /api/invoices` với tài khoản thử có quyền. Duy trì phiên hợp lệ cho lượt đọc. Mẫu đạt nếu cả hai phản hồi thành công trong thời hạn **10 giây mỗi yêu cầu** và lượt đọc trả đúng dữ liệu. Ghi theo UTC và tính mẫu lỗi, hết thời hạn hoặc thiếu log là mẫu không đạt | `Uptime quan sát = số mẫu đạt / 10.080 × 100%`. Đạt ≥ 99% khi có ít nhất **9.980 mẫu đạt** trong cửa sổ đã chọn |
 
 ## 4. Kịch bản demo liên phân hệ
 
 | Kịch bản | Vai trò và dữ liệu | Thao tác | Đối chiếu |
 | --- | --- | --- | --- |
-| E2E-01 – Bốn luồng đề bài | Khách, BQT, thủ quỹ và H1201 | Gửi đăng ký → duyệt → lập kỳ → thu → xem báo cáo và xuất CSV | DO-01, DO-02, DO-03, DO-04 và tổng báo cáo khớp bộ dữ liệu. Tách khoản đóng góp kỳ khác |
-| E2E-02 – Cư trú | Cư dân H1201, BQT | Gửi đề xuất có chứng từ → rà đối chiếu → duyệt → tra cứu hồ sơ và báo cáo | Dữ liệu thay đổi đúng hộ, có lịch sử và quyền đọc |
-| E2E-03 – Phục hồi | BQT, SQLite thử nghiệm | Tạo bản sao → xác minh → thay đổi dữ liệu → phục hồi → mở lại màn hình | Dữ liệu sau phục hồi khớp bản sao đã chọn |
-
-Các kịch bản liên phân hệ dùng để chạy lại trên gói nộp. Những phần đã chạy độc lập được ghi trong các bảng AT và SM của [báo cáo kết quả](05-kiem-thu.md).
+| E2E-01 – Bốn luồng đề bài | Khách, BQT, thủ quỹ, H1201 diện tích 85,50 m². Dùng kỳ chưa phát hành, một hộ hoạt động trong dữ liệu tài chính riêng và các giao dịch quỹ của DI-07 | 1. Khách gửi đăng ký và BQT duyệt. 2. BQT **tạo khoản thu bắt buộc mới** với giá 7.000 đ/m² và khoảng hiệu lực bao phủ kỳ thử. 3. Thủ quỹ chọn đúng khoản vừa tạo, xem trước rồi phát hành. 4. Thu tiền mặt 200.000 đ và mở biên lai. 5. Xem báo cáo phí của kỳ vừa lập, rồi đối chiếu và xuất CSV quỹ tháng 11 | DO-01 đến DO-05. Hóa đơn và biên lai liên kết với khoản thu vừa tạo. Báo cáo kỳ vừa lập ghi 598.500 đ phải thu, 200.000 đ đã thu và 398.500 đ còn lại |
+| E2E-02 – Cư trú | Cư dân H1201 và BQT | Gửi đề xuất có chứng từ, rà đối chiếu, duyệt rồi tra cứu hồ sơ và báo cáo | Dữ liệu thay đổi đúng hộ, có lịch sử và quyền đọc |
+| E2E-03 – Phục hồi | BQT, DI-10 và đích phục hồi riêng | Tạo bản sao, xác minh, bổ sung bản ghi và chứng từ khác, phục hồi vào đích thử rồi mở lại hồ sơ | Dữ liệu và tệp khớp cùng mốc B1 theo DO-08 |
