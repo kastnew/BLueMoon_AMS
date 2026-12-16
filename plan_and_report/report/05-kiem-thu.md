@@ -138,6 +138,19 @@ OK
 
 Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT-03. Ca SM-05 xác minh việc mở màn hình, còn tính đúng số liệu thuộc SM-06. Không quan sát lỗi JavaScript chưa xử lý trong lượt smoke đã hoàn thành.
 
+#### Hồi quy PL-04 theo TC-20
+
+Ngày 17/12/2026, kiểm thử nhánh `work/nam/report-month` từ `origin/main@19c1219` trên Windows với SQLite tạm. Ca TC-20 dùng dữ liệu mẫu và thêm một khoản đã xác nhận **120.000 đ** đúng 00:00 ngày 01/12 cùng một khoản **75.000 đ** chờ đối soát trong tháng 11.
+
+| Bộ lọc | Tổng quỹ qua API và CSV sau sửa |
+| --- | ---: |
+| Tháng 11/2026 | 2.450.000 đ |
+| Khoảng 11/2026–11/2026 | 2.450.000 đ |
+| Khoảng 10/2026–11/2026 | 3.250.000 đ |
+| Tháng 12/2026 | 120.000 đ |
+
+Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn riêng tháng 11 trên bộ dữ liệu có khoản đầu tháng 12. Sau sửa, cả hai cách lọc tháng 11 khớp tổng tiền, số lượt đóng góp và số liệu phí bắt buộc. CSV giữ BOM UTF-8. Bộ `unittest discover` đạt **10/10 ca**. Đợt này xác minh API và CSV trên nhánh. [Ca hồi quy TC-20](../../bluemoon-web/tests/test_finance_reports.py)
+
 #### Phạm vi bằng chứng theo mã ca
 
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
@@ -154,7 +167,7 @@ Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT
 
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
 | --- | --- | --- | --- |
-| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | Đã xác nhận bằng SM-06. Cao, UC016 | Thống nhất bộ lọc, chạy lại TC-20 với dữ liệu chuẩn. Màn hình và CSV cùng cho 2.450.000 đ tháng 11 mẫu |
+| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. Đã sửa trên nhánh PL-04. API và CSV tháng 11 cùng trả 2.450.000 đ | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20). Chờ duyệt và kiểm tra sau tích hợp |
 | BM-02 | Lập kỳ chọn phí theo trạng thái hoạt động, còn thiếu lọc ngày hiệu lực | Rà mã. Cao, UC011 | Chốt quy tắc chọn mức phí có hiệu lực theo kỳ và chạy TC-12 |
 | BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
 | BM-04 | Đường chạy MySQL chưa đồng bộ seed, kiểu bản ghi, SQL và backup/restore | Rà mã, chờ môi trường. Cao nếu bàn giao MySQL | Hoàn thiện tích hợp, chạy TC-27 với MySQL và lưu bằng chứng |
