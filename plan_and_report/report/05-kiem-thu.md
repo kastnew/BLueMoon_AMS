@@ -159,6 +159,13 @@ Ngày 17/12/2026, kiểm thử nhánh `work/nam/report-month` từ `origin/main@
 
 Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn riêng tháng 11 trên bộ dữ liệu có khoản đầu tháng 12. Sau sửa, cả hai cách lọc tháng 11 khớp tổng tiền, số lượt đóng góp và số liệu phí bắt buộc. CSV giữ BOM UTF-8. Bộ `unittest discover` đạt **10/10 ca**. Đợt này xác minh API và CSV trên nhánh. [Ca hồi quy TC-20](../../bluemoon-web/tests/test_finance_reports.py)
 
+#### Kiểm thử bổ sung PL-05 (17/12/2026 · nhánh `work/ngan/ui-core` trên nền `19c1219`, SQLite demo `127.0.0.1:8000`)
+
+- **Hồi quy tự động:** `python -m unittest discover -s tests -v` đạt **9/9 ca** (`16.979s`).
+- **Menu theo vai trò và chặn route ngoài quyền (TC-02):** `admin_bqt` hiển thị 9 mục; `thuquy` hiển thị 6 mục (ẩn `tickets`, `accounts`, `system`) và truy cập `#accounts` tự chuyển về `#dashboard`; `cudan1201` hiển thị 6 mục (ẩn `reports`, `accounts`, `system`) và truy cập `#reports` tự chuyển về `#dashboard`.
+- **Chống lặp chuyển hướng 401:** hủy phiên máy chủ từ tab khác rồi mở `#billing` phát sinh 3 yêu cầu 401 đồng thời (`/api/invoices`, `/api/payments`, `/api/fee-categories`); SPA chuyển về `#auth-view` một lần với đúng **1** thông báo hết phiên, đăng nhập lại hoạt động bình thường.
+- **Lỗi mạng và nút thử lại:** khi dừng máy chủ và chuyển sang `#billing`, màn hình hiển thị banner lỗi kết nối (`[data-error-type="network"]`) kèm nút `Thử lại`; sau khi khởi động lại máy chủ và nhấn `Thử lại`, `#billing` tải thành công với 0 lỗi console chưa xử lý.
+
 #### Phạm vi bằng chứng theo mã ca
 
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
