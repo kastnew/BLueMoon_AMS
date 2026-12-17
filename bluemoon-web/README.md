@@ -154,6 +154,18 @@ Bộ kiểm thử `tests/test_bluemoon_api.py` sử dụng một CSDL SQLite t�
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+### Giám sát khả dụng (`TC-28` / `PL-01`)
+
+Script `scripts/availability_probe.py` kiểm tra định kỳ `GET /api/health` và `GET /api/invoices` (có đăng nhập phiên) mỗi 60 giây với ngưỡng 10 giây/yêu cầu và ghi log UTC ra `data/availability_probe.jsonl`:
+
+```powershell
+# Chạy thử 3 mẫu trên máy local
+python scripts/availability_probe.py --base-url http://127.0.0.1:8000 --count 3 --interval 2 --strict
+
+# Chạy với HTTPS nội bộ (mkcert) và ghi log liên tục
+python scripts/availability_probe.py --base-url https://localhost:8443 --ca-bundle path/to/rootCA.pem
+```
+
 ---
 
 ## 6. Nguyên tắc thiết kế & An toàn dữ liệu đã tuân thủ
