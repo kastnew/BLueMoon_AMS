@@ -37,13 +37,22 @@ Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước tr
 | DO-01 | Đăng ký và phê duyệt | `PENDING` → `ACTIVE`. Người dùng thấy menu theo quyền và phạm vi hộ được gán |
 | DO-02 | Phí quản lý căn 1201 | 85,50 × 7.000 = **598.500 đ**, tương ứng `598500.00` |
 | DO-03 | Thu một phần | Sau khi xác nhận 200.000 đ, đã nộp **200.000 đ**, còn **398.500 đ**, trạng thái `PARTIAL` |
-| DO-04 | Tổng quỹ tháng 11/2026 | **2.450.000 đ**. Khoản của tháng 10, khoản lúc đầu tháng 12 và khoản chờ đối soát nằm ngoài tổng |
+| DO-04 | Tổng quỹ tháng 11/2026 (đối chiếu `DI-07`) | **2.450.000 đ** trên bộ lọc 1 tháng (`11/2026`), bộ lọc khoảng (`11/2026–11/2026`) và tệp CSV xuất ra. Khoản 800.000 đ của tháng 10, khoản tại mốc 00:00 ngày 01/12 và khoản chờ đối soát trong tháng 11 đều nằm ngoài tổng |
 | DO-05 | CSV tài chính | UTF-8 BOM, nhãn kỳ đúng, gồm phí bắt buộc, quỹ tự nguyện và hộ còn nợ. Số liệu khớp màn hình với cùng bộ lọc |
 | DO-06 | Lô nhập mẫu | Có số dòng hợp lệ và lỗi. Xác nhận nhập lưu đúng dòng hợp lệ và một mục lịch sử nhập |
 | DO-07 | Báo cáo cử tri | Người đủ tuổi xuất hiện. Người thiếu ngày sinh được đánh dấu cần xác minh. Trường nhạy cảm được che khi loại báo cáo yêu cầu |
-| DO-08 | Phục hồi B1 | Phiếu trước B1 vẫn mở được tệp A với đúng SHA-256. Căn và phiếu tạo sau B1 vắng trong dữ liệu phục hồi |
-| DO-09 | Giá theo kỳ sau lần điều chỉnh | Hóa đơn tháng 12 đã phát hành giữ giá **7.000 đ/m²** và **598.500 đ**. Hóa đơn tháng 01 mới dùng **8.000 đ/m²** và **684.000 đ** |
-| DO-10 | Công nợ sau chốt | Bản chốt giữ **598.500 đ phải thu**, **200.000 đ đã thu** và **398.500 đ còn nợ**. Sau thu bù, hóa đơn còn **298.500 đ**, số đã thu hiện hành là **300.000 đ** |
+| DO-08 | Phục hồi B1 (đối chiếu `DI-10`) | Trên đích phục hồi (CSDL và kho chứng từ trống trước phục hồi), phiếu trước B1 vẫn mở/tải được tệp A với đúng `SHA-256(A)`. Căn thử, phiếu thứ hai và tệp B tạo sau B1 không tồn tại |
+| DO-09 | Giá theo kỳ sau lần điều chỉnh (đối chiếu `DI-12` cùng `DO-02`) | Hóa đơn tháng 12 đã phát hành giữ giá **7.000 đ/m²** và **598.500 đ** (chặn sửa hồi tố kỳ đã phát hành). Hóa đơn tháng 01 mới dùng **8.000 đ/m²** và **684.000 đ** (85,50 × 8.000) |
+| DO-10 | Công nợ sau chốt (đối chiếu `DI-14`) | Chặn chốt khi còn giao dịch chờ. Bản chốt giữ **598.500 đ phải thu**, **200.000 đ đã thu** và **398.500 đ còn nợ**. Sau thu bù 100.000 đ, hóa đơn hiện hành còn **298.500 đ**, số đã thu hiện hành là **300.000 đ** |
+| DO-11 | Thu đồng thời trên cùng hóa đơn (đối chiếu `DI-13`) | Biến thể 1 (150.000 đ + 200.000 đ): 2 giao dịch xác nhận, 2 biên lai, đã thu **550.000 đ**, còn **48.500 đ**. Biến thể 2 (300.000 đ + 300.000 đ): 1 giao dịch 300.000 đ có biên lai, yêu cầu còn lại bị từ chối theo dư nợ, đã thu **500.000 đ**, còn **98.500 đ** |
+| DO-12 | Nghiệm thu vận hành & tải (đối chiếu `DI-15`) | Trên môi trường đích (HTTPS, MySQL/TLS, 1.000 hộ, lịch sử 5 năm, 200 phiên đồng thời): tra cứu ≤ 2s, lập kỳ ≤ 30s, báo cáo ≤ 10s, `SUS >= 70`, `RPO <= 24h`, `RTO <= 2h` và uptime quan sát ≥ 99% |
+
+### 1.3 Quy trình reset dữ liệu và phân tách mốc chạy kiểm thử
+
+- **Reset kiểm thử tự động (`unittest` / `TestClient`):** Tạo thư mục tạm cô lập riêng cho từng ca hoặc từng biến thể độc lập (gồm tệp SQLite tạm, thư mục sao lưu và kho tệp tạm), khởi tạo lược đồ và nạp seed sạch trước khi thực thi, sau đó xóa sạch thư mục tạm sau khi kết thúc ca. Không dùng chung tệp CSDL giữa các ca làm thay đổi dữ liệu hoặc tổng tiền.
+- **Reset kiểm thử thủ công / local:** Dừng ứng dụng đang chạy, xóa tệp SQLite thử nghiệm (hoặc đổi đường dẫn CSDL sang tệp mới) cùng tệp chứng từ/sao lưu tạm từ lượt chạy trước, rồi khởi động lại ứng dụng để nạp lại dữ liệu mẫu sạch.
+- **Reset cho phục hồi (`DI-10`):** Sao lưu mốc `B1` (CSDL và kho chứng từ) trước khi tạo căn/phiếu/tệp phát sinh sau `B1`, và phục hồi `B1` vào đích thử riêng có CSDL và kho chứng từ trống trước khi kiểm tra `SHA-256(A)` và đối chiếu `DO-08`.
+- **Phân tách mốc 9 ca SQLite và SM-06 với đợt chạy mới:** Lưu cố định **Mốc nền (`2cc07a7`)** gồm **9 ca SQLite (`Pass`)** và **SM-06 (`Fail` – `3.250.000 đ` trên bộ lọc một tháng so với `2.450.000 đ` trên khoảng `11/2026–11/2026`, lệch `800.000 đ`)**; mọi lần chạy sau khi sửa lỗi hoặc chạy lại trên môi trường/dữ liệu mới phải ghi thành **đợt chạy mới** tách biệt (kèm mã đợt, ngày chạy, commit/môi trường và kết quả) để không ghi đè mốc nền.
 
 ## 2. Đặc tả ca chức năng
 
