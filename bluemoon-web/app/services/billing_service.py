@@ -423,7 +423,10 @@ def list_invoices(
     if status and status.strip():
         st = status.strip().upper()
         if st == "OUTSTANDING":
-            where.append("i.status IN ('UNPAID', 'PARTIAL', 'CLOSED') AND CAST(i.paid_amount AS REAL) < CAST(i.amount AS REAL)")
+            where.append(
+                "i.status IN ('UNPAID', 'PARTIAL', 'CLOSED') "
+                "AND CAST(i.paid_amount AS DECIMAL(15, 2)) < CAST(i.amount AS DECIMAL(15, 2))"
+            )
         else:
             where.append("i.status = ?")
             params.append(st)
