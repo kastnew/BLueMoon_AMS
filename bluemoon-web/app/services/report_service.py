@@ -258,8 +258,6 @@ def generate_financial_report(
         period_label = f"{format_month_vn(fm)} – {format_month_vn(tm)}"
         inv_where = "i.billing_month >= ? AND i.billing_month <= ?"
         inv_params: tuple[Any, ...] = (fm, tm)
-        vol_where = "fc.type = 'TU_NGUYEN' AND p.status = 'CONFIRMED' AND substr(p.paid_at, 1, 7) >= ? AND substr(p.paid_at, 1, 7) <= ?"
-        vol_params: tuple[Any, ...] = (fm, tm)
         month_str = f"{fm}_to_{tm}"
     else:
         month_str = validate_billing_month(billing_month) if billing_month else date.today().strftime("%Y-%m")
@@ -268,8 +266,12 @@ def generate_financial_report(
         period_label = format_month_vn(month_str)
         inv_where = "i.billing_month = ?"
         inv_params = (month_str,)
-        vol_where = "fc.type = 'TU_NGUYEN' AND p.status = 'CONFIRMED'"
-        vol_params = ()
+
+    vol_where = (
+        "fc.type = 'TU_NGUYEN' AND p.status = 'CONFIRMED' "
+        "AND substr(p.paid_at, 1, 7) >= ? AND substr(p.paid_at, 1, 7) <= ?"
+    )
+    vol_params = (fm, tm)
 
     with db_session() as conn:
         inv_rows = conn.execute(
