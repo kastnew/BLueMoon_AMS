@@ -138,6 +138,13 @@ OK
 
 Ca SM-03 chỉ xem trước. Phát hành hóa đơn được kiểm tra bởi AT-03. Ca SM-05 xác minh việc mở màn hình, còn tính đúng số liệu thuộc SM-06. Không quan sát lỗi JavaScript chưa xử lý trong lượt smoke đã hoàn thành.
 
+#### Kiểm thử bổ sung PL-05 (17/12/2026 · nhánh `work/ngan/ui-core` trên nền `19c1219`, SQLite demo `127.0.0.1:8000`)
+
+- **Hồi quy tự động:** `python -m unittest discover -s tests -v` đạt **9/9 ca** (`16.979s`).
+- **Menu theo vai trò và chặn route ngoài quyền (TC-02):** `admin_bqt` hiển thị 9 mục; `thuquy` hiển thị 6 mục (ẩn `tickets`, `accounts`, `system`) và truy cập `#accounts` tự chuyển về `#dashboard`; `cudan1201` hiển thị 6 mục (ẩn `reports`, `accounts`, `system`) và truy cập `#reports` tự chuyển về `#dashboard`.
+- **Chống lặp chuyển hướng 401:** hủy phiên máy chủ từ tab khác rồi mở `#billing` phát sinh 3 yêu cầu 401 đồng thời (`/api/invoices`, `/api/payments`, `/api/fee-categories`); SPA chuyển về `#auth-view` một lần với đúng **1** thông báo hết phiên, đăng nhập lại hoạt động bình thường.
+- **Lỗi mạng và nút thử lại:** khi dừng máy chủ và chuyển sang `#billing`, màn hình hiển thị banner lỗi kết nối (`[data-error-type="network"]`) kèm nút `Thử lại`; sau khi khởi động lại máy chủ và nhấn `Thử lại`, `#billing` tải thành công với 0 lỗi console chưa xử lý.
+
 #### Phạm vi bằng chứng theo mã ca
 
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |

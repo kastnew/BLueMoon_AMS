@@ -2,7 +2,7 @@
  * Bộ điều phối chính (Router, Auth Session, RBAC Sidebar) cho BlueMoon AMS v1.0
  */
 
-import { apiRequest, setUnauthorizedHandler } from "./api.js";
+import { apiRequest, isNetworkError, resetUnauthorizedState, setUnauthorizedHandler } from "./api.js";
 import { ROLE_LABELS, clearFormErrors, closeModal, escapeHtml, showFormError, showToast } from "./utils.js";
 import { renderDashboardView } from "./views/dashboard.js";
 import { renderHouseholdsView } from "./views/households.js";
@@ -16,9 +16,11 @@ import { renderSystemView } from "./views/system.js";
 const state = {
   user: null,
   currentRoute: "dashboard",
+  navigationToken: 0,
+  handlingUnauthorized: false,
 };
 
-const MENU_CONFIG = [
+export const MENU_CONFIG = [
   { id: "dashboard", label: "Tổng quan", icon: "◈", roles: ["ADMIN_BQT", "THU_QUY", "CU_DAN"] },
   { id: "households", label: "Hộ khẩu & Nhân khẩu", icon: "⌂", roles: ["ADMIN_BQT", "THU_QUY", "CU_DAN"] },
   { id: "billing", label: "Quản lý Thu phí", icon: "₫", roles: ["ADMIN_BQT", "THU_QUY", "CU_DAN"] },
@@ -29,6 +31,16 @@ const MENU_CONFIG = [
   { id: "system", label: "Nhật ký & Sao lưu", icon: "⛨", roles: ["ADMIN_BQT"] },
   { id: "profile", label: "Hồ sơ cá nhân", icon: "☺", roles: ["ADMIN_BQT", "THU_QUY", "CU_DAN"] },
 ];
+
+export function getAllowedMenuItems(role) {
+  return MENU_CONFIG.filter((item) => item.roles.includes(role));
+}
+
+export function resolveAuthorizedRoute(role, rawHash) {
+  const requested = String(rawHash || "#dashboard").replace(/^#/, "").split("?")[0] || "dashboard";
+  const allowed = getAllowedMenuItems(role).map((item) => item.id);
+  return allowed.includes(requested) ? requested : "dashboard";
+}
 
 const ROUTE_META = {
   dashboard: ["Tổng quan hệ thống", "Theo dõi tình hình thu phí, nhân khẩu và công việc cần xử lý"],
@@ -44,7 +56,7 @@ const ROUTE_META = {
 
 function renderSidebar(user) {
   const nav = document.getElementById("sidebar-nav");
-  const visibleItems = MENU_CONFIG.filter((item) => item.roles.includes(user.role));
+  const visibleItems = getAllowedMenuItems(user.role);
   nav.innerHTML = visibleItems
     .map(
       (item) => `
@@ -72,30 +84,123 @@ function renderSidebar(user) {
 }
 
 function closeMobileSidebar() {
-  document.getElementById("sidebar").classList.remove("open");
-  document.getElementById("sidebar-backdrop").hidden = true;
+  const sidebar = document.getElementById("sidebar");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  if (sidebar) sidebar.classList.remove("open");
+  if (backdrop) backdrop.hidden = true;
 }
 
-function showAuthView() {
+function closeAllOverlays() {
+  closeModal();
+  const confirmDialog = document.getElementById("confirm-modal");
+  if (confirmDialog && confirmDialog.open) {
+    confirmDialog.close();
+  }
+  closeMobileSidebar();
+}
+
+function clearBootstrapNetworkBanner() {
+  const banner = document.getElementById("bootstrap-network-banner");
+  if (banner) banner.remove();
+}
+
+function renderBootstrapNetworkBanner(message, onRetry) {
+  clearBootstrapNetworkBanner();
+  const panel = document.querySelector(".auth-form-panel");
+  if (!panel) return;
+  const banner = document.createElement("div");
+  banner.id = "bootstrap-network-banner";
+  banner.className = "banner banner-danger";
+  banner.setAttribute("role", "alert");
+  banner.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+      <div>
+        <strong>Mất kết nối tới máy chủ</strong>
+        <div>${escapeHtml(message)}</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="bootstrap-retry-btn">Thử lại kết nối</button>
+    </div>
+  `;
+  panel.prepend(banner);
+  const retryBtn = banner.querySelector("#bootstrap-retry-btn");
+  if (retryBtn) {
+    retryBtn.addEventListener("click", async () => {
+      retryBtn.disabled = true;
+      retryBtn.textContent = "Đang thử lại...";
+      await onRetry();
+    });
+  }
+}
+
+function showAuthView(options = {}) {
+  closeAllOverlays();
   state.user = null;
+  state.navigationToken += 1;
+  const mainContent = document.getElementById("main-content");
+  if (mainContent) mainContent.innerHTML = "";
   document.getElementById("app-view").hidden = true;
   document.getElementById("auth-view").hidden = false;
+  if (options.networkError) {
+    renderBootstrapNetworkBanner(options.networkError, () => checkSession());
+  } else {
+    clearBootstrapNetworkBanner();
+  }
 }
 
 function showAppView(user) {
+  clearBootstrapNetworkBanner();
   state.user = user;
+  state.handlingUnauthorized = false;
+  resetUnauthorizedState();
   document.getElementById("auth-view").hidden = true;
   document.getElementById("app-view").hidden = false;
   navigateFromHash();
 }
 
+function handleUnauthorized() {
+  if (!state.user || state.handlingUnauthorized) return;
+  state.handlingUnauthorized = true;
+  showAuthView();
+  showToast("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", "warning");
+}
+
+function renderRouteError(container, err, onRetry) {
+  const network = isNetworkError(err);
+  const title = network ? "Không thể kết nối tới máy chủ" : "Không thể tải nội dung trang";
+  const detail = escapeHtml(err?.message || "Đã xảy ra lỗi khi tải dữ liệu. Vui lòng thử lại.");
+  container.innerHTML = `
+    <div class="banner banner-danger" role="alert" data-error-type="${network ? "network" : "request"}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+        <div>
+          <strong>${title}</strong>
+          <div>${detail}</div>
+        </div>
+        <button type="button" class="btn ${network ? "btn-primary" : "btn-outline"} btn-sm" data-retry-route>Thử lại</button>
+      </div>
+    </div>
+  `;
+  const retryBtn = container.querySelector("[data-retry-route]");
+  if (retryBtn) {
+    retryBtn.addEventListener("click", () => {
+      retryBtn.disabled = true;
+      retryBtn.textContent = "Đang thử lại...";
+      onRetry();
+    });
+  }
+}
+
 async function navigateFromHash() {
   if (!state.user) return;
-  let route = (window.location.hash || "#dashboard").replace(/^#/, "").split("?")[0] || "dashboard";
-  const allowed = MENU_CONFIG.filter((m) => m.roles.includes(state.user.role)).map((m) => m.id);
-  if (!allowed.includes(route)) {
-    route = "dashboard";
-    window.location.hash = "#dashboard";
+  const navId = ++state.navigationToken;
+  const rawHash = window.location.hash || "#dashboard";
+  const requested = rawHash.replace(/^#/, "").split("?")[0] || "dashboard";
+  const route = resolveAuthorizedRoute(state.user.role, rawHash);
+  if (route !== requested) {
+    if (window.history && typeof window.history.replaceState === "function") {
+      window.history.replaceState(null, "", `#${route}`);
+    } else {
+      window.location.hash = `#${route}`;
+    }
   }
   state.currentRoute = route;
   renderSidebar(state.user);
@@ -111,6 +216,7 @@ async function navigateFromHash() {
     user: state.user,
     refreshUser: async () => {
       const me = await apiRequest("/api/auth/me");
+      if (!state.user) return;
       state.user = me.user;
       renderSidebar(state.user);
     },
@@ -130,7 +236,9 @@ async function navigateFromHash() {
     else if (route === "system") await renderSystemView(container, ctx);
     else if (route === "profile") await renderProfileView(container, ctx);
   } catch (err) {
-    container.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message || "Không thể tải nội dung trang.")}</div>`;
+    if (navId !== state.navigationToken || !state.user) return;
+    if (err && err.status === 401) return;
+    renderRouteError(container, err, () => navigateFromHash());
   }
 }
 
@@ -175,7 +283,11 @@ function wireAuthForms() {
       };
       const res = await apiRequest("/api/auth/login", { method: "POST", body: payload, skipAuthRedirect: true });
       showToast(`Xin chào ${res.user.full_name}!`, "success");
-      window.location.hash = "#dashboard";
+      if (window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", "#dashboard");
+      } else {
+        window.location.hash = "#dashboard";
+      }
       showAppView(res.user);
     } catch (err) {
       showFormError(loginForm, err.message, err.field);
@@ -237,21 +349,28 @@ function wireShellControls() {
     if (state.user) navigateFromHash();
   });
 
-  setUnauthorizedHandler(() => {
-    showToast("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", "warning");
-    showAuthView();
-  });
+  setUnauthorizedHandler(handleUnauthorized);
+}
+
+async function checkSession() {
+  try {
+    const res = await apiRequest("/api/auth/me", { skipAuthRedirect: true });
+    showAppView(res.user);
+  } catch (err) {
+    if (isNetworkError(err)) {
+      showAuthView({ networkError: err.message });
+    } else {
+      showAuthView();
+    }
+  }
 }
 
 async function bootstrap() {
   wireAuthForms();
   wireShellControls();
-  try {
-    const res = await apiRequest("/api/auth/me", { skipAuthRedirect: true });
-    showAppView(res.user);
-  } catch {
-    showAuthView();
-  }
+  await checkSession();
 }
 
-bootstrap();
+if (typeof document !== "undefined" && document.getElementById("auth-view")) {
+  bootstrap();
+}
