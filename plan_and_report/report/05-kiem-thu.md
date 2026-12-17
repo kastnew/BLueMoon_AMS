@@ -166,6 +166,16 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 - **Chống lặp chuyển hướng 401:** hủy phiên máy chủ từ tab khác rồi mở `#billing` phát sinh 3 yêu cầu 401 đồng thời (`/api/invoices`, `/api/payments`, `/api/fee-categories`); SPA chuyển về `#auth-view` một lần với đúng **1** thông báo hết phiên, đăng nhập lại hoạt động bình thường.
 - **Lỗi mạng và nút thử lại:** khi dừng máy chủ và chuyển sang `#billing`, màn hình hiển thị banner lỗi kết nối (`[data-error-type="network"]`) kèm nút `Thử lại`; sau khi khởi động lại máy chủ và nhấn `Thử lại`, `#billing` tải thành công với 0 lỗi console chưa xử lý.
 
+#### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
+
+- **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).
+- **Đối chiếu màn hình và CSV trên trình duyệt (`http://127.0.0.1:8012/#reports`, tài khoản `thuquy`, DB seed sạch, 0 lỗi console chưa xử lý):**
+  - **Chế độ một tháng (`2026-11`):** màn hình và tệp `bao_cao_tai_chinh_2026-11.csv` cùng cho phải thu bắt buộc **18.128.500 đ**, đã thu **11.490.000 đ**, còn nợ **6.638.500 đ** (15 dòng nợ) và tổng quỹ tự nguyện **2.450.000 đ**.
+  - **Chế độ khoảng một tháng (`2026-11`–`2026-11`):** màn hình và tệp `bao_cao_tai_chinh_2026-11_to_2026-11.csv` khớp hoàn toàn với bộ lọc một tháng (**2.450.000 đ** quỹ tự nguyện và cùng các tổng bắt buộc).
+  - **Chế độ khoảng nhiều tháng (`2026-10`–`2026-11`):** màn hình và tệp `bao_cao_tai_chinh_2026-10_to_2026-11.csv` cùng cho **36.257.000 đ** / **27.491.500 đ** / **8.765.500 đ** (19 dòng nợ) và quỹ tự nguyện **3.250.000 đ**.
+  - **Khoảng đảo (`2026-12`–`2026-10`):** cả nút `Xem thống kê` và `Xuất CSV đầy đủ` đều báo lỗi `Từ kỳ không được sau Đến kỳ.` ở `#fin-filter-error` và không kích hoạt tải tệp.
+  - **Trạng thái tải và lỗi mạng:** khi dừng máy chủ và nhấn `Xem thống kê`, vùng báo cáo hiển thị banner lỗi mạng (`[data-error-type="network"]`) kèm nút `Thử lại`; sau khi khởi động lại máy chủ và nhấn `Thử lại`, số liệu tháng 11 (`2.450.000 đ`) tải lại bình thường.
+
 #### Phạm vi bằng chứng theo mã ca
 
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
@@ -182,7 +192,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
 | --- | --- | --- | --- |
-| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. Đã sửa trên nhánh PL-04. API và CSV tháng 11 cùng trả 2.450.000 đ | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20). Chờ duyệt và kiểm tra sau tích hợp |
+| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. PL-04 đã merge `main`; PL-12 đã hoàn thiện lọc màn hình/CSV, báo lỗi khoảng đảo và thử lại trên `work/ngan/ui-reports` | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20) và [kiểm thử PL-12](#kiểm-thử-giao-diện-và-csv-pl-12-theo-tc-2021-17122026--nhánh-worknganui-reports-trên-nền-03cfe1d-sqlite-demo). Chờ duyệt PL-12 và đối soát lịch sử ở PL-32 |
 | BM-02 | Lập kỳ chọn phí theo trạng thái hoạt động, còn thiếu lọc ngày hiệu lực | Rà mã. Cao, UC011 | Chốt quy tắc chọn mức phí có hiệu lực theo kỳ và chạy TC-12 |
 | BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
 | BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
