@@ -1,0 +1,87 @@
+# Bộ dữ liệu chuẩn kiểm thử cục bộ (Local Acceptance Test Fixtures)
+
+**Dự án:** Hệ thống quản lý và thu phí chung cư BlueMoon (`BlueMoon AMS Web v1.0`)  
+**Học phần:** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ:** 20261 · **Nhóm:** 20  
+**Phiên bản đối chiếu:** Commit nền `2cc07a7` · **Mốc kiểm thử:** 15/12/2026  
+**Môi trường chuẩn của tài liệu:** Local (Windows, Python, SQLite, Chrome/Uvicorn loopback, `unittest` & `TestClient`)  
+**Tài liệu tham chiếu:** `05-kiem-thu.md` · `05A-test-cases.md` · `bluemoon-web/app/db/seed.py`
+
+Tài liệu này quy định cách khởi tạo/đặt lại dữ liệu cô lập trên môi trường cục bộ (local), tài khoản mẫu, bộ dữ liệu đầu vào (`DI-01`–`DI-14`), kết quả đầu ra chuẩn (`DO-01`–`DO-10`) và các sai lệch baseline (`BM-01`–`BM-03`) trên commit `2cc07a7`. Các hạng mục thuộc môi trường bàn giao/vận hành (`DI-15`, `TC-27`, `TC-28`) được ghi chú tách biệt để không lẫn với kết quả kiểm thử local.
+
+---
+
+## 1. Quy trình khởi tạo và đặt lại dữ liệu chuẩn trên local
+
+### 1.1. Kiểm thử tự động local (`unittest` & Starlette `TestClient`)
+* Mỗi ca kiểm thử (hoặc mỗi biến thể độc lập trong cùng một ca) khởi tạo thư mục tạm cô lập qua `tempfile.mkdtemp()`, gồm tệp SQLite tạm, thư mục sao lưu tạm và kho chứng từ tạm.
+* Khởi tạo lược đồ và nạp dữ liệu mẫu từ `seed.py` (tương đương `init_db(seed_data=True, ...)`) cho từng ca trước khi chạy, sau đó xóa thư mục tạm khi kết thúc ca.
+* Không dùng chung tệp CSDL giữa các ca có ghi dữ liệu hoặc kiểm tra tổng quỹ/công nợ để tránh cộng dồn giao dịch từ ca trước.
+
+### 1.2. Kiểm thử thủ công / Smoke trình duyệt trên local (`Chrome` + `Uvicorn` loopback)
+1. Dừng tiến trình máy chủ `Uvicorn` đang chạy trên local.
+2. Xóa tệp CSDL demo local (hoặc trỏ biến môi trường CSDL sang đường dẫn tệp SQLite mới) cùng các tệp chứng từ/sao lưu tạm phát sinh từ lượt chạy trước.
+3. Khởi động lại ứng dụng local trên địa chỉ loopback để hệ thống dựng lại CSDL và nạp dữ liệu mẫu ban đầu từ `seed.py`.
+4. Dùng hồ sơ trình duyệt tách biệt cho từng lượt smoke/kiểm tra giao diện để tránh lưu vết phiên/cookie cũ.
+
+### 1.3. Tài khoản mẫu chuẩn trên local (`seed.py`)
+Tất cả tài khoản mẫu dùng mật khẩu chung: **`BlueMoon@2026`**
+
+| Tên đăng nhập (`username`) | Vai trò (`role`) | Ngữ cảnh & Phạm vi dữ liệu liên kết | Mục đích kiểm thử local |
+| --- | --- | --- | --- |
+| `admin_bqt` | `ADMIN_BQT` | Quản trị tài khoản, căn/hộ/nhân khẩu, danh mục phí, duyệt phiếu đề xuất, thông báo/nội quy, báo cáo hành chính, nhật ký và sao lưu/phục hồi | Kiểm thử quyền quản trị (9 mục menu smoke), duyệt đề xuất, phát hiện xung đột, nhật ký và sao lưu/phục hồi SQLite |
+| `thuquy` | `THU_QUY` | Lập kỳ tính phí, thu phí tại quầy/nhanh, đối soát chuyển khoản, chốt sổ công nợ & báo cáo tài chính (CCCD bị che khi tra cứu theo vai trò thủ quỹ) | Kiểm thử phép tính `Decimal`, chống trùng, thu một phần/thu bù, chốt sổ và che thông tin nhạy cảm |
+| `cudan1201` | `CU_DAN` | Hộ `H1201`, căn `1201` (diện tích $85,50\text{ m}^2$) | Kiểm thử xem công nợ/biên lai hộ mình, gửi chuyển khoản, gửi đề xuất kèm chứng từ và chặn truy cập chéo hộ |
+| `cudan1202` | `CU_DAN` | Hộ `H1202` (độc lập với `H1201`) | Kiểm thử cô lập phạm vi hai hộ, chặn tải chứng từ chéo hộ và khóa tài khoản sau 5 lần đăng nhập sai |
+
+---
+
+## 2. Bộ dữ liệu đầu vào chuẩn (`DI-01` – `DI-14` và ghi chú `DI-15`)
+
+| Mã | Đối tượng / Phân hệ | Thiết lập dữ liệu đầu vào và bối cảnh thực thi trên local | Ca kiểm thử áp dụng |
+| --- | --- | --- | --- |
+| **DI-01** | Tài khoản & phiên | `admin_bqt` và `thuquy` đang hoạt động; hai cư dân thuộc hộ `H1201` và `H1202`. Tài khoản đăng ký mới `nhom20_qa` dùng mật khẩu mạnh và xác nhận khớp. | `TC-01`–`TC-04`, `TC-06`, `SM-01`–`SM-02` |
+| **DI-02** | Căn hộ & diện tích | Hộ `H1201`, căn `1201`, diện tích $85,50\text{ m}^2$. Thêm căn thử bằng mã mới, tầng hợp lệ và diện tích dương; ca sai dùng mã trùng hoặc diện tích $\le 0$. | `TC-05`, `TC-12`, `E2E-01` |
+| **DI-03** | Lịch cư trú | Trên cùng nhân khẩu, lập hồ sơ từ `05/12/2026` đến `15/12/2026`. Thử khoảng trùng `10/12–18/12/2026`, gia hạn đến `20/12/2026` và kết thúc sớm theo ngày hợp lệ. | `TC-07`, `AT-08` |
+| **DI-04** | Lô nhập hàng loạt | Một dòng căn mới hợp lệ và một dòng sai tầng hoặc trùng mã căn; dùng cả mẫu `.csv` và `.xlsx` trên bộ dữ liệu riêng. | `TC-08`, `AT-02`, `AT-08` |
+| **DI-05** | Hiệu lực lập kỳ | Hộ `H1201` hoạt động, chưa có hóa đơn các tháng `11/2026–01/2027`. Phí quản lý $7.000\text{ đ/m}^2$ hiệu lực `01/12–31/12/2026`; khoản A hiệu lực `01/11–30/11/2026`; khoản B hiệu lực từ `01/01/2027`. Tất cả là phí bắt buộc đang hoạt động. | `TC-11`, `TC-12` |
+| **DI-06** | Thanh toán & quỹ | Hóa đơn bắt buộc $598.500\text{ đ}$. Thử chuyển khoản $200.000\text{ đ}$ với mã tham chiếu duy nhất; thử nộp $398.501\text{ đ}$ khi dư nợ còn $398.500\text{ đ}$; đóng góp quỹ tự nguyện $100.000\text{ đ}$ ở ca riêng. | `TC-15`, `TC-17`, `TC-18`, `AT-03` |
+| **DI-07** | Thống kê quỹ tháng 11 | Sáu khoản quỹ xác nhận trong tháng `11/2026`: $300.000$, $200.000$, $1.000.000$, $200.000$, $250.000$ và $500.000\text{ đ}$. Có $800.000\text{ đ}$ xác nhận trong tháng `10/2026`, một khoản xác nhận lúc `00:00` ngày `01/12/2026` theo giờ nghiệp vụ và một khoản chờ đối soát trong tháng `11/2026`. | `TC-20`, `SM-06`, `E2E-01` |
+| **DI-08** | Báo cáo cư trú / cử tri | Tập nhân khẩu gồm người đủ 18 tuổi đúng ngày tham chiếu, người chưa đủ 18 tuổi và người thiếu ngày sinh. | `TC-22`, `AT-04`, `AT-05` |
+| **DI-09** | Phiếu đề xuất | Hộ `H1201` gửi đề xuất sửa hồ sơ kèm tệp PDF hợp lệ; BQT sửa trực tiếp cùng trường trên hồ sơ gốc sau lúc gửi để kiểm tra xung đột. | `TC-09`, `TC-10`, `AT-06`, `E2E-02` |
+| **DI-10** | Sao lưu & phục hồi local | Trước bản sao lưu `B1`: tạo phiếu cho `H1201` kèm tệp PDF `A`, lưu mã phiếu và `SHA-256(A)`. Sau `B1`: tạo căn thử và phiếu khác kèm tệp `B`. Phục hồi vào đích thử tách biệt trên local có CSDL và kho chứng từ trống. | `TC-25`, `AT-04`–`AT-06`, `E2E-03` |
+| **DI-11** | Quy mô mẫu local | Bổ sung 500 căn hộ và 500 hộ hoạt động (`HS0001`–`HS0500`), diện tích $80\text{ m}^2$ trên CSDL thử nghiệm local. | `TC-26`, `AT-07` |
+| **DI-12** | Lịch sử đơn giá | Phí quản lý mức $7.000\text{ đ/m}^2$ đã dùng phát hành hóa đơn tháng `12/2026` cho `H1201`; sau đó ghi nhận mức mới $8.000\text{ đ/m}^2$ từ `16/12/2026` (kết thúc mức cũ `15/12/2026`) trên cùng loại phí; tháng `01/2027` chưa có hóa đơn. | `TC-11`, `TC-12` |
+| **DI-13** | Thu đồng thời trên local | Hóa đơn `DO-03` đã nộp $200.000\text{ đ}$, còn $398.500\text{ đ}$; hai phiên thủ quỹ độc lập gửi đồng thời hai yêu cầu thu tiền mặt trên cùng hóa đơn: biến thể 1 ($150.000\text{ đ}$ và $200.000\text{ đ}$), biến thể 2 ($300.000\text{ đ}$ và $300.000\text{ đ}$). | `TC-17` |
+| **DI-14** | Chốt kỳ & thu bù | Kỳ thử có hóa đơn `DO-03` ($598.500\text{ đ}$, đã nộp $200.000\text{ đ}$) và một khoản chuyển khoản $50.000\text{ đ}$ đang chờ. Thử chốt khi còn khoản chờ, từ chối khoản chờ, chốt kỳ rồi thu bù $100.000\text{ đ}$. | `TC-19`, `AT-03`, `AT-05` |
+| **DI-15** | *(Ngoài phạm vi local — môi trường bàn giao)* | Bản triển khai có HTTPS, MySQL qua TLS, bộ tải 1.000 hộ, lịch sử 5 năm, 200 phiên đồng thời, UAT/SUS, RPO/RTO và theo dõi uptime 7 ngày. Không coi là điều kiện bắt buộc của lượt kiểm thử local. | `TC-27`, `TC-28` *(chờ bàn giao)* |
+
+---
+
+## 3. Dữ liệu đầu ra chuẩn để đối chiếu (`DO-01` – `DO-10`)
+
+| Mã | Hạng mục đối chiếu | Giá trị và trạng thái chuẩn kỳ vọng |
+| --- | --- | --- |
+| **DO-01** | Đăng ký & phê duyệt | Trạng thái chuyển từ `PENDING` $\rightarrow$ `ACTIVE`; hiển thị menu đúng theo vai trò và phạm vi hộ được gán. |
+| **DO-02** | Phí quản lý căn `1201` | $85,50 \times 7.000 = \mathbf{598.500\text{ đ}}$ (`598500.00`). |
+| **DO-03** | Thu một phần | Sau xác nhận $200.000\text{ đ}$: đã nộp **$\mathbf{200.000\text{ đ}}$**, còn nợ **$\mathbf{398.500\text{ đ}}$**, trạng thái hóa đơn một phần (`PARTIAL`). |
+| **DO-04** | Tổng quỹ tháng `11/2026` | **$\mathbf{2.450.000\text{ đ}}$** trên cả bộ lọc một tháng, bộ lọc khoảng `11/2026–11/2026` và CSV; loại trừ khoản tháng `10/2026`, mốc `00:00` ngày `01/12` và khoản chờ đối soát. |
+| **DO-05** | CSV báo cáo tài chính | `UTF-8` có `BOM`, nhãn kỳ đúng, gồm phí bắt buộc, quỹ tự nguyện và hộ còn nợ; số liệu khớp màn hình với cùng bộ lọc. |
+| **DO-06** | Lô nhập mẫu | Khớp số dòng hợp lệ và lỗi; xác nhận nhập lưu đúng dòng hợp lệ và ghi một mục lịch sử nhập. |
+| **DO-07** | Báo cáo cư trú / cử tri | Liệt kê người đủ tuổi theo ngày tham chiếu, đánh dấu trường hợp thiếu ngày sinh cần xác minh và che trường nhạy cảm khi loại báo cáo yêu cầu. |
+| **DO-08** | Phục hồi bản sao `B1` | Trên đích phục hồi, phiếu trước `B1` mở/tải được tệp `A` khớp `SHA-256(A)`; căn và phiếu phát sinh sau `B1` không có trong dữ liệu phục hồi. |
+| **DO-09** | Giá theo kỳ sau điều chỉnh | Hóa đơn tháng `12` đã phát hành giữ **$7.000\text{ đ/m}^2$** và **$\mathbf{598.500\text{ đ}}$**; hóa đơn tháng `01` mới dùng **$8.000\text{ đ/m}^2$** và **$\mathbf{684.000\text{ đ}}$**. |
+| **DO-10** | Bản chốt & thu bù | Bản chốt giữ **$\mathbf{598.500\text{ đ}}$ phải thu**, **$\mathbf{200.000\text{ đ}}$ đã thu** và **$\mathbf{398.500\text{ đ}}$ còn nợ**; sau thu bù $100.000\text{ đ}$, hóa đơn còn **$\mathbf{298.500\text{ đ}}$** và đã thu hiện hành là **$\mathbf{300.000\text{ đ}}$**. |
+
+### Giá trị đối chiếu bổ sung cho hai biến thể thu đồng thời (`DI-13`)
+* **Biến thể 1 ($150.000\text{ đ}$ + $200.000\text{ đ}$):** Hai giao dịch xác nhận và hai biên lai; đã thu **$\mathbf{550.000\text{ đ}}$**, còn **$\mathbf{48.500\text{ đ}}$**.
+* **Biến thể 2 ($300.000\text{ đ}$ + $300.000\text{ đ}$):** Một giao dịch $300.000\text{ đ}$ có biên lai, yêu cầu còn lại bị từ chối theo dư nợ tại thời điểm ghi; đã thu **$\mathbf{500.000\text{ đ}}$**, còn **$\mathbf{98.500\text{ đ}}$**.
+
+---
+
+## 4. Sai lệch đã xác nhận trên mã nguồn nền (`2cc07a7` – local)
+
+| Mã lỗi | Ca liên quan | Thành phần / Luồng | Hiện trạng trên `2cc07a7` | Hành vi chuẩn kỳ vọng sau khi sửa |
+| --- | --- | --- | --- | --- |
+| **BM-01** | `TC-20`, `SM-06`, `E2E-01` | Báo cáo thống kê quỹ theo tháng (`report_service.py`) | Lọc một tháng cộng gộp cả $800.000\text{ đ}$ của tháng `10/2026` (ra `3.250.000 đ` thay vì `2.450.000 đ`). | Màn hình và CSV cho cùng **$\mathbf{2.450.000\text{ đ}}$** (`DO-04`) ở cả hai cách lọc tháng `11/2026`. |
+| **BM-02** | `TC-12`, `E2E-01` | Xem trước / lập kỳ (`billing_service.py`) | Chỉ lọc trạng thái hoạt động, chưa lọc ngày hiệu lực nên chưa loại khoản có hiệu lực ở kỳ sau (`2027-01-01`). | Chỉ áp dụng khoản thu có hiệu lực bao phủ kỳ được chọn. |
+| **BM-03** | `TC-17` | Ghi nhận thu phí (`billing_service.py` / API thu) | Kiểm tra hóa đơn cùng hộ nhưng chưa chặn khi loại phí khai báo không khớp loại phí trên hóa đơn. | Từ chối yêu cầu lệch loại phí, giữ nguyên hóa đơn, giao dịch và biên lai. |
