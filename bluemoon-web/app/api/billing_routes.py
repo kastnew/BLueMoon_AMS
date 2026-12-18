@@ -50,6 +50,23 @@ async def api_delete_fee_category(request: Request) -> JSONResponse:
 
 
 @handle_errors
+async def api_list_fee_prices(request: Request) -> JSONResponse:
+    user = get_current_user(request)
+    fee_id = int(request.path_params["id"])
+    items = billing_service.list_fee_prices(user, fee_id)
+    return JSONResponse({"items": items})
+
+
+@handle_errors
+async def api_schedule_fee_price(request: Request) -> JSONResponse:
+    user = get_current_user(request)
+    fee_id = int(request.path_params["id"])
+    data = await read_json_body(request)
+    price = billing_service.schedule_fee_price(user, fee_id, data)
+    return JSONResponse({"price": price, "message": "Đã lên lịch đơn giá mới."}, status_code=201)
+
+
+@handle_errors
 async def api_preview_billing(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
@@ -208,6 +225,8 @@ routes = [
     Route("/api/fee-categories", api_create_fee_category, methods=["POST"]),
     Route("/api/fee-categories/{id:int}", api_update_fee_category, methods=["PUT"]),
     Route("/api/fee-categories/{id:int}", api_delete_fee_category, methods=["DELETE"]),
+    Route("/api/fee-categories/{id:int}/prices", api_list_fee_prices, methods=["GET"]),
+    Route("/api/fee-categories/{id:int}/prices", api_schedule_fee_price, methods=["POST"]),
     Route("/api/billing/preview", api_preview_billing, methods=["POST"]),
     Route("/api/billing/issue", api_issue_billing, methods=["POST"]),
     Route("/api/invoices", api_list_invoices, methods=["GET"]),

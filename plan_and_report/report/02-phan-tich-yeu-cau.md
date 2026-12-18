@@ -259,7 +259,7 @@ flowchart TD
 | BR-01 | Dữ liệu nghiệp vụ chỉ truy cập sau xác thực. Quyền và phạm vi hộ được kiểm tra ở phía máy chủ |
 | BR-02 | Mã căn và mã hộ duy nhất. Tầng 1–30, diện tích dương. Tại một thời điểm một căn có tối đa một hộ đang hoạt động theo quy tắc nghiệp vụ |
 | BR-03 | CCCD nếu được khai có 12 chữ số và duy nhất. Luồng tạo/cập nhật yêu cầu CCCD từ đủ 14 tuổi. Tạm trú/tạm vắng kiểm tra khoảng ngày của cùng nhân khẩu |
-| BR-04 | Khi lập kỳ, hệ thống chỉ chọn khoản phí bắt buộc đang hoạt động và có đơn giá áp dụng cho kỳ thu đã chọn. Phí kỳ bằng diện tích nhân đơn giá, làm tròn nửa lên đến hai chữ số thập phân. Mức tham chiếu trong đề là 2.500–16.500 đ/m²/tháng cho phí dịch vụ và từ 7.000 đ/m² cho phí quản lý |
+| BR-04 | Khi lập kỳ, hệ thống chỉ chọn khoản phí bắt buộc đang hoạt động và có đơn giá áp dụng cho kỳ thu đã chọn. Với kỳ chưa lập, lấy mức giá tại ngày đầu tiên khoản thu có hiệu lực trong tháng để tính cho cả kỳ. Phí kỳ bằng diện tích nhân đơn giá, làm tròn nửa lên đến hai chữ số thập phân. Mức tham chiếu trong đề là 2.500–16.500 đ/m²/tháng cho phí dịch vụ và từ 7.000 đ/m² cho phí quản lý |
 | BR-05 | Mỗi bộ hộ–loại phí–kỳ có tối đa một hóa đơn. Hóa đơn lưu diện tích và đơn giá lúc phát hành. Nợ kỳ trước được hiển thị để tham chiếu và chỉ được tính vào dư nợ của hóa đơn phát sinh |
 | BR-06 | Thu phí bắt buộc phải tham chiếu hóa đơn của đúng hộ và đúng loại phí. Số thu dương và tối đa bằng dư nợ tại lúc xác nhận. Giao dịch thu, cập nhật hóa đơn, nhật ký và thông báo phải được ghi đồng thời hoặc hoàn tác cùng nhau |
 | BR-07 | Quỹ tự nguyện ghi số thực thu theo đợt và giữ riêng với công nợ bắt buộc. Tổng thu quỹ chỉ bao gồm giao dịch đã xác nhận có ngày ghi nhận thuộc kỳ đã chọn. Bộ lọc một tháng và khoảng có cùng tháng đầu, tháng cuối phải cho kết quả bằng nhau trên màn hình và tệp xuất |
@@ -366,7 +366,7 @@ flowchart TD
 | Dữ liệu | Tên, `BAT_BUOC_DIEN_TICH` hoặc `TU_NGUYEN`, đơn giá, ngày bắt đầu/kết thúc và ngày hạn |
 | Luồng chính | 1. BQT chọn loại. 2. Nhập thông tin và xác nhận. 3. Hệ thống kiểm tra, ghi danh mục và audit |
 | Luồng thay thế | Báo lỗi ngày, loại hoặc đơn giá sai. Mức giá đã có hóa đơn được bảo vệ trước thao tác sửa hồi tố |
-| Hậu điều kiện | Khoản thu dùng cho kỳ phù hợp hoặc khoản đóng góp của đợt |
+| Hậu điều kiện | Khoản thu dùng cho kỳ phù hợp hoặc khoản đóng góp của đợt. Mỗi mức giá phí bắt buộc lưu khoảng hiệu lực trên cùng danh mục. BQT lên lịch giá mới từ một ngày trong tương lai và trong thời gian hiệu lực của khoản thu. Mức trước đó kết thúc vào ngày liền trước mốc mới. |
 
 ### 3.12 UC011 – Tính phí và phát hành khoản phải thu
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.dao.base_dao import execute_insert, execute_write, fetch_all, fetch_one, fetch_scalar
+from app.db.database import MySQLConnectionAdapter
 
 
 def list_fee_categories(conn: Any, where_sql: str, params: list[Any]) -> list[dict[str, Any]]:
@@ -22,8 +23,39 @@ def list_fee_categories(conn: Any, where_sql: str, params: list[Any]) -> list[di
     )
 
 
-def find_fee_category_by_id(conn: Any, fee_id: int) -> dict[str, Any] | None:
-    return fetch_one(conn, "SELECT * FROM fee_categories WHERE id = ?", (fee_id,))
+def find_fee_category_by_id(conn: Any, fee_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
+    # SQLite đã khóa lượt ghi bằng BEGIN IMMEDIATE trong transaction().
+    lock = " FOR UPDATE" if for_update and isinstance(conn, MySQLConnectionAdapter) else ""
+    return fetch_one(conn, f"SELECT * FROM fee_categories WHERE id = ?{lock}", (fee_id,))
+
+
+def list_fee_prices(conn: Any, fee_id: int) -> list[dict[str, Any]]:
+    return fetch_all(
+        conn,
+        "SELECT * FROM fee_category_prices WHERE fee_category_id = ? ORDER BY start_date",
+        (fee_id,),
+    )
+
+
+def insert_fee_price(
+    conn: Any, fee_id: int, unit_price: str, start_date: str, end_date: str | None,
+) -> None:
+    execute_write(
+        conn,
+        """
+        INSERT INTO fee_category_prices (fee_category_id, unit_price, start_date, end_date)
+        VALUES (?, ?, ?, ?)
+        """,
+        (fee_id, unit_price, start_date, end_date),
+    )
+
+
+def update_fee_price_end(conn: Any, fee_id: int, start_date: str, end_date: str | None) -> None:
+    execute_write(
+        conn,
+        "UPDATE fee_category_prices SET end_date = ? WHERE fee_category_id = ? AND start_date = ?",
+        (end_date, fee_id, start_date),
+    )
 
 
 def insert_invoice(

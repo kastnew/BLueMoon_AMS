@@ -208,6 +208,21 @@ def _apply_sqlite_migrations(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_res_id_hash_uq ON residents(id_number_hash)")
 
 
+def backfill_fee_category_prices(conn: Any) -> None:
+    """Tạo mốc giá ban đầu cho khoản phí bắt buộc chưa có lịch sử."""
+    conn.execute(
+        """
+        INSERT INTO fee_category_prices (fee_category_id, unit_price, start_date, end_date)
+        SELECT fc.id, fc.unit_price, fc.start_date, fc.end_date
+        FROM fee_categories fc
+        WHERE fc.type = 'BAT_BUOC_DIEN_TICH'
+          AND NOT EXISTS (
+              SELECT 1 FROM fee_category_prices p WHERE p.fee_category_id = fc.id
+          )
+        """
+    )
+
+
 def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
     if db_path is None and get_db_backend() == "mysql":
         schema_sql = SCHEMA_MYSQL_PATH.read_text(encoding="utf-8")
@@ -220,8 +235,9 @@ def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
             for statement in schema_sql.split(";"):
                 if statement.strip():
                     conn.execute(statement)
-            if seed_data:
-                with transaction(conn):
+            with transaction(conn):
+                backfill_fee_category_prices(conn)
+                if seed_data:
                     count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
                     if count == 0:
                         from app.db.seed import seed_database
@@ -235,6 +251,8 @@ def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
         _apply_sqlite_migrations(conn)
         # Bật WAL mode cho hiệu năng đọc/ghi đồng thời (NFR-01)
         conn.execute("PRAGMA journal_mode = WAL;")
+        with transaction(conn):
+            backfill_fee_category_prices(conn)
         if seed_data:
             count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             if count == 0:
