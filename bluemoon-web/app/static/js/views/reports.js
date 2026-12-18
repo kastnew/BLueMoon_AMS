@@ -235,6 +235,7 @@ export async function renderReportsView(container, { user }) {
       }
       setInlineError(filterErrorEl, "");
       setFinBusy(true);
+      lastLoadedFilterKey = "";
       contentEl.innerHTML = `<div class="empty-state" data-loading-state="financial">Đang tải thống kê tài chính...</div>`;
 
       try {
