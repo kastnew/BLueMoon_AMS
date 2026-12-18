@@ -166,6 +166,18 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 - **Chống lặp chuyển hướng 401:** hủy phiên máy chủ từ tab khác rồi mở `#billing` phát sinh 3 yêu cầu 401 đồng thời (`/api/invoices`, `/api/payments`, `/api/fee-categories`); SPA chuyển về `#auth-view` một lần với đúng **1** thông báo hết phiên, đăng nhập lại hoạt động bình thường.
 - **Lỗi mạng và nút thử lại:** khi dừng máy chủ và chuyển sang `#billing`, màn hình hiển thị banner lỗi kết nối (`[data-error-type="network"]`) kèm nút `Thử lại`; sau khi khởi động lại máy chủ và nhấn `Thử lại`, `#billing` tải thành công với 0 lỗi console chưa xử lý.
 
+#### Kiểm thử giao diện PL-13 theo TC-05–07 và 3 vai trò (18/12/2026 · nhánh `work/ngan/ui-core` trên nền `03cfe1d`, SQLite demo)
+
+- **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`).
+- **Khảo sát 3 vai trò và hiển thị CCCD (`http://127.0.0.1:8013/#households`, DB seed sạch, 0 lỗi console chưa xử lý):**
+  - **Cư dân (`cudan1201`):** hiển thị khung hộ `H1201` (4 nhân khẩu, CCCD đầy đủ của hộ mình, nút `#res-req-change-btn`), không có tab quản trị.
+  - **Thủ quỹ (`thuquy`):** chỉ có 4 tab tra cứu (ẩn `Nhập dữ liệu CSV`), banner chế độ chỉ xem theo Nghị định 13/2023/NĐ-CP, ẩn các nút thêm/sửa/ngừng; cột `Số CCCD (đã ẩn)` ở tab `Nhân khẩu` và modal `Chi tiết` hộ (`H0501`, `H1201`) hiển thị đúng CCCD đã che (`********5011`, `********0001`).
+  - **BQT (`admin_bqt`):** hiển thị đủ 5 tab và các nút thao tác; tab `Nhân khẩu` hiển thị CCCD đầy đủ (12 số) đúng dữ liệu API.
+- **Phân trang, trạng thái rỗng/tải và giữ bộ lọc khi thử lại (`admin_bqt`):**
+  - **Phân trang:** trang 1 hiển thị 12/15 hộ (`1–12`), chuyển trang 2 hiển thị 3/15 hộ (`H2001`, `H2404`, `H3001`).
+  - **Trạng thái rỗng có lọc:** nhập `KHONGTONGTAI999` hiển thị `[data-empty-state="households"][data-filtered="true"]` và nút `Xóa bộ lọc`; nhấn `Xóa bộ lọc` khôi phục 15 hộ.
+  - **Giữ từ khóa/bộ lọc khi lỗi mạng và thử lại:** đặt `#hh-search = H12` và `#hh-status = ACTIVE`, dừng máy chủ và nhấn `Enter` để tải lại → hiển thị `[data-error-type="network"]` kèm `#hh-retry-btn`, giữ nguyên `H12` và `ACTIVE`; bật lại máy chủ và nhấn `Thử lại` → tải lại đúng 3 hộ (`H1201`, `H1202`, `H1205`). Các tab `Căn hộ` và `Tạm trú / Tạm vắng` tải ổn định.
+
 #### Phạm vi bằng chứng theo mã ca
 
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
