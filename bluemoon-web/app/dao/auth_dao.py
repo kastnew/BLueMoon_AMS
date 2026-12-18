@@ -6,6 +6,7 @@ from typing import Any
 
 from app.core.crypto import decrypt_field
 from app.dao.base_dao import execute_insert, execute_write, fetch_all, fetch_one, fetch_scalar
+from app.db.database import MySQLConnectionAdapter
 
 
 def _decrypt_user(row: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -114,11 +115,12 @@ def update_user_password(conn: Any, user_id: int, new_hash: str) -> None:
 
 
 def revoke_session_jti(conn: Any, jti: str, revoked_at: str) -> None:
-    execute_write(
-        conn,
-        "INSERT OR IGNORE INTO revoked_sessions (jti, revoked_at) VALUES (?, ?)",
-        (jti, revoked_at),
+    sql = (
+        "INSERT IGNORE INTO revoked_sessions (jti, revoked_at) VALUES (?, ?)"
+        if isinstance(conn, MySQLConnectionAdapter)
+        else "INSERT OR IGNORE INTO revoked_sessions (jti, revoked_at) VALUES (?, ?)"
     )
+    execute_write(conn, sql, (jti, revoked_at))
 
 
 def is_session_jti_revoked(conn: Any, jti: str) -> bool:
