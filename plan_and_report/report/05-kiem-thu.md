@@ -209,6 +209,16 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
   - **Trạng thái rỗng có lọc:** nhập `KHONGTONGTAI999` hiển thị `[data-empty-state="households"][data-filtered="true"]` và nút `Xóa bộ lọc`; nhấn `Xóa bộ lọc` khôi phục 15 hộ.
   - **Giữ từ khóa/bộ lọc khi lỗi mạng và thử lại:** đặt `#hh-search = H12` và `#hh-status = ACTIVE`, dừng máy chủ và nhấn `Enter` để tải lại → hiển thị `[data-error-type="network"]` kèm `#hh-retry-btn`, giữ nguyên `H12` và `ACTIVE`; bật lại máy chủ và nhấn `Thử lại` → tải lại đúng 3 hộ (`H1201`, `H1202`, `H1205`). Các tab `Căn hộ` và `Tạm trú / Tạm vắng` tải ổn định.
 
+#### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
+
+- **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).
+- **Đối chiếu màn hình và CSV trên trình duyệt (`http://127.0.0.1:8012/#reports`, tài khoản `thuquy`, DB seed sạch, 0 lỗi console chưa xử lý):**
+  - **Chế độ một tháng (`2026-11`):** màn hình và tệp `bao_cao_tai_chinh_2026-11.csv` cùng cho phải thu bắt buộc **18.128.500 đ**, đã thu **11.490.000 đ**, còn nợ **6.638.500 đ** (15 dòng nợ) và tổng quỹ tự nguyện **2.450.000 đ**.
+  - **Chế độ khoảng một tháng (`2026-11`–`2026-11`):** màn hình và tệp `bao_cao_tai_chinh_2026-11_to_2026-11.csv` khớp hoàn toàn với bộ lọc một tháng (**2.450.000 đ** quỹ tự nguyện và cùng các tổng bắt buộc).
+  - **Chế độ khoảng nhiều tháng (`2026-10`–`2026-11`):** màn hình và tệp `bao_cao_tai_chinh_2026-10_to_2026-11.csv` cùng cho **36.257.000 đ** / **27.491.500 đ** / **8.765.500 đ** (19 dòng nợ) và quỹ tự nguyện **3.250.000 đ**.
+  - **Khoảng đảo (`2026-12`–`2026-10`):** cả nút `Xem thống kê` và `Xuất CSV đầy đủ` đều báo lỗi `Từ kỳ không được sau Đến kỳ.` ở `#fin-filter-error` và không kích hoạt tải tệp.
+  - **Trạng thái tải và lỗi mạng:** khi dừng máy chủ và nhấn `Xem thống kê`, vùng báo cáo hiển thị banner lỗi mạng (`[data-error-type="network"]`) kèm nút `Thử lại`; sau khi khởi động lại máy chủ và nhấn `Thử lại`, số liệu tháng 11 (`2.450.000 đ`) tải lại bình thường.
+
 #### Phạm vi bằng chứng theo mã ca
 
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
