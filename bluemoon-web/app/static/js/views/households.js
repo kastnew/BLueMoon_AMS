@@ -2,11 +2,10 @@
  * Màn hình Quản lý Căn hộ, Hộ gia đình, Nhân khẩu, Tạm trú/Tạm vắng & Nhập CSV (UC005 - UC007)
  */
 
-import { apiRequest, buildQuery, downloadFile } from "../api.js";
+import { apiRequest, buildQuery, downloadFile, isNetworkError } from "../api.js";
 import {
   clearFormErrors,
   closeModal,
-  debounce,
   escapeHtml,
   formatArea,
   formatDate,
@@ -17,6 +16,72 @@ import {
   showFormError,
   showToast,
 } from "../utils.js";
+
+function renderInlineErrorBanner(el, err, { title, fallbackMessage, retryId, onRetry }) {
+  if (!el) return;
+  const network = isNetworkError(err);
+  const heading = network ? "Mất kết nối tới máy chủ" : title;
+  const message = err?.message || fallbackMessage;
+  el.hidden = false;
+  el.dataset.errorType = network ? "network" : "request";
+  el.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+      <div>
+        <strong>${escapeHtml(heading)}</strong>
+        <div>${escapeHtml(message)}</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="${retryId}" data-retry-list>Thử lại</button>
+    </div>
+  `;
+  const retryBtn = document.getElementById(retryId);
+  if (retryBtn) {
+    retryBtn.onclick = () => {
+      retryBtn.disabled = true;
+      retryBtn.textContent = "Đang thử lại...";
+      onRetry();
+    };
+  }
+}
+
+function clearInlineErrorBanner(el) {
+  if (!el) return;
+  el.hidden = true;
+  el.innerHTML = "";
+  el.removeAttribute("data-error-type");
+}
+
+function renderEmptyTableRow({ colSpan, stateName, emptyMessage, filteredEmptyMessage, hasFilters, onClearFilters }) {
+  const msg = hasFilters ? filteredEmptyMessage : emptyMessage;
+  return `
+    <tr data-empty-state="${stateName}" data-filtered="${hasFilters ? "true" : "false"}">
+      <td colspan="${colSpan}" class="empty-state">
+        <div>${escapeHtml(msg)}</div>
+        ${
+          hasFilters && typeof onClearFilters === "function"
+            ? `<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;" data-clear-filters="${stateName}">Xóa bộ lọc</button>`
+            : ""
+        }
+      </td>
+    </tr>
+  `;
+}
+
+function bindSearchInput(inputEl, onTrigger) {
+  if (!inputEl) return;
+  let timer = null;
+  inputEl.addEventListener("input", (e) => {
+    clearTimeout(timer);
+    const val = e.target.value;
+    timer = setTimeout(() => onTrigger(val), 260);
+  });
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      clearTimeout(timer);
+      onTrigger(e.target.value);
+    }
+  });
+}
 
 export async function renderHouseholdsView(container, { user, navigate }) {
   if (user.role === "CU_DAN") {
@@ -30,8 +95,9 @@ export async function renderHouseholdsView(container, { user, navigate }) {
     hh: { keyword: "", status: "", page: 1 },
     apt: { keyword: "", status: "", page: 1 },
     res: { keyword: "", status: "", page: 1 },
-    rec: { keyword: "", type: "", page: 1 },
+    rec: { keyword: "", type: "", validity: "", page: 1 },
   };
+  const requestSeq = { hh: 0, apt: 0, res: 0, rec: 0, imp: 0 };
 
   container.innerHTML = `
     <div class="tabs-bar" role="tablist">
@@ -74,11 +140,11 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         <div class="toolbar">
           <div class="toolbar-filters">
             <div class="form-group" style="min-width:250px;">
-              <label>Tìm kiếm hộ / căn hộ / chủ hộ / CCCD</label>
+              <label for="hh-search">Tìm kiếm hộ / căn hộ / chủ hộ / CCCD</label>
               <input type="text" id="hh-search" value="${escapeHtml(viewState.hh.keyword)}" placeholder="Nhập mã hộ, số căn hộ, tên, CCCD..." />
             </div>
             <div class="form-group" style="min-width:160px;">
-              <label>Trạng thái</label>
+              <label for="hh-status">Trạng thái</label>
               <select id="hh-status">
                 <option value="">Tất cả</option>
                 <option value="ACTIVE" ${viewState.hh.status === "ACTIVE" ? "selected" : ""}>Hoạt động</option>
@@ -91,6 +157,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             ${isAdmin ? `<button type="button" class="btn btn-primary" id="hh-add-btn">+ Thêm hộ gia đình</button>` : ""}
           </div>
         </div>
+        <div id="hh-error" class="banner banner-danger" role="alert" style="margin-bottom:12px;" hidden></div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -112,160 +179,221 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       </div>
     `;
 
-    async function loadData() {
-      const qs = buildQuery({ ...viewState.hh, page_size: 12 });
-      const res = await apiRequest(`/api/households${qs}`);
-      const tbody = document.getElementById("hh-tbody");
-      if (!res.items.length) {
-        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Không tìm thấy hộ gia đình phù hợp.</td></tr>`;
-      } else {
-        tbody.innerHTML = res.items
-          .map(
-            (h) => `
-          <tr>
-            <td class="mono fw-700">${escapeHtml(h.household_code)}</td>
-            <td>Căn <strong>${escapeHtml(h.apartment_number)}</strong> (Tầng ${h.floor})</td>
-            <td class="num">${formatArea(h.area)}</td>
-            <td>${escapeHtml(h.head_name || "Chưa gán chủ hộ")}</td>
-            <td>${escapeHtml(h.phone || "—")}</td>
-            <td class="num">${h.member_count} ${h.temp_resident_count ? `<span class="muted">(${h.temp_resident_count} tạm trú)</span>` : ""}</td>
-            <td>${renderBadge(h.status)}</td>
-            <td>
-              <div class="row-actions">
-                <button type="button" class="btn btn-outline btn-sm" data-hh-detail="${h.id}">Chi tiết</button>
-                ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-hh-edit="${h.id}">Sửa</button>` : ""}
-                ${isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-hh-del="${h.id}" data-hh-code="${escapeHtml(h.household_code)}">Ngừng</button>` : ""}
-              </div>
-            </td>
-          </tr>`
-          )
-          .join("");
-      }
+    const searchInput = document.getElementById("hh-search");
+    const statusSelect = document.getElementById("hh-status");
+    const errorEl = document.getElementById("hh-error");
+    const tbody = document.getElementById("hh-tbody");
+    const paginationEl = document.getElementById("hh-pagination");
 
-      tbody.querySelectorAll("[data-hh-detail]").forEach((btn) => {
-        btn.onclick = () => showHouseholdDetailModal(Number(btn.dataset.hhDetail));
-      });
-      tbody.querySelectorAll("[data-hh-edit]").forEach((btn) => {
-        btn.onclick = () => openHouseholdFormModal(Number(btn.dataset.hhEdit));
-      });
-      tbody.querySelectorAll("[data-hh-del]").forEach((btn) => {
-        btn.onclick = async () => {
-          const ok = await openConfirm({
-            title: "Ngừng hiệu lực hộ gia đình",
-            message: `Xác nhận ngừng hiệu lực / xóa hộ <strong>${escapeHtml(btn.dataset.hhCode)}</strong>? Nếu đã phát sinh hóa đơn hoặc nhân khẩu, hệ thống sẽ ngừng hiệu lực mềm để bảo toàn lịch sử.`,
-            danger: true,
-          });
-          if (!ok) return;
-          try {
-            const out = await apiRequest(`/api/households/${btn.dataset.hhDel}`, { method: "DELETE" });
-            showToast(out.message, "success");
-            loadData();
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        };
-      });
-
-      renderPagination(document.getElementById("hh-pagination"), {
-        page: res.page,
-        pageSize: res.page_size,
-        total: res.total,
-        onPageChange: (p) => {
-          viewState.hh.page = p;
-          loadData();
-        },
-      });
+    function clearHouseholdFilters() {
+      viewState.hh.keyword = "";
+      viewState.hh.status = "";
+      viewState.hh.page = 1;
+      searchInput.value = "";
+      statusSelect.value = "";
+      loadData();
     }
 
-    document.getElementById("hh-search").addEventListener(
-      "input",
-      debounce((e) => {
-        viewState.hh.keyword = e.target.value;
-        viewState.hh.page = 1;
-        loadData();
-      })
-    );
-    document.getElementById("hh-status").addEventListener("change", (e) => {
+    async function loadData() {
+      if (viewState.tab !== "households" || !document.getElementById("hh-tbody")) return;
+      const reqId = ++requestSeq.hh;
+      clearInlineErrorBanner(errorEl);
+      tbody.innerHTML = `<tr data-loading-state="households"><td colspan="8" class="empty-state">Đang tải danh sách hộ gia đình...</td></tr>`;
+
+      try {
+        const qs = buildQuery({ ...viewState.hh, page_size: 12 });
+        const res = await apiRequest(`/api/households${qs}`);
+        if (reqId !== requestSeq.hh || viewState.tab !== "households" || !document.getElementById("hh-tbody")) return;
+
+        if (res.total > 0 && res.items.length === 0 && viewState.hh.page > 1) {
+          viewState.hh.page = Math.max(1, Math.ceil(res.total / res.page_size));
+          await loadData();
+          return;
+        }
+
+        const hasFilters = Boolean(viewState.hh.keyword.trim() || viewState.hh.status);
+        if (!res.items.length) {
+          tbody.innerHTML = renderEmptyTableRow({
+            colSpan: 8,
+            stateName: "households",
+            emptyMessage: "Chưa có hộ gia đình nào trong hệ thống.",
+            filteredEmptyMessage: "Không tìm thấy hộ gia đình phù hợp với từ khóa hoặc bộ lọc.",
+            hasFilters,
+            onClearFilters: clearHouseholdFilters,
+          });
+          const clearBtn = tbody.querySelector('[data-clear-filters="households"]');
+          if (clearBtn) clearBtn.onclick = clearHouseholdFilters;
+        } else {
+          tbody.innerHTML = res.items
+            .map(
+              (h) => `
+            <tr>
+              <td class="mono fw-700">${escapeHtml(h.household_code)}</td>
+              <td>Căn <strong>${escapeHtml(h.apartment_number)}</strong> (Tầng ${h.floor})</td>
+              <td class="num">${formatArea(h.area)}</td>
+              <td>${escapeHtml(h.head_name || "Chưa gán chủ hộ")}</td>
+              <td>${escapeHtml(h.phone || "—")}</td>
+              <td class="num">${h.member_count} ${h.temp_resident_count ? `<span class="muted">(${h.temp_resident_count} tạm trú)</span>` : ""}</td>
+              <td>${renderBadge(h.status)}</td>
+              <td>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-outline btn-sm" data-hh-detail="${h.id}">Chi tiết</button>
+                  ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-hh-edit="${h.id}">Sửa</button>` : ""}
+                  ${isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-hh-del="${h.id}" data-hh-code="${escapeHtml(h.household_code)}">Ngừng</button>` : ""}
+                </div>
+              </td>
+            </tr>`
+            )
+            .join("");
+        }
+
+        tbody.querySelectorAll("[data-hh-detail]").forEach((btn) => {
+          btn.onclick = () => showHouseholdDetailModal(Number(btn.dataset.hhDetail));
+        });
+        tbody.querySelectorAll("[data-hh-edit]").forEach((btn) => {
+          btn.onclick = () => openHouseholdFormModal(Number(btn.dataset.hhEdit));
+        });
+        tbody.querySelectorAll("[data-hh-del]").forEach((btn) => {
+          btn.onclick = async () => {
+            const ok = await openConfirm({
+              title: "Ngừng hiệu lực hộ gia đình",
+              message: `Xác nhận ngừng hiệu lực / xóa hộ <strong>${escapeHtml(btn.dataset.hhCode)}</strong>? Nếu đã phát sinh hóa đơn hoặc nhân khẩu, hệ thống sẽ ngừng hiệu lực mềm để bảo toàn lịch sử.`,
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              const out = await apiRequest(`/api/households/${btn.dataset.hhDel}`, { method: "DELETE" });
+              showToast(out.message, "success");
+              loadData();
+            } catch (err) {
+              if (err && err.status === 401) return;
+              showToast(err.message, "error");
+            }
+          };
+        });
+
+        renderPagination(paginationEl, {
+          page: res.page,
+          pageSize: res.page_size,
+          total: res.total,
+          onPageChange: (p) => {
+            viewState.hh.page = p;
+            loadData();
+          },
+        });
+      } catch (err) {
+        if (reqId !== requestSeq.hh || viewState.tab !== "households" || !document.getElementById("hh-tbody")) return;
+        if (err && err.status === 401) return;
+        tbody.innerHTML = `<tr data-error-state="households"><td colspan="8" class="empty-state">Không thể tải danh sách hộ gia đình.</td></tr>`;
+        paginationEl.innerHTML = "";
+        renderInlineErrorBanner(errorEl, err, {
+          title: "Không thể tải danh sách hộ gia đình",
+          fallbackMessage: "Đã xảy ra lỗi khi tải dữ liệu hộ gia đình.",
+          retryId: "hh-retry-btn",
+          onRetry: loadData,
+        });
+      }
+    }
+
+    bindSearchInput(searchInput, (val) => {
+      viewState.hh.keyword = val;
+      viewState.hh.page = 1;
+      loadData();
+    });
+    statusSelect.addEventListener("change", (e) => {
       viewState.hh.status = e.target.value;
       viewState.hh.page = 1;
       loadData();
     });
     const addBtn = document.getElementById("hh-add-btn");
-    if (addBtn) addBtn.onclick = () => openHouseholdFormModal(null);
+    if (addBtn) addBtn.onclick = () => openHouseholdFormModal(null, loadData);
 
     await loadData();
   }
 
   async function showHouseholdDetailModal(hhId) {
-    const res = await apiRequest(`/api/households/${hhId}`);
-    const hh = res.household;
-    openModal({
-      title: `Hồ sơ Hộ ${hh.household_code} — Căn hộ ${hh.apartment_number}`,
-      bodyHtml: `
-        <div class="banner banner-info" style="margin-bottom:14px;">
-          <div><strong>Căn hộ ${escapeHtml(hh.apartment_number)}</strong> • Tầng ${hh.floor} • Diện tích: <strong>${formatArea(hh.area)} m²</strong></div>
-          <div>Chủ hộ: <strong>${escapeHtml(hh.head_name || "Chưa gán")}</strong> • SĐT: ${escapeHtml(hh.phone || "—")} • Trạng thái: ${renderBadge(hh.status)}</div>
-        </div>
-        <h4 style="margin:0 0 8px;">Danh sách nhân khẩu (${hh.members.length})</h4>
-        <div class="table-wrap" style="margin-bottom:14px;">
-          <table>
-            <thead><tr><th>Họ tên</th><th>Ngày sinh</th><th>Giới tính</th><th>CCCD</th><th>Quan hệ</th><th>Cư trú</th></tr></thead>
-            <tbody>
-              ${
-                hh.members.length
-                  ? hh.members
-                      .map(
-                        (m) => `<tr>
-                          <td class="fw-600">${escapeHtml(m.full_name)}</td>
-                          <td>${formatDate(m.date_of_birth)}</td>
-                          <td>${escapeHtml(m.gender || "—")}</td>
-                          <td class="mono">${escapeHtml(m.id_number || "—")}</td>
-                          <td>${escapeHtml(m.relationship || "—")}</td>
-                          <td>${renderBadge(m.status)}</td>
-                        </tr>`
-                      )
-                      .join("")
-                  : `<tr><td colspan="6" class="empty-state">Chưa có nhân khẩu.</td></tr>`
-              }
-            </tbody>
-          </table>
-        </div>
-        <h4 style="margin:0 0 8px;">Lịch sử tạm trú / tạm vắng / biến động</h4>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Nhân khẩu</th><th>Loại</th><th>Từ ngày</th><th>Đến ngày</th><th>Lý do</th></tr></thead>
-            <tbody>
-              ${
-                hh.residence_records.length
-                  ? hh.residence_records
-                      .map(
-                        (rec) => `<tr>
-                          <td>${escapeHtml(rec.resident_name)}</td>
-                          <td>${renderBadge(rec.type)}</td>
-                          <td>${formatDate(rec.from_date)}</td>
-                          <td>${formatDate(rec.to_date)}</td>
-                          <td>${escapeHtml(rec.reason || "—")}</td>
-                        </tr>`
-                      )
-                      .join("")
-                  : `<tr><td colspan="5" class="empty-state">Chưa có biến động cư trú.</td></tr>`
-              }
-            </tbody>
-          </table>
-        </div>
-      `,
-      footerHtml: `<button type="button" class="btn btn-primary" id="hh-det-close">Đóng</button>`,
-    });
-    document.getElementById("hh-det-close").onclick = closeModal;
+    try {
+      const res = await apiRequest(`/api/households/${hhId}`);
+      const hh = res.household;
+      openModal({
+        title: `Hồ sơ Hộ ${hh.household_code} — Căn hộ ${hh.apartment_number}`,
+        bodyHtml: `
+          <div class="banner banner-info" style="margin-bottom:14px;">
+            <div><strong>Căn hộ ${escapeHtml(hh.apartment_number)}</strong> • Tầng ${hh.floor} • Diện tích: <strong>${formatArea(hh.area)} m²</strong></div>
+            <div>Chủ hộ: <strong>${escapeHtml(hh.head_name || "Chưa gán")}</strong> • SĐT: ${escapeHtml(hh.phone || "—")} • Trạng thái: ${renderBadge(hh.status)}</div>
+          </div>
+          <h4 style="margin:0 0 8px;">Danh sách nhân khẩu (${hh.members.length})</h4>
+          <div class="table-wrap" style="margin-bottom:14px;">
+            <table>
+              <thead><tr><th>Họ tên</th><th>Ngày sinh</th><th>Giới tính</th><th>${isAdmin ? "CCCD" : "CCCD (đã ẩn)"}</th><th>Quan hệ</th><th>Cư trú</th></tr></thead>
+              <tbody>
+                ${
+                  hh.members.length
+                    ? hh.members
+                        .map(
+                          (m) => `<tr>
+                            <td class="fw-600">${escapeHtml(m.full_name)}</td>
+                            <td>${formatDate(m.date_of_birth)}</td>
+                            <td>${escapeHtml(m.gender || "—")}</td>
+                            <td class="mono">${escapeHtml(m.id_number || "—")}</td>
+                            <td>${escapeHtml(m.relationship || "—")}</td>
+                            <td>${renderBadge(m.status)}</td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="6" class="empty-state">Chưa có nhân khẩu.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+          <h4 style="margin:0 0 8px;">Lịch sử tạm trú / tạm vắng / biến động</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nhân khẩu</th><th>Loại</th><th>Từ ngày</th><th>Đến ngày</th><th>Lý do</th></tr></thead>
+              <tbody>
+                ${
+                  hh.residence_records.length
+                    ? hh.residence_records
+                        .map(
+                          (rec) => `<tr>
+                            <td>${escapeHtml(rec.resident_name)}</td>
+                            <td>${renderBadge(rec.type)}</td>
+                            <td>${formatDate(rec.from_date)}</td>
+                            <td>${formatDate(rec.to_date)}</td>
+                            <td>${escapeHtml(rec.reason || "—")}</td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="5" class="empty-state">Chưa có biến động cư trú.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+        `,
+        footerHtml: `<button type="button" class="btn btn-primary" id="hh-det-close">Đóng</button>`,
+      });
+      document.getElementById("hh-det-close").onclick = closeModal;
+    } catch (err) {
+      if (err && err.status === 401) return;
+      showToast(err.message || "Không thể tải chi tiết hộ gia đình.", "error");
+    }
   }
 
-  async function openHouseholdFormModal(hhId) {
+  async function openHouseholdFormModal(hhId, onSaved = null) {
     let existing = null;
-    if (hhId) {
-      const det = await apiRequest(`/api/households/${hhId}`);
-      existing = det.household;
+    let apts = null;
+    try {
+      if (hhId) {
+        const det = await apiRequest(`/api/households/${hhId}`);
+        existing = det.household;
+      }
+      apts = await apiRequest("/api/apartments?page_size=200");
+    } catch (err) {
+      if (err && err.status === 401) return;
+      showToast(err.message || "Không thể tải dữ liệu hộ gia đình.", "error");
+      return;
     }
-    const apts = await apiRequest("/api/apartments?page_size=200");
+
     const aptOptions = apts.items
       .filter((a) => a.status === "VACANT" || (existing && a.id === existing.apartment_id))
       .map(
@@ -350,8 +478,10 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         }
         closeModal();
         showToast("Đã lưu thông tin hộ gia đình.", "success");
-        renderHouseholdsTab();
+        if (typeof onSaved === "function") onSaved();
+        else renderHouseholdsTab();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
@@ -364,11 +494,11 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         <div class="toolbar">
           <div class="toolbar-filters">
             <div class="form-group" style="min-width:220px;">
-              <label>Tìm theo số căn hộ / mã hộ</label>
+              <label for="apt-search">Tìm theo số căn hộ / mã hộ</label>
               <input type="text" id="apt-search" value="${escapeHtml(viewState.apt.keyword)}" placeholder="Ví dụ: 1201, 1505..." />
             </div>
             <div class="form-group" style="min-width:150px;">
-              <label>Trạng thái</label>
+              <label for="apt-status">Trạng thái</label>
               <select id="apt-status">
                 <option value="">Tất cả</option>
                 <option value="OCCUPIED" ${viewState.apt.status === "OCCUPIED" ? "selected" : ""}>Đang ở</option>
@@ -381,6 +511,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             ${isAdmin ? `<button type="button" class="btn btn-primary" id="apt-add-btn">+ Thêm căn hộ</button>` : ""}
           </div>
         </div>
+        <div id="apt-error" class="banner banner-danger" role="alert" style="margin-bottom:12px;" hidden></div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -400,82 +531,132 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       </div>
     `;
 
-    async function loadApts() {
-      const res = await apiRequest(`/api/apartments${buildQuery({ ...viewState.apt, page_size: 12 })}`);
-      const tbody = document.getElementById("apt-tbody");
-      tbody.innerHTML = res.items.length
-        ? res.items
-            .map(
-              (a) => `
-          <tr>
-            <td class="mono fw-700">${escapeHtml(a.apartment_number)}</td>
-            <td class="num">${a.floor}</td>
-            <td class="num fw-600">${formatArea(a.area)}</td>
-            <td>${a.active_household_code ? `<span class="mono">${escapeHtml(a.active_household_code)}</span>` : "<span class='muted'>Trống</span>"}</td>
-            <td>${renderBadge(a.status)}</td>
-            <td>
-              <div class="row-actions">
-                ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-apt-edit='${escapeHtml(JSON.stringify(a))}'>Sửa</button>` : ""}
-                ${isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-apt-del="${a.id}" data-apt-num="${escapeHtml(a.apartment_number)}">Ngừng</button>` : ""}
-              </div>
-            </td>
-          </tr>`
-            )
-            .join("")
-        : `<tr><td colspan="6" class="empty-state">Không có căn hộ phù hợp.</td></tr>`;
+    const searchInput = document.getElementById("apt-search");
+    const statusSelect = document.getElementById("apt-status");
+    const errorEl = document.getElementById("apt-error");
+    const tbody = document.getElementById("apt-tbody");
+    const paginationEl = document.getElementById("apt-pagination");
 
-      tbody.querySelectorAll("[data-apt-edit]").forEach((btn) => {
-        btn.onclick = () => openApartmentModal(JSON.parse(btn.dataset.aptEdit));
-      });
-      tbody.querySelectorAll("[data-apt-del]").forEach((btn) => {
-        btn.onclick = async () => {
-          const ok = await openConfirm({
-            title: "Ngừng sử dụng căn hộ",
-            message: `Xác nhận ngừng sử dụng hoặc xóa căn hộ <strong>${escapeHtml(btn.dataset.aptNum)}</strong>?`,
-            danger: true,
-          });
-          if (!ok) return;
-          try {
-            const out = await apiRequest(`/api/apartments/${btn.dataset.aptDel}`, { method: "DELETE" });
-            showToast(out.message, "success");
-            loadApts();
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        };
-      });
-
-      renderPagination(document.getElementById("apt-pagination"), {
-        page: res.page,
-        pageSize: res.page_size,
-        total: res.total,
-        onPageChange: (p) => {
-          viewState.apt.page = p;
-          loadApts();
-        },
-      });
+    function clearApartmentFilters() {
+      viewState.apt.keyword = "";
+      viewState.apt.status = "";
+      viewState.apt.page = 1;
+      searchInput.value = "";
+      statusSelect.value = "";
+      loadApts();
     }
 
-    document.getElementById("apt-search").addEventListener(
-      "input",
-      debounce((e) => {
-        viewState.apt.keyword = e.target.value;
-        viewState.apt.page = 1;
-        loadApts();
-      })
-    );
-    document.getElementById("apt-status").addEventListener("change", (e) => {
+    async function loadApts() {
+      if (viewState.tab !== "apartments" || !document.getElementById("apt-tbody")) return;
+      const reqId = ++requestSeq.apt;
+      clearInlineErrorBanner(errorEl);
+      tbody.innerHTML = `<tr data-loading-state="apartments"><td colspan="6" class="empty-state">Đang tải danh sách căn hộ...</td></tr>`;
+
+      try {
+        const res = await apiRequest(`/api/apartments${buildQuery({ ...viewState.apt, page_size: 12 })}`);
+        if (reqId !== requestSeq.apt || viewState.tab !== "apartments" || !document.getElementById("apt-tbody")) return;
+
+        if (res.total > 0 && res.items.length === 0 && viewState.apt.page > 1) {
+          viewState.apt.page = Math.max(1, Math.ceil(res.total / res.page_size));
+          await loadApts();
+          return;
+        }
+
+        const aptById = new Map(res.items.map((a) => [String(a.id), a]));
+        const hasFilters = Boolean(viewState.apt.keyword.trim() || viewState.apt.status);
+        tbody.innerHTML = res.items.length
+          ? res.items
+              .map(
+                (a) => `
+            <tr>
+              <td class="mono fw-700">${escapeHtml(a.apartment_number)}</td>
+              <td class="num">${a.floor}</td>
+              <td class="num fw-600">${formatArea(a.area)}</td>
+              <td>${a.active_household_code ? `<span class="mono">${escapeHtml(a.active_household_code)}</span>` : "<span class='muted'>Trống</span>"}</td>
+              <td>${renderBadge(a.status)}</td>
+              <td>
+                <div class="row-actions">
+                  ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-apt-edit="${a.id}">Sửa</button>` : ""}
+                  ${isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-apt-del="${a.id}" data-apt-num="${escapeHtml(a.apartment_number)}">Ngừng</button>` : ""}
+                </div>
+              </td>
+            </tr>`
+              )
+              .join("")
+          : renderEmptyTableRow({
+              colSpan: 6,
+              stateName: "apartments",
+              emptyMessage: "Chưa có căn hộ nào trong hệ thống.",
+              filteredEmptyMessage: "Không tìm thấy căn hộ phù hợp với từ khóa hoặc bộ lọc.",
+              hasFilters,
+              onClearFilters: clearApartmentFilters,
+            });
+
+        const clearBtn = tbody.querySelector('[data-clear-filters="apartments"]');
+        if (clearBtn) clearBtn.onclick = clearApartmentFilters;
+
+        tbody.querySelectorAll("[data-apt-edit]").forEach((btn) => {
+          btn.onclick = () => openApartmentModal(aptById.get(btn.dataset.aptEdit) || null, loadApts);
+        });
+        tbody.querySelectorAll("[data-apt-del]").forEach((btn) => {
+          btn.onclick = async () => {
+            const ok = await openConfirm({
+              title: "Ngừng sử dụng căn hộ",
+              message: `Xác nhận ngừng sử dụng hoặc xóa căn hộ <strong>${escapeHtml(btn.dataset.aptNum)}</strong>?`,
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              const out = await apiRequest(`/api/apartments/${btn.dataset.aptDel}`, { method: "DELETE" });
+              showToast(out.message, "success");
+              loadApts();
+            } catch (err) {
+              if (err && err.status === 401) return;
+              showToast(err.message, "error");
+            }
+          };
+        });
+
+        renderPagination(paginationEl, {
+          page: res.page,
+          pageSize: res.page_size,
+          total: res.total,
+          onPageChange: (p) => {
+            viewState.apt.page = p;
+            loadApts();
+          },
+        });
+      } catch (err) {
+        if (reqId !== requestSeq.apt || viewState.tab !== "apartments" || !document.getElementById("apt-tbody")) return;
+        if (err && err.status === 401) return;
+        tbody.innerHTML = `<tr data-error-state="apartments"><td colspan="6" class="empty-state">Không thể tải danh sách căn hộ.</td></tr>`;
+        paginationEl.innerHTML = "";
+        renderInlineErrorBanner(errorEl, err, {
+          title: "Không thể tải danh sách căn hộ",
+          fallbackMessage: "Đã xảy ra lỗi khi tải dữ liệu căn hộ.",
+          retryId: "apt-retry-btn",
+          onRetry: loadApts,
+        });
+      }
+    }
+
+    bindSearchInput(searchInput, (val) => {
+      viewState.apt.keyword = val;
+      viewState.apt.page = 1;
+      loadApts();
+    });
+    statusSelect.addEventListener("change", (e) => {
       viewState.apt.status = e.target.value;
       viewState.apt.page = 1;
       loadApts();
     });
     const addBtn = document.getElementById("apt-add-btn");
-    if (addBtn) addBtn.onclick = () => openApartmentModal(null);
+    if (addBtn) addBtn.onclick = () => openApartmentModal(null, loadApts);
 
     await loadApts();
   }
 
-  function openApartmentModal(apt) {
+  function openApartmentModal(apt, onSaved = null) {
     openModal({
       title: apt ? `Sửa căn hộ ${apt.apartment_number}` : "Thêm căn hộ mới",
       bodyHtml: `
@@ -535,8 +716,10 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         }
         closeModal();
         showToast("Đã lưu thông tin căn hộ.", "success");
-        renderApartmentsTab();
+        if (typeof onSaved === "function") onSaved();
+        else renderApartmentsTab();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
@@ -549,11 +732,11 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         <div class="toolbar">
           <div class="toolbar-filters">
             <div class="form-group" style="min-width:240px;">
-              <label>Tìm nhân khẩu (Tên, CCCD, Mã hộ)</label>
+              <label for="res-search">Tìm nhân khẩu (Tên, CCCD, Mã hộ)</label>
               <input type="text" id="res-search" value="${escapeHtml(viewState.res.keyword)}" placeholder="Nhập họ tên, số CCCD, căn hộ..." />
             </div>
             <div class="form-group" style="min-width:160px;">
-              <label>Tình trạng cư trú</label>
+              <label for="res-status">Tình trạng cư trú</label>
               <select id="res-status">
                 <option value="">Tất cả</option>
                 <option value="THUONG_TRU" ${viewState.res.status === "THUONG_TRU" ? "selected" : ""}>Thường trú</option>
@@ -567,6 +750,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             ${isAdmin ? `<button type="button" class="btn btn-primary" id="res-add-btn">+ Thêm nhân khẩu</button>` : ""}
           </div>
         </div>
+        <div id="res-error" class="banner banner-danger" role="alert" style="margin-bottom:12px;" hidden></div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -575,10 +759,10 @@ export async function renderHouseholdsView(container, { user, navigate }) {
                 <th>Hộ / Căn hộ</th>
                 <th>Ngày sinh</th>
                 <th>Giới tính</th>
-                <th>Số CCCD</th>
+                <th>${isAdmin ? "Số CCCD" : "Số CCCD (đã ẩn)"}</th>
                 <th>Quan hệ</th>
                 <th>Trạng thái</th>
-                <th style="text-align:right;">Thao tác</th>
+                ${isAdmin ? `<th style="text-align:right;">Thao tác</th>` : ""}
               </tr>
             </thead>
             <tbody id="res-tbody"></tbody>
@@ -588,85 +772,148 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       </div>
     `;
 
-    async function loadResidents() {
-      const res = await apiRequest(`/api/residents${buildQuery({ ...viewState.res, page_size: 12 })}`);
-      const tbody = document.getElementById("res-tbody");
-      tbody.innerHTML = res.items.length
-        ? res.items
-            .map(
-              (r) => `
-          <tr>
-            <td class="fw-600">${escapeHtml(r.full_name)}</td>
-            <td>${escapeHtml(r.household_code)} (Căn ${escapeHtml(r.apartment_number)})</td>
-            <td>${formatDate(r.date_of_birth)}</td>
-            <td>${escapeHtml(r.gender || "—")}</td>
-            <td class="mono">${escapeHtml(r.id_number || "—")}</td>
-            <td>${escapeHtml(r.relationship || "—")}</td>
-            <td>${renderBadge(r.status)}</td>
-            <td>
-              <div class="row-actions">
-                ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-res-edit='${escapeHtml(JSON.stringify(r))}'>Sửa</button>` : ""}
-                ${isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-res-del="${r.id}" data-res-name="${escapeHtml(r.full_name)}">Ngừng</button>` : ""}
-              </div>
-            </td>
-          </tr>`
-            )
-            .join("")
-        : `<tr><td colspan="8" class="empty-state">Không tìm thấy nhân khẩu phù hợp.</td></tr>`;
+    const searchInput = document.getElementById("res-search");
+    const statusSelect = document.getElementById("res-status");
+    const errorEl = document.getElementById("res-error");
+    const tbody = document.getElementById("res-tbody");
+    const paginationEl = document.getElementById("res-pagination");
+    const colSpan = isAdmin ? 8 : 7;
 
-      tbody.querySelectorAll("[data-res-edit]").forEach((btn) => {
-        btn.onclick = () => openResidentModal(JSON.parse(btn.dataset.resEdit));
-      });
-      tbody.querySelectorAll("[data-res-del]").forEach((btn) => {
-        btn.onclick = async () => {
-          const ok = await openConfirm({
-            title: "Ngừng cư trú nhân khẩu",
-            message: `Xác nhận ngừng cư trú / xóa hồ sơ của <strong>${escapeHtml(btn.dataset.resName)}</strong>?`,
-            danger: true,
-          });
-          if (!ok) return;
-          try {
-            const out = await apiRequest(`/api/residents/${btn.dataset.resDel}`, { method: "DELETE" });
-            showToast(out.message, "success");
-            loadResidents();
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        };
-      });
-
-      renderPagination(document.getElementById("res-pagination"), {
-        page: res.page,
-        pageSize: res.page_size,
-        total: res.total,
-        onPageChange: (p) => {
-          viewState.res.page = p;
-          loadResidents();
-        },
-      });
+    function clearResidentFilters() {
+      viewState.res.keyword = "";
+      viewState.res.status = "";
+      viewState.res.page = 1;
+      searchInput.value = "";
+      statusSelect.value = "";
+      loadResidents();
     }
 
-    document.getElementById("res-search").addEventListener(
-      "input",
-      debounce((e) => {
-        viewState.res.keyword = e.target.value;
-        viewState.res.page = 1;
-        loadResidents();
-      })
-    );
-    document.getElementById("res-status").addEventListener("change", (e) => {
+    async function loadResidents() {
+      if (viewState.tab !== "residents" || !document.getElementById("res-tbody")) return;
+      const reqId = ++requestSeq.res;
+      clearInlineErrorBanner(errorEl);
+      tbody.innerHTML = `<tr data-loading-state="residents"><td colspan="${colSpan}" class="empty-state">Đang tải danh sách nhân khẩu...</td></tr>`;
+
+      try {
+        const res = await apiRequest(`/api/residents${buildQuery({ ...viewState.res, page_size: 12 })}`);
+        if (reqId !== requestSeq.res || viewState.tab !== "residents" || !document.getElementById("res-tbody")) return;
+
+        if (res.total > 0 && res.items.length === 0 && viewState.res.page > 1) {
+          viewState.res.page = Math.max(1, Math.ceil(res.total / res.page_size));
+          await loadResidents();
+          return;
+        }
+
+        const residentById = new Map(res.items.map((r) => [String(r.id), r]));
+        const hasFilters = Boolean(viewState.res.keyword.trim() || viewState.res.status);
+        tbody.innerHTML = res.items.length
+          ? res.items
+              .map(
+                (r) => `
+            <tr>
+              <td class="fw-600">${escapeHtml(r.full_name)}</td>
+              <td>${escapeHtml(r.household_code)} (Căn ${escapeHtml(r.apartment_number)})</td>
+              <td>${formatDate(r.date_of_birth)}</td>
+              <td>${escapeHtml(r.gender || "—")}</td>
+              <td class="mono">${escapeHtml(r.id_number || "—")}</td>
+              <td>${escapeHtml(r.relationship || "—")}</td>
+              <td>${renderBadge(r.status)}</td>
+              ${
+                isAdmin
+                  ? `<td>
+                      <div class="row-actions">
+                        <button type="button" class="btn btn-outline btn-sm" data-res-edit="${r.id}">Sửa</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-res-del="${r.id}" data-res-name="${escapeHtml(r.full_name)}">Ngừng</button>
+                      </div>
+                    </td>`
+                  : ""
+              }
+            </tr>`
+              )
+              .join("")
+          : renderEmptyTableRow({
+              colSpan,
+              stateName: "residents",
+              emptyMessage: "Chưa có nhân khẩu nào trong hệ thống.",
+              filteredEmptyMessage: "Không tìm thấy nhân khẩu phù hợp với từ khóa hoặc bộ lọc.",
+              hasFilters,
+              onClearFilters: clearResidentFilters,
+            });
+
+        const clearBtn = tbody.querySelector('[data-clear-filters="residents"]');
+        if (clearBtn) clearBtn.onclick = clearResidentFilters;
+
+        tbody.querySelectorAll("[data-res-edit]").forEach((btn) => {
+          btn.onclick = () => openResidentModal(residentById.get(btn.dataset.resEdit) || null, loadResidents);
+        });
+        tbody.querySelectorAll("[data-res-del]").forEach((btn) => {
+          btn.onclick = async () => {
+            const ok = await openConfirm({
+              title: "Ngừng cư trú nhân khẩu",
+              message: `Xác nhận ngừng cư trú / xóa hồ sơ của <strong>${escapeHtml(btn.dataset.resName)}</strong>?`,
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              const out = await apiRequest(`/api/residents/${btn.dataset.resDel}`, { method: "DELETE" });
+              showToast(out.message, "success");
+              loadResidents();
+            } catch (err) {
+              if (err && err.status === 401) return;
+              showToast(err.message, "error");
+            }
+          };
+        });
+
+        renderPagination(paginationEl, {
+          page: res.page,
+          pageSize: res.page_size,
+          total: res.total,
+          onPageChange: (p) => {
+            viewState.res.page = p;
+            loadResidents();
+          },
+        });
+      } catch (err) {
+        if (reqId !== requestSeq.res || viewState.tab !== "residents" || !document.getElementById("res-tbody")) return;
+        if (err && err.status === 401) return;
+        tbody.innerHTML = `<tr data-error-state="residents"><td colspan="${colSpan}" class="empty-state">Không thể tải danh sách nhân khẩu.</td></tr>`;
+        paginationEl.innerHTML = "";
+        renderInlineErrorBanner(errorEl, err, {
+          title: "Không thể tải danh sách nhân khẩu",
+          fallbackMessage: "Đã xảy ra lỗi khi tải dữ liệu nhân khẩu.",
+          retryId: "res-retry-btn",
+          onRetry: loadResidents,
+        });
+      }
+    }
+
+    bindSearchInput(searchInput, (val) => {
+      viewState.res.keyword = val;
+      viewState.res.page = 1;
+      loadResidents();
+    });
+    statusSelect.addEventListener("change", (e) => {
       viewState.res.status = e.target.value;
       viewState.res.page = 1;
       loadResidents();
     });
     const addBtn = document.getElementById("res-add-btn");
-    if (addBtn) addBtn.onclick = () => openResidentModal(null);
+    if (addBtn) addBtn.onclick = () => openResidentModal(null, loadResidents);
 
     await loadResidents();
   }
 
-  async function openResidentModal(res) {
-    const hhs = await apiRequest("/api/households?status=ACTIVE&page_size=200");
+  async function openResidentModal(res, onSaved = null) {
+    let hhs;
+    try {
+      hhs = await apiRequest("/api/households?status=ACTIVE&page_size=200");
+    } catch (err) {
+      if (err && err.status === 401) return;
+      showToast(err.message || "Không thể tải danh sách hộ gia đình.", "error");
+      return;
+    }
+
     const hhOpts = hhs.items
       .map(
         (h) =>
@@ -755,8 +1002,10 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         }
         closeModal();
         showToast("Đã lưu hồ sơ nhân khẩu.", "success");
-        renderResidentsTab();
+        if (typeof onSaved === "function") onSaved();
+        else renderResidentsTab();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
@@ -769,11 +1018,11 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         <div class="toolbar">
           <div class="toolbar-filters">
             <div class="form-group" style="min-width:220px;">
-              <label>Tìm theo tên nhân khẩu / mã hộ / lý do</label>
+              <label for="rec-search">Tìm theo tên nhân khẩu / mã hộ / lý do</label>
               <input type="text" id="rec-search" value="${escapeHtml(viewState.rec.keyword)}" placeholder="Nhập từ khóa..." />
             </div>
             <div class="form-group" style="min-width:170px;">
-              <label>Loại biến động</label>
+              <label for="rec-type">Loại biến động</label>
               <select id="rec-type">
                 <option value="">Tất cả</option>
                 <option value="TAM_TRU" ${viewState.rec.type === "TAM_TRU" ? "selected" : ""}>Tạm trú</option>
@@ -784,7 +1033,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
               </select>
             </div>
             <div class="form-group" style="min-width:170px;">
-              <label>Hiệu lực hồ sơ</label>
+              <label for="rec-validity">Hiệu lực hồ sơ</label>
               <select id="rec-validity">
                 <option value="">Tất cả</option>
                 <option value="ACTIVE" ${viewState.rec.validity === "ACTIVE" ? "selected" : ""}>Đang hiệu lực</option>
@@ -797,6 +1046,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             ${isAdmin ? `<button type="button" class="btn btn-primary" id="rec-add-btn">+ Đăng ký Tạm trú / Tạm vắng</button>` : ""}
           </div>
         </div>
+        <div id="rec-error" class="banner banner-danger" role="alert" style="margin-bottom:12px;" hidden></div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -818,72 +1068,125 @@ export async function renderHouseholdsView(container, { user, navigate }) {
       </div>
     `;
 
-    async function loadRecs() {
-      const res = await apiRequest(`/api/residence-records${buildQuery({ ...viewState.rec, page_size: 12 })}`);
-      const tbody = document.getElementById("rec-tbody");
-      tbody.innerHTML = res.items.length
-        ? res.items
-            .map(
-              (rec) => `
-          <tr>
-            <td class="fw-600">${escapeHtml(rec.resident_name)}</td>
-            <td>${escapeHtml(rec.household_code)} (Căn ${escapeHtml(rec.apartment_number)})</td>
-            <td>${renderBadge(rec.type)}</td>
-            <td>${formatDate(rec.from_date)} – ${formatDate(rec.to_date)}</td>
-            <td>${escapeHtml(rec.address || "—")}</td>
-            <td>${renderBadge(rec.validity_state || rec.status)}</td>
-            <td>${escapeHtml(rec.reason || "—")}</td>
-            ${
-              isAdmin
-                ? `<td>
-                    <div class="row-actions">
-                      ${
-                        (rec.type === "TAM_TRU" || rec.type === "TAM_VANG") && rec.status !== "ENDED_EARLY"
-                          ? `<button type="button" class="btn btn-outline btn-sm" data-rec-ext='${escapeHtml(JSON.stringify(rec))}'>Gia hạn</button>
-                             <button type="button" class="btn btn-danger btn-sm" data-rec-end='${escapeHtml(JSON.stringify(rec))}'>Kết thúc sớm</button>`
-                          : "—"
-                      }
-                    </div>
-                  </td>`
-                : ""
-            }
-          </tr>`
-            )
-            .join("")
-        : `<tr><td colspan="${isAdmin ? 8 : 7}" class="empty-state">Chưa có hồ sơ biến động cư trú.</td></tr>`;
+    const searchInput = document.getElementById("rec-search");
+    const typeSelect = document.getElementById("rec-type");
+    const validitySelect = document.getElementById("rec-validity");
+    const errorEl = document.getElementById("rec-error");
+    const tbody = document.getElementById("rec-tbody");
+    const paginationEl = document.getElementById("rec-pagination");
+    const colSpan = isAdmin ? 8 : 7;
 
-      tbody.querySelectorAll("[data-rec-ext]").forEach((btn) => {
-        btn.onclick = () => openManageRecordModal(JSON.parse(btn.dataset.recExt), "EXTEND", loadRecs);
-      });
-      tbody.querySelectorAll("[data-rec-end]").forEach((btn) => {
-        btn.onclick = () => openManageRecordModal(JSON.parse(btn.dataset.recEnd), "END_EARLY", loadRecs);
-      });
-
-      renderPagination(document.getElementById("rec-pagination"), {
-        page: res.page,
-        pageSize: res.page_size,
-        total: res.total,
-        onPageChange: (p) => {
-          viewState.rec.page = p;
-          loadRecs();
-        },
-      });
+    function clearRecordFilters() {
+      viewState.rec.keyword = "";
+      viewState.rec.type = "";
+      viewState.rec.validity = "";
+      viewState.rec.page = 1;
+      searchInput.value = "";
+      typeSelect.value = "";
+      validitySelect.value = "";
+      loadRecs();
     }
 
-    document.getElementById("rec-search").addEventListener(
-      "input",
-      debounce((e) => {
-        viewState.rec.keyword = e.target.value;
-        viewState.rec.page = 1;
-        loadRecs();
-      })
-    );
-    document.getElementById("rec-type").addEventListener("change", (e) => {
+    async function loadRecs() {
+      if (viewState.tab !== "records" || !document.getElementById("rec-tbody")) return;
+      const reqId = ++requestSeq.rec;
+      clearInlineErrorBanner(errorEl);
+      tbody.innerHTML = `<tr data-loading-state="records"><td colspan="${colSpan}" class="empty-state">Đang tải hồ sơ tạm trú / tạm vắng...</td></tr>`;
+
+      try {
+        const res = await apiRequest(`/api/residence-records${buildQuery({ ...viewState.rec, page_size: 12 })}`);
+        if (reqId !== requestSeq.rec || viewState.tab !== "records" || !document.getElementById("rec-tbody")) return;
+
+        if (res.total > 0 && res.items.length === 0 && viewState.rec.page > 1) {
+          viewState.rec.page = Math.max(1, Math.ceil(res.total / res.page_size));
+          await loadRecs();
+          return;
+        }
+
+        const recById = new Map(res.items.map((rec) => [String(rec.id), rec]));
+        const hasFilters = Boolean(viewState.rec.keyword.trim() || viewState.rec.type || viewState.rec.validity);
+        tbody.innerHTML = res.items.length
+          ? res.items
+              .map(
+                (rec) => `
+            <tr>
+              <td class="fw-600">${escapeHtml(rec.resident_name)}</td>
+              <td>${escapeHtml(rec.household_code)} (Căn ${escapeHtml(rec.apartment_number)})</td>
+              <td>${renderBadge(rec.type)}</td>
+              <td>${formatDate(rec.from_date)} – ${formatDate(rec.to_date)}</td>
+              <td>${escapeHtml(rec.address || "—")}</td>
+              <td>${renderBadge(rec.validity_state || rec.status)}</td>
+              <td>${escapeHtml(rec.reason || "—")}</td>
+              ${
+                isAdmin
+                  ? `<td>
+                      <div class="row-actions">
+                        ${
+                          (rec.type === "TAM_TRU" || rec.type === "TAM_VANG") && rec.status !== "ENDED_EARLY"
+                            ? `<button type="button" class="btn btn-outline btn-sm" data-rec-ext="${rec.id}">Gia hạn</button>
+                               <button type="button" class="btn btn-danger btn-sm" data-rec-end="${rec.id}">Kết thúc sớm</button>`
+                            : "—"
+                        }
+                      </div>
+                    </td>`
+                  : ""
+              }
+            </tr>`
+              )
+              .join("")
+          : renderEmptyTableRow({
+              colSpan,
+              stateName: "records",
+              emptyMessage: "Chưa có hồ sơ biến động cư trú.",
+              filteredEmptyMessage: "Không tìm thấy hồ sơ cư trú phù hợp với từ khóa hoặc bộ lọc.",
+              hasFilters,
+              onClearFilters: clearRecordFilters,
+            });
+
+        const clearBtn = tbody.querySelector('[data-clear-filters="records"]');
+        if (clearBtn) clearBtn.onclick = clearRecordFilters;
+
+        tbody.querySelectorAll("[data-rec-ext]").forEach((btn) => {
+          btn.onclick = () => openManageRecordModal(recById.get(btn.dataset.recExt), "EXTEND", loadRecs);
+        });
+        tbody.querySelectorAll("[data-rec-end]").forEach((btn) => {
+          btn.onclick = () => openManageRecordModal(recById.get(btn.dataset.recEnd), "END_EARLY", loadRecs);
+        });
+
+        renderPagination(paginationEl, {
+          page: res.page,
+          pageSize: res.page_size,
+          total: res.total,
+          onPageChange: (p) => {
+            viewState.rec.page = p;
+            loadRecs();
+          },
+        });
+      } catch (err) {
+        if (reqId !== requestSeq.rec || viewState.tab !== "records" || !document.getElementById("rec-tbody")) return;
+        if (err && err.status === 401) return;
+        tbody.innerHTML = `<tr data-error-state="records"><td colspan="${colSpan}" class="empty-state">Không thể tải hồ sơ biến động cư trú.</td></tr>`;
+        paginationEl.innerHTML = "";
+        renderInlineErrorBanner(errorEl, err, {
+          title: "Không thể tải hồ sơ tạm trú / tạm vắng",
+          fallbackMessage: "Đã xảy ra lỗi khi tải dữ liệu cư trú.",
+          retryId: "rec-retry-btn",
+          onRetry: loadRecs,
+        });
+      }
+    }
+
+    bindSearchInput(searchInput, (val) => {
+      viewState.rec.keyword = val;
+      viewState.rec.page = 1;
+      loadRecs();
+    });
+    typeSelect.addEventListener("change", (e) => {
       viewState.rec.type = e.target.value;
       viewState.rec.page = 1;
       loadRecs();
     });
-    document.getElementById("rec-validity").addEventListener("change", (e) => {
+    validitySelect.addEventListener("change", (e) => {
       viewState.rec.validity = e.target.value;
       viewState.rec.page = 1;
       loadRecs();
@@ -895,6 +1198,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
   }
 
   function openManageRecordModal(rec, action, onSaved) {
+    if (!rec) return;
     const isExtend = action === "EXTEND";
     openModal({
       title: isExtend ? `Gia hạn hồ sơ — ${rec.resident_name}` : `Kết thúc sớm hồ sơ — ${rec.resident_name}`,
@@ -940,13 +1244,22 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         showToast(isExtend ? "Đã gia hạn hồ sơ cư trú." : "Đã kết thúc sớm hồ sơ cư trú.", "success");
         onSaved();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
   }
 
   async function openRecordModal(onSaved) {
-    const resList = await apiRequest("/api/residents?page_size=200");
+    let resList;
+    try {
+      resList = await apiRequest("/api/residents?page_size=200");
+    } catch (err) {
+      if (err && err.status === 401) return;
+      showToast(err.message || "Không thể tải danh sách nhân khẩu.", "error");
+      return;
+    }
+
     const opts = resList.items
       .map((r) => `<option value="${r.id}">${escapeHtml(r.full_name)} — ${escapeHtml(r.household_code)} (Căn ${escapeHtml(r.apartment_number)})</option>`)
       .join("");
@@ -1020,6 +1333,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
         showToast("Đã ghi nhận hồ sơ cư trú.", "success");
         onSaved();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
@@ -1027,7 +1341,6 @@ export async function renderHouseholdsView(container, { user, navigate }) {
 
   // --- TAB 5: NHẬP CSV CHUẨN HÓA (UC007) ---
   async function renderImportTab() {
-    const histories = await apiRequest("/api/import/histories");
     tabContent.innerHTML = `
       <div class="grid-2">
         <div class="card">
@@ -1079,32 +1392,54 @@ export async function renderHouseholdsView(container, { user, navigate }) {
               <p class="card-subtitle">Truy vết người thực hiện và tỷ lệ hợp lệ/lỗi</p>
             </div>
           </div>
+          <div id="imp-history-error" class="banner banner-danger" role="alert" style="margin-bottom:12px;" hidden></div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Loại</th><th>Tệp</th><th class="num">Hợp lệ</th><th class="num">Lỗi</th><th>Người nhập</th><th>Thời gian</th></tr></thead>
-              <tbody>
-                ${
-                  histories.items.length
-                    ? histories.items
-                        .map(
-                          (h) => `<tr>
-                            <td>${escapeHtml(h.data_type)}</td>
-                            <td class="mono">${escapeHtml(h.file_name)}</td>
-                            <td class="num text-success fw-600">${h.valid_rows}</td>
-                            <td class="num text-danger fw-600">${h.error_rows}</td>
-                            <td>${escapeHtml(h.imported_by_name || h.imported_by_username)}</td>
-                            <td>${escapeHtml(h.created_at)}</td>
-                          </tr>`
-                        )
-                        .join("")
-                    : `<tr><td colspan="6" class="empty-state">Chưa có lần nhập liệu nào.</td></tr>`
-                }
-              </tbody>
+              <tbody id="imp-history-tbody"></tbody>
             </table>
           </div>
         </div>
       </div>
     `;
+
+    const historyErrorEl = document.getElementById("imp-history-error");
+    const historyTbody = document.getElementById("imp-history-tbody");
+
+    async function loadImportHistories() {
+      if (viewState.tab !== "import" || !document.getElementById("imp-history-tbody")) return;
+      const reqId = ++requestSeq.imp;
+      clearInlineErrorBanner(historyErrorEl);
+      historyTbody.innerHTML = `<tr data-loading-state="import-histories"><td colspan="6" class="empty-state">Đang tải lịch sử nhập liệu...</td></tr>`;
+      try {
+        const histories = await apiRequest("/api/import/histories");
+        if (reqId !== requestSeq.imp || viewState.tab !== "import" || !document.getElementById("imp-history-tbody")) return;
+        historyTbody.innerHTML = histories.items.length
+          ? histories.items
+              .map(
+                (h) => `<tr>
+                  <td>${escapeHtml(h.data_type)}</td>
+                  <td class="mono">${escapeHtml(h.file_name)}</td>
+                  <td class="num text-success fw-600">${h.valid_rows}</td>
+                  <td class="num text-danger fw-600">${h.error_rows}</td>
+                  <td>${escapeHtml(h.imported_by_name || h.imported_by_username)}</td>
+                  <td>${escapeHtml(h.created_at)}</td>
+                </tr>`
+              )
+              .join("")
+          : `<tr data-empty-state="import-histories"><td colspan="6" class="empty-state">Chưa có lần nhập liệu nào.</td></tr>`;
+      } catch (err) {
+        if (reqId !== requestSeq.imp || viewState.tab !== "import" || !document.getElementById("imp-history-tbody")) return;
+        if (err && err.status === 401) return;
+        historyTbody.innerHTML = `<tr data-error-state="import-histories"><td colspan="6" class="empty-state">Không thể tải lịch sử nhập liệu.</td></tr>`;
+        renderInlineErrorBanner(historyErrorEl, err, {
+          title: "Không thể tải lịch sử nhập liệu",
+          fallbackMessage: "Đã xảy ra lỗi khi tải lịch sử nhập liệu.",
+          retryId: "imp-history-retry-btn",
+          onRetry: loadImportHistories,
+        });
+      }
+    }
 
     let selectedFileName = "nhap_du_lieu.csv";
     let selectedXlsxBase64 = null;
@@ -1169,6 +1504,7 @@ export async function renderHouseholdsView(container, { user, navigate }) {
           }
         `;
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
@@ -1186,11 +1522,14 @@ export async function renderHouseholdsView(container, { user, navigate }) {
           },
         });
         showToast(res.message, "success");
-        renderImportTab();
+        await loadImportHistories();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
       }
     };
+
+    await loadImportHistories();
   }
 
   await renderActiveTab();
@@ -1198,70 +1537,95 @@ export async function renderHouseholdsView(container, { user, navigate }) {
 
 async function renderResidentHouseholdView(container, user, navigate) {
   if (!user.household_id) {
-    container.innerHTML = `<div class="banner banner-warning">Tài khoản của bạn chưa được gắn với hộ gia đình nào.</div>`;
+    container.innerHTML = `<div class="banner banner-warning" data-empty-state="resident-household">Tài khoản của bạn chưa được gắn với hộ gia đình nào.</div>`;
     return;
   }
-  const res = await apiRequest(`/api/households/${user.household_id}`);
-  const hh = res.household;
-  container.innerHTML = `
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h3 class="card-title">Thông tin Hộ gia đình ${escapeHtml(hh.household_code)}</h3>
-          <p class="card-subtitle">Căn hộ ${escapeHtml(hh.apartment_number)} • Tầng ${hh.floor} • Diện tích ${formatArea(hh.area)} m²</p>
+
+  async function loadResidentHousehold() {
+    container.innerHTML = `<div class="card"><div class="empty-state" data-loading-state="resident-household">Đang tải thông tin hộ gia đình...</div></div>`;
+    try {
+      const res = await apiRequest(`/api/households/${user.household_id}`);
+      const hh = res?.household;
+      if (!hh) {
+        container.innerHTML = `<div class="banner banner-warning" data-empty-state="resident-household">Không tìm thấy thông tin hộ gia đình.</div>`;
+        return;
+      }
+      container.innerHTML = `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Thông tin Hộ gia đình ${escapeHtml(hh.household_code)}</h3>
+              <p class="card-subtitle">Căn hộ ${escapeHtml(hh.apartment_number)} • Tầng ${hh.floor} • Diện tích ${formatArea(hh.area)} m²</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="res-req-change-btn">Đề xuất cập nhật / Đăng ký tạm trú</button>
+          </div>
+          <div class="banner banner-info" style="margin-bottom:14px;">
+            Chủ hộ đại diện: <strong>${escapeHtml(hh.head_name || "—")}</strong> • Số điện thoại hộ: <strong>${escapeHtml(hh.phone || "—")}</strong> • Trạng thái: ${renderBadge(hh.status)}
+            <div class="muted" style="margin-top:4px;font-size:12.5px;">Theo quy trình Maker–Checker, mọi thay đổi nhân khẩu hoặc đăng ký tạm trú sẽ được BQT kiểm tra và phê duyệt trước khi cập nhật chính thức.</div>
+          </div>
+
+          <h4 style="margin:0 0 8px;">Thành viên trong hộ (${hh.members.length})</h4>
+          <div class="table-wrap" style="margin-bottom:16px;">
+            <table>
+              <thead><tr><th>Họ và tên</th><th>Ngày sinh</th><th>Giới tính</th><th>Số CCCD</th><th>Quan hệ</th><th>Tình trạng cư trú</th></tr></thead>
+              <tbody>
+                ${
+                  hh.members.length
+                    ? hh.members
+                        .map(
+                          (m) => `<tr>
+                            <td class="fw-600">${escapeHtml(m.full_name)}</td>
+                            <td>${formatDate(m.date_of_birth)}</td>
+                            <td>${escapeHtml(m.gender || "—")}</td>
+                            <td class="mono">${escapeHtml(m.id_number || "—")}</td>
+                            <td>${escapeHtml(m.relationship || "—")}</td>
+                            <td>${renderBadge(m.status)}</td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr data-empty-state="resident-members"><td colspan="6" class="empty-state">Chưa có thành viên nào trong hộ gia đình.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <h4 style="margin:0 0 8px;">Lịch sử tạm trú / tạm vắng của hộ</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nhân khẩu</th><th>Loại</th><th>Từ ngày</th><th>Đến ngày</th><th>Lý do</th></tr></thead>
+              <tbody>
+                ${
+                  hh.residence_records.length
+                    ? hh.residence_records
+                        .map(
+                          (r) => `<tr>
+                            <td>${escapeHtml(r.resident_name)}</td>
+                            <td>${renderBadge(r.type)}</td>
+                            <td>${formatDate(r.from_date)}</td>
+                            <td>${formatDate(r.to_date)}</td>
+                            <td>${escapeHtml(r.reason || "—")}</td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr data-empty-state="resident-records"><td colspan="5" class="empty-state">Chưa có hồ sơ tạm trú / tạm vắng.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
-        <button type="button" class="btn btn-primary" id="res-req-change-btn">Đề xuất cập nhật / Đăng ký tạm trú</button>
-      </div>
-      <div class="banner banner-info" style="margin-bottom:14px;">
-        Chủ hộ đại diện: <strong>${escapeHtml(hh.head_name || "—")}</strong> • Số điện thoại hộ: <strong>${escapeHtml(hh.phone || "—")}</strong> • Trạng thái: ${renderBadge(hh.status)}
-        <div class="muted" style="margin-top:4px;font-size:12.5px;">Theo quy trình Maker–Checker, mọi thay đổi nhân khẩu hoặc đăng ký tạm trú sẽ được BQT kiểm tra và phê duyệt trước khi cập nhật chính thức.</div>
-      </div>
+      `;
+      document.getElementById("res-req-change-btn").onclick = () => navigate("tickets");
+    } catch (err) {
+      if (err && err.status === 401) return;
+      container.innerHTML = `<div id="res-hh-error" class="banner banner-danger" role="alert"></div>`;
+      renderInlineErrorBanner(document.getElementById("res-hh-error"), err, {
+        title: "Không thể tải thông tin hộ gia đình",
+        fallbackMessage: "Đã xảy ra lỗi khi tải hồ sơ hộ gia đình của bạn.",
+        retryId: "res-hh-retry-btn",
+        onRetry: loadResidentHousehold,
+      });
+    }
+  }
 
-      <h4 style="margin:0 0 8px;">Thành viên trong hộ (${hh.members.length})</h4>
-      <div class="table-wrap" style="margin-bottom:16px;">
-        <table>
-          <thead><tr><th>Họ và tên</th><th>Ngày sinh</th><th>Giới tính</th><th>Số CCCD</th><th>Quan hệ</th><th>Tình trạng cư trú</th></tr></thead>
-          <tbody>
-            ${hh.members
-              .map(
-                (m) => `<tr>
-                  <td class="fw-600">${escapeHtml(m.full_name)}</td>
-                  <td>${formatDate(m.date_of_birth)}</td>
-                  <td>${escapeHtml(m.gender || "—")}</td>
-                  <td class="mono">${escapeHtml(m.id_number || "—")}</td>
-                  <td>${escapeHtml(m.relationship || "—")}</td>
-                  <td>${renderBadge(m.status)}</td>
-                </tr>`
-              )
-              .join("")}
-          </tbody>
-        </table>
-      </div>
-
-      <h4 style="margin:0 0 8px;">Lịch sử tạm trú / tạm vắng của hộ</h4>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Nhân khẩu</th><th>Loại</th><th>Từ ngày</th><th>Đến ngày</th><th>Lý do</th></tr></thead>
-          <tbody>
-            ${
-              hh.residence_records.length
-                ? hh.residence_records
-                    .map(
-                      (r) => `<tr>
-                        <td>${escapeHtml(r.resident_name)}</td>
-                        <td>${renderBadge(r.type)}</td>
-                        <td>${formatDate(r.from_date)}</td>
-                        <td>${formatDate(r.to_date)}</td>
-                        <td>${escapeHtml(r.reason || "—")}</td>
-                      </tr>`
-                    )
-                    .join("")
-                : `<tr><td colspan="5" class="empty-state">Chưa có hồ sơ tạm trú / tạm vắng.</td></tr>`
-            }
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-  document.getElementById("res-req-change-btn").onclick = () => navigate("tickets");
+  await loadResidentHousehold();
 }
