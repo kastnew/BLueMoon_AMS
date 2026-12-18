@@ -119,6 +119,8 @@ Tình huống đổi giá giữa kỳ ở đây dùng hóa đơn tháng 12 đã 
 2. Áp dụng bộ lọc khoảng `11/2026–11/2026`. Ghi lại tổng trên màn hình và xuất CSV thứ hai. Nếu giao diện dùng chung bộ chọn, thực hiện hai dạng bộ lọc qua hợp đồng API trong SDD để kiểm tra đủ hai đường nhập.
 3. Mở và đọc hai CSV. Kiểm tra kỳ hiển thị, phần tổng hợp quỹ và tổng thu quỹ. Hai màn hình và hai tệp cùng cho **2.450.000 đ**. Khoản của tháng 10, khoản tại mốc 00:00 ngày 01/12 và khoản chờ trong tháng 11 không góp vào tổng.
 
+**Thử khôi phục khi xuất CSV.** Xem báo cáo tháng 11, ngắt kết nối rồi tải lại cùng bộ lọc để màn hình hiện lỗi. Khôi phục kết nối và chọn xuất CSV. Hệ thống tải lại bảng cùng kỳ trước khi tải tệp. Bảng và CSV khớp DO-04.
+
 ### 2.5 Phục hồi dữ liệu và chứng từ
 
 1. **TC-25.** Với DI-10, tạo hoặc chờ lịch tạo B1 sau khi tệp A có thể tải từ chi tiết phiếu. Xác minh bản sao và ghi thời điểm dữ liệu của B1.

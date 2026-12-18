@@ -163,6 +163,15 @@ Chạy `python -m unittest discover -s tests -v` trên bản làm việc `work/n
 
 Để chạy ca MySQL của PL-11, đặt `BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE` là tên schema thử trống có tiền tố `bluemoon_test_` và dùng cấu hình kết nối trong [05B §3.3](05B-huong-dan-cai-dat.md#33-khởi-tạo-dữ-liệu-mẫu-trên-mysql-8x).
 
+#### Kiểm thử tích hợp Sprint 1 D2 · 18/12/2026
+
+Mốc code `main@6067ecd`. PL-07, PL-08, PL-10, PL-11, PL-12 và PL-13 lần lượt được tích hợp qua [PR #2](https://github.com/kastnew/BLueMoon_AMS/pull/2) · [PR #3](https://github.com/kastnew/BLueMoon_AMS/pull/3) · [PR #5](https://github.com/kastnew/BLueMoon_AMS/pull/5) · [PR #6](https://github.com/kastnew/BLueMoon_AMS/pull/6) · [PR #7](https://github.com/kastnew/BLueMoon_AMS/pull/7).
+
+- **Hồi quy:** `python -m unittest discover -s tests -v` đạt **27/27 ca** trên Windows với Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS. GitHub Actions chạy job SQLite cho các PR tích hợp.
+- **Xác thực và dữ liệu:** Kiểm tra thực tế logout trên MySQL tạo bản ghi thu hồi phiên. Hồi quy kiểm tra quan hệ căn–hộ–chủ hộ, lịch sử giá và ghi thu khớp hóa đơn. TC-20 xác nhận API/CSV một tháng và khoảng tương đương khớp tổng quỹ.
+- **Trình duyệt Chrome:** Hai chế độ báo cáo tháng 11 khớp **2.450.000 đ**. Sau khi tải lại cùng kỳ bị lỗi mạng, nút xuất CSV tải lại bảng trước khi xuất khi kết nối trở lại. Hồ sơ hộ giữ từ khóa khi thử lại và hiển thị phù hợp cho BQT, thủ quỹ và cư dân.
+- Quy tắc chọn đơn giá khi phát hành thuộc PL-17. Ca đồng thời ghi thu và đối soát lặp thuộc PL-18/PL-24. HTTPS/TLS trên staging, phục hồi đủ chứng từ, số đo uptime và kiểm thử tải vẫn theo kế hoạch nghiệm thu.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -235,9 +244,9 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
 | --- | --- | --- | --- |
-| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. PL-04 đã vào main (`4b584b0`). API và CSV tháng 11 cùng trả 2.450.000 đ | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20). Chờ duyệt PL-12 và đối soát lịch sử ở PL-32. [Kiểm thử UI và CSV PL-12](https://github.com/kastnew/BLueMoon_AMS/blob/e84af830b22452f7f1635a3799a89ba75bd5caf5/plan_and_report/report/05-kiem-thu.md) |
-| BM-02 | TC-11 đạt trên nhánh PL-10. Lập kỳ cần chọn giá tại ngày đầu tiên khoản thu có hiệu lực trong tháng | Còn mở phần UC011 | Áp dụng quy tắc khi xem trước và phát hành ở PL-17, chạy TC-12 |
-| BM-03 | Ghi thu tại quầy đã đối chiếu cả hộ, hóa đơn và khoản phí trước khi ghi | TC-16, TC-17 dữ liệu sai và TC-18 đạt trên SQLite và MySQL | Chờ tích hợp PL-11. PL-18 tiếp tục kiểm ca thu đồng thời của TC-17 |
+| BM-01 | Thống kê quỹ và xuất CSV sai kỳ | PL-04 và PL-12 đã tích hợp. Chrome và hồi quy TC-20 đạt, kể cả thử lại cùng kỳ sau lỗi mạng | Tiếp tục đối soát lịch sử ở PL-32 |
+| BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 đã tích hợp, TC-11 đạt trên SQLite/MySQL | PL-17 dùng giá có hiệu lực khi lập kỳ và chạy TC-12 |
+| BM-03 | Giao dịch ghi sai khoản phí so với hóa đơn | PL-11 đã tích hợp. TC-16, TC-17 phần dữ liệu sai và TC-18 đạt | PL-18 kiểm thu đồng thời theo TC-17 và TC-27 |
 | BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
 | BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO, UAT và uptime | Chưa có kết quả cho TC-28 trên cấu hình vận hành | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và nhật ký theo dõi uptime |
