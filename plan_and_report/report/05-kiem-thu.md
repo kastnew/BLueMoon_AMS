@@ -172,6 +172,15 @@ Mốc code `main@6067ecd`. PL-07, PL-08, PL-10, PL-11, PL-12 và PL-13 lần lư
 - **Trình duyệt Chrome:** Hai chế độ báo cáo tháng 11 khớp **2.450.000 đ**. Sau khi tải lại cùng kỳ bị lỗi mạng, nút xuất CSV tải lại bảng trước khi xuất khi kết nối trở lại. Hồ sơ hộ giữ từ khóa khi thử lại và hiển thị phù hợp cho BQT, thủ quỹ và cư dân.
 - Quy tắc chọn đơn giá khi phát hành thuộc PL-17. Ca đồng thời ghi thu và đối soát lặp thuộc PL-18/PL-24. HTTPS/TLS trên staging, phục hồi đủ chứng từ, số đo uptime và kiểm thử tải vẫn theo kế hoạch nghiệm thu.
 
+#### PL-15 và PL-16 · 18/12/2026
+
+Chạy `python -m unittest discover -s tests -v` trên nhánh `work/ducanh/residence-import`, nền `3696a62`, với Windows, Python 3.14.7, SQLite tạm và MySQL 8.4.7 qua TLS trên localhost. Hai ca hồi quy API PL-15/PL-16 và ca đọc ngày Excel đều đạt. [Ca kiểm thử](../../bluemoon-web/tests/test_household_regression.py)
+
+Lượt chạy đầy đủ đạt **27/28**. Ca khôi phục bản sao SQLite của lịch sử đơn giá gặp `WinError 32` khi dọn tệp tạm trên Windows. Lượt chạy đầy đủ ở `3696a62` cũng gặp lỗi này. Chạy riêng ca khôi phục trên cả hai bản đều đạt.
+
+- **PL-15 · TC-07:** Từ chối các khoảng tạm trú/tạm vắng giao nhau, kể cả khoảng đã kết thúc sớm và hai yêu cầu cùng gửi. Kiểm tra ngày gia hạn, ngày kết thúc, bộ lọc và CCCD trùng. Nhật ký lưu ngày cũ, ngày mới và lý do trong cùng giao dịch với hồ sơ.
+- **PL-16 · TC-08:** CSV và XLSX cho cùng lỗi theo dòng. Xác nhận đọc lại dữ liệu, lưu dòng hợp lệ và ghi lịch sử. Lỗi ràng buộc ở dòng ghi thứ hai rollback dòng đầu và giữ nguyên số mục lịch sử, nhật ký nhập. Ngày trong ô Excel được kiểm tra với hai hệ ngày 1900 và 1904. [Hệ ngày trong Excel](https://support.microsoft.com/en-us/excel/date-systems-in-excel)
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

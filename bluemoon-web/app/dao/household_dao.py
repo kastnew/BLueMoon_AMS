@@ -106,28 +106,25 @@ def find_resident_by_id_hash(conn: Any, id_hash: str, exclude_id: int | None = N
 def find_overlapping_residence_record(
     conn: Any,
     resident_id: int,
-    rtype: str,
     from_date: str,
-    to_date: str | None,
-    exclude_record_id: int | None = None,
+    to_date: str,
+    *, exclude_record_id: int | None = None,
 ) -> dict[str, Any] | None:
-    """Kiểm tra hồ sơ tạm trú/tạm vắng trùng khoảng thời gian của cùng 1 nhân khẩu (UC005/UC025)."""
-    params: list[Any] = [resident_id, rtype]
+    """Kiểm tra khoảng ngày thực tế sau khi đã khóa nhân khẩu trong giao dịch."""
+    params: list[Any] = [resident_id, to_date, from_date]
     sql = """
-        SELECT * FROM residence_records
-        WHERE resident_id = ? AND type = ? AND status != 'ENDED_EARLY'
+        SELECT id, type, from_date, to_date FROM residence_records
+        WHERE resident_id = ? AND type IN ('TAM_TRU', 'TAM_VANG')
+          AND from_date <= ? AND (to_date IS NULL OR to_date >= ?)
     """
     if exclude_record_id is not None:
         sql += " AND id != ?"
         params.append(exclude_record_id)
-    existing = fetch_all(conn, sql, params)
-    new_end = to_date or "9999-12-31"
-    for rec in existing:
-        ex_start = rec["from_date"]
-        ex_end = rec["to_date"] or "9999-12-31"
-        if from_date <= ex_end and ex_start <= new_end:
-            return rec
-    return None
+    return fetch_one(conn, sql + " ORDER BY from_date, id LIMIT 1" + _write_lock(conn, True), params)
+
+
+def lock_residence_record(conn: Any, record_id: int) -> dict[str, Any] | None:
+    return fetch_one(conn, "SELECT * FROM residence_records WHERE id = ?" + _write_lock(conn, True), (record_id,))
 
 
 def find_residence_record_by_id(conn: Any, record_id: int) -> dict[str, Any] | None:

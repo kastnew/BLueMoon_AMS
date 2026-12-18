@@ -6,6 +6,8 @@ import csv
 import io
 from datetime import date, timedelta
 from typing import Any
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
 from app.core.config import ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
 from app.core.crypto import blind_index, decrypt_field, encrypt_field
@@ -36,6 +38,7 @@ VALID_APT_STATUS = {"OCCUPIED", "VACANT", "INACTIVE"}
 VALID_HH_STATUS = {"ACTIVE", "MOVED_OUT", "INACTIVE"}
 VALID_RES_STATUS = {"THUONG_TRU", "TAM_TRU", "TAM_VANG", "CHUYEN_DI", "INACTIVE"}
 VALID_REC_TYPES = {"TAM_TRU", "TAM_VANG", "CHUYEN_DEN", "CHUYEN_DI", "THAY_DOI"}
+TEMPORARY_RESIDENCE_TYPES = {"TAM_TRU", "TAM_VANG"}
 
 
 # ============================================================================
@@ -820,7 +823,7 @@ def create_residence_record_in_tx(conn: Any, actor_id: int, data: dict[str, Any]
         resident_id = int(data.get("resident_id"))
     except (TypeError, ValueError) as exc:
         raise ValidationError("Vui lòng chọn nhân khẩu.", field="resident_id") from exc
-    res = household_dao.find_resident_by_id(conn, resident_id)
+    res = household_dao.find_resident_by_id(conn, resident_id, for_update=True)
     if not res:
         raise ValidationError("Nhân khẩu không tồn tại.", field="resident_id")
 
@@ -829,7 +832,7 @@ def create_residence_record_in_tx(conn: Any, actor_id: int, data: dict[str, Any]
         raise ValidationError("Loại biến động cư trú không hợp lệ.", field="type")
 
     from_date = parse_date(data.get("from_date"), field="from_date", required=True)
-    to_date = parse_date(data.get("to_date"), field="to_date", required=(rtype in ("TAM_TRU", "TAM_VANG")))
+    to_date = parse_date(data.get("to_date"), field="to_date", required=rtype in TEMPORARY_RESIDENCE_TYPES)
     assert from_date is not None
     if to_date is not None and from_date > to_date:
         raise ValidationError("Từ ngày không được sau Đến ngày.", field="to_date")
@@ -837,15 +840,15 @@ def create_residence_record_in_tx(conn: Any, actor_id: int, data: dict[str, Any]
     address = (data.get("address") or "").strip() or None
     reason = (data.get("reason") or "").strip() or None
 
-    # Kiểm tra trùng khoảng thời gian cho hồ sơ TAM_TRU / TAM_VANG (UC005)
-    if rtype in ("TAM_TRU", "TAM_VANG") and not bool(data.get("allow_overlap")):
+    if rtype in TEMPORARY_RESIDENCE_TYPES:
+        assert to_date is not None
         overlap = household_dao.find_overlapping_residence_record(
-            conn, resident_id, rtype, from_date.isoformat(), to_date.isoformat() if to_date else None
+            conn, resident_id, from_date.isoformat(), to_date.isoformat(),
         )
         if overlap:
             raise ConflictError(
-                f"Nhân khẩu {res['full_name']} đã có hồ sơ {rtype} trùng thời gian ({overlap['from_date']} – {overlap['to_date'] or 'không thời hạn'}). "
-                "Vui lòng gia hạn hồ sơ hiện có hoặc kết thúc sớm trước khi tạo mới.",
+                f"Nhân khẩu {res['full_name']} đã có hồ sơ {overlap['type']} trùng thời gian "
+                f"({overlap['from_date']} – {overlap['to_date'] or 'không thời hạn'}).",
                 field="from_date",
             )
 
@@ -883,59 +886,57 @@ def update_residence_record(actor: dict[str, Any] | None, record_id: int, data: 
         raise ValidationError("Hành động chỉ hỗ trợ EXTEND (gia hạn) hoặc END_EARLY (kết thúc sớm).", field="action")
 
     with transaction() as conn:
-        existing = household_dao.find_residence_record_by_id(conn, record_id)
+        record = household_dao.find_residence_record_by_id(conn, record_id)
+        if not record:
+            raise NotFoundError(f"Không tìm thấy hồ sơ cư trú #{record_id}.")
+        resident_id = record["resident_id"]
+        household_dao.find_resident_by_id(conn, resident_id, for_update=True)
+        existing = household_dao.lock_residence_record(conn, record_id)
         if not existing:
             raise NotFoundError(f"Không tìm thấy hồ sơ cư trú #{record_id}.")
+        if existing["type"] not in TEMPORARY_RESIDENCE_TYPES:
+            raise ValidationError("Chỉ có thể gia hạn hoặc kết thúc sớm hồ sơ tạm trú, tạm vắng.", field="action")
         if existing.get("status") == "ENDED_EARLY":
             raise ConflictError("Hồ sơ này đã được kết thúc sớm trước đó.")
 
         from_date = parse_date(existing["from_date"], required=True)
+        old_to = parse_date(existing["to_date"], required=False)
+        new_to = parse_date(data.get("to_date"), field="to_date", required=action == "EXTEND") or date.today()
         assert from_date is not None
-        new_to = parse_date(data.get("to_date"), field="to_date", required=(action == "EXTEND"))
+        if new_to < from_date:
+            raise ValidationError("Ngày kết thúc không được trước ngày bắt đầu.", field="to_date")
         if action == "END_EARLY":
-            end_dt = new_to or date.today()
-            if end_dt < from_date:
-                raise ValidationError("Ngày kết thúc sớm không được trước ngày bắt đầu.", field="to_date")
-            reason_note = (data.get("reason") or "").strip()
-            combined_reason = f"{existing.get('reason') or ''} | Kết thúc sớm ({end_dt.isoformat()}): {reason_note}".strip(" |")
-            household_dao.update_residence_record(
-                conn,
-                record_id,
-                to_date=end_dt.isoformat(),
-                address=(data.get("address") if "address" in data else existing.get("address")),
-                reason=combined_reason,
-                status="ENDED_EARLY",
-            )
-            if existing["type"] == "TAM_VANG":
-                base_dao.execute_write(conn, "UPDATE residents SET status = 'THUONG_TRU' WHERE id = ?", (existing["resident_id"],))
-            log_action(conn, admin["id"], "RESIDENCE_END_EARLY", f"record:{record_id}", end_dt.isoformat(), is_alert=False)
+            if old_to is not None and new_to >= old_to:
+                raise ValidationError("Ngày kết thúc sớm phải trước ngày hết hạn hiện tại.", field="to_date")
+            status, action_label = "ENDED_EARLY", "Kết thúc sớm"
         else:
-            assert new_to is not None
-            if new_to < from_date:
-                raise ValidationError("Ngày gia hạn mới không được trước ngày bắt đầu.", field="to_date")
-            overlap = household_dao.find_overlapping_residence_record(
-                conn,
-                int(existing["resident_id"]),
-                existing["type"],
-                existing["from_date"],
-                new_to.isoformat(),
-                exclude_record_id=record_id,
-            )
-            if overlap:
+            if old_to is not None and new_to <= old_to:
+                raise ValidationError("Ngày gia hạn phải sau ngày hết hạn hiện tại.", field="to_date")
+            if household_dao.find_overlapping_residence_record(
+                conn, resident_id, existing["from_date"], new_to.isoformat(), exclude_record_id=record_id,
+            ):
                 raise ConflictError("Ngày gia hạn mới bị chồng lấn với một hồ sơ cư trú khác của nhân khẩu này.", field="to_date")
-            reason_note = (data.get("reason") or "").strip()
-            combined_reason = (
-                f"{existing.get('reason') or ''} | Gia hạn đến {new_to.isoformat()}" + (f": {reason_note}" if reason_note else "")
-            ).strip(" |")
-            household_dao.update_residence_record(
-                conn,
-                record_id,
-                to_date=new_to.isoformat(),
-                address=(data.get("address") if "address" in data else existing.get("address")),
-                reason=combined_reason,
-                status="EXTENDED",
+            status, action_label = "EXTENDED", "Gia hạn"
+
+        reason_note = (data.get("reason") or "").strip()
+        note_suffix = f": {reason_note}" if reason_note else ""
+        audit_result = f"{old_to or 'không thời hạn'} → {new_to.isoformat()}{note_suffix}"
+        if len(audit_result) > 255:
+            raise ValidationError("Lý do thay đổi quá dài để lưu lịch sử.", field="reason")
+        combined_reason = " | ".join(filter(None, (
+            existing.get("reason"), f"{action_label} ({new_to.isoformat()}){note_suffix}",
+        )))
+        household_dao.update_residence_record(
+            conn, record_id, to_date=new_to.isoformat(),
+            address=data.get("address", existing.get("address")),
+            reason=combined_reason if len(combined_reason) <= 255 else existing.get("reason"),
+            status=status,
+        )
+        if action == "END_EARLY" and existing["type"] == "TAM_VANG" and new_to <= date.today():
+            base_dao.execute_write(
+                conn, "UPDATE residents SET status = 'THUONG_TRU' WHERE id = ? AND status = 'TAM_VANG'", (resident_id,),
             )
-            log_action(conn, admin["id"], "RESIDENCE_EXTEND", f"record:{record_id}", new_to.isoformat(), is_alert=False)
+        log_action(conn, admin["id"], f"RESIDENCE_{action}", f"record:{record_id}", audit_result, is_alert=False)
 
         updated = household_dao.find_residence_record_by_id(conn, record_id)
     return updated  # type: ignore[return-value]
@@ -997,25 +998,30 @@ def _extract_csv_source(csv_text: str | None, xlsx_base64: str | None) -> str:
     if xlsx_base64 and str(xlsx_base64).strip():
         try:
             return xlsx_base64_to_csv_text(str(xlsx_base64))
-        except Exception as exc:
-            raise ValidationError(f"Không thể đọc tệp Excel (.xlsx): {exc}", field="xlsx_base64") from exc
+        except (BadZipFile, ParseError, ValueError, KeyError) as exc:
+            raise ValidationError("Không thể đọc tệp Excel (.xlsx).", field="xlsx_base64") from exc
     return csv_text or ""
 
 
-def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[str, Any]:
+def _parse_and_validate_csv(
+    conn: Any, data_type: str, csv_text: str, *, for_update: bool = False,
+) -> dict[str, Any]:
     dt = (data_type or "").strip().upper()
     if dt not in IMPORT_TEMPLATES:
         raise ValidationError("Loại dữ liệu import không hợp lệ.", field="data_type")
     expected_cols, _ = IMPORT_TEMPLATES[dt]
-    text = (csv_text or "").lstrip("\ufeff").strip()
-    if not text:
+    try:
+        records = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff"), newline=""), strict=True))
+    except csv.Error as exc:
+        raise ValidationError("Tệp chứa dòng dữ liệu không đúng định dạng CSV.", field="csv_text") from exc
+    numbered_rows = enumerate(records, start=1)
+    headers = next(([value.strip() for value in cells] for _, cells in numbered_rows if any(v.strip() for v in cells)), None)
+    if headers is None:
         raise ValidationError("Nội dung tệp nhập liệu rỗng.", field="csv_text")
-
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise ValidationError("Tệp thiếu dòng tiêu đề cột.", field="csv_text")
-    actual_cols = [c.strip() for c in reader.fieldnames]
-    missing = [c for c in expected_cols if c not in actual_cols]
+    named_columns = [name for name in headers if name]
+    if len(named_columns) != len(set(named_columns)):
+        raise ValidationError("Tệp có tiêu đề cột bị trùng.", field="csv_text")
+    missing = [c for c in expected_cols if c not in named_columns]
     if missing:
         raise ValidationError(
             f"Tệp thiếu cột bắt buộc: {', '.join(missing)}.",
@@ -1027,13 +1033,19 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
     seen_keys: set[str] = set()
     active_apartments: set[int] = set()
 
-    for idx, raw_row in enumerate(reader, start=2):
-        row = {k.strip(): (v.strip() if v is not None else "") for k, v in raw_row.items() if k}
+    for idx, cells in numbered_rows:
+        values = [value.strip() for value in cells]
+        if not any(values):
+            continue
+        padded_values = values + [""] * max(0, len(headers) - len(values))
+        row = {key: value for key, value in zip(headers, padded_values) if key}
         try:
+            if any(values[len(headers):]) or any(value for key, value in zip(headers, values) if not key):
+                raise ValueError("Có dữ liệu ở cột thiếu tiêu đề.")
             if dt == "APARTMENT":
                 apt_num = row["apartment_number"].upper()
-                if not apt_num:
-                    raise ValueError("Thiếu apartment_number")
+                if not 1 <= len(apt_num) <= 20:
+                    raise ValueError("Mã căn hộ phải từ 1 đến 20 ký tự.")
                 if apt_num in seen_keys or household_dao.find_apartment_by_number(conn, apt_num):
                     raise ValueError(f"Trùng mã căn hộ {apt_num}")
                 floor, area = _validate_apartment_dimensions(row["floor"], row["area"])
@@ -1046,11 +1058,16 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
             elif dt == "HOUSEHOLD":
                 hh_code = row["household_code"].upper()
                 apt_num = row["apartment_number"].upper()
-                if not hh_code or not apt_num:
-                    raise ValueError("Thiếu household_code hoặc apartment_number")
+                if not 1 <= len(hh_code) <= 30 or not apt_num:
+                    raise ValueError("Cần mã hộ từ 1 đến 30 ký tự và mã căn hộ.")
                 if hh_code in seen_keys or base_dao.fetch_one(conn, "SELECT id FROM households WHERE UPPER(household_code) = ?", (hh_code,)):
                     raise ValueError(f"Trùng mã hộ {hh_code}")
                 apt = household_dao.find_apartment_by_number(conn, apt_num)
+                if apt and for_update:
+                    prior_number = apt["apartment_number"]
+                    apt = household_dao.find_apartment_by_id(conn, apt["id"], for_update=True)
+                    if apt and apt["apartment_number"] != prior_number:
+                        apt = None
                 if not apt:
                     raise ValueError(f"Không tìm thấy căn hộ {apt_num}")
                 phone = validate_phone(row.get("phone"))
@@ -1058,7 +1075,7 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
                 if status not in VALID_HH_STATUS:
                     raise ValueError(f"Trạng thái không hợp lệ: {status}")
                 if status == "ACTIVE":
-                    _validate_active_household_apartment(conn, apt)
+                    _validate_active_household_apartment(conn, apt, for_update=for_update)
                     if apt["id"] in active_apartments:
                         raise ValueError(f"Tệp có nhiều hộ hoạt động ở căn {apt_num}")
                     active_apartments.add(apt["id"])
@@ -1067,12 +1084,19 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
 
             elif dt == "RESIDENT":
                 hh_code = row["household_code"].upper()
-                hh = base_dao.fetch_one(conn, "SELECT id FROM households WHERE UPPER(household_code) = ?", (hh_code,))
+                hh = base_dao.fetch_one(
+                    conn, "SELECT id, household_code FROM households WHERE UPPER(household_code) = ?", (hh_code,),
+                )
+                if hh and for_update:
+                    prior_code = hh["household_code"]
+                    hh = household_dao.find_household_by_id(conn, hh["id"], for_update=True)
+                    if hh and hh["household_code"] != prior_code:
+                        hh = None
                 if not hh:
                     raise ValueError(f"Không tìm thấy mã hộ {hh_code}")
                 full_name = row["full_name"]
-                if len(full_name) < 2:
-                    raise ValueError("Họ tên không hợp lệ")
+                if not 2 <= len(full_name) <= 100:
+                    raise ValueError("Họ tên phải từ 2 đến 100 ký tự.")
                 dob = parse_date(row["date_of_birth"], required=True)
                 assert dob is not None
                 if dob > date.today():
@@ -1083,11 +1107,14 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
                 if cccd_hash:
                     if cccd_hash in seen_keys or household_dao.find_resident_by_id_hash(conn, cccd_hash):
                         raise ValueError(f"Trùng số CCCD {cccd}")
-                    seen_keys.add(cccd_hash)
                 rel = row["relationship"] or "Thành viên"
                 status = (row.get("status") or "THUONG_TRU").upper()
                 if status not in VALID_RES_STATUS:
                     raise ValueError(f"Trạng thái cư trú không hợp lệ: {status}")
+                if len(row["gender"]) > 20 or len(rel) > 60:
+                    raise ValueError("Giới tính hoặc quan hệ với chủ hộ quá dài.")
+                if cccd_hash:
+                    seen_keys.add(cccd_hash)
                 valid_rows.append(
                     {
                         "line": idx,
@@ -1102,9 +1129,8 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
                         "status": status,
                     }
                 )
-        except Exception as exc:
-            msg = exc.message if hasattr(exc, "message") else str(exc)
-            errors.append({"line": idx, "error": msg, "raw": raw_row})
+        except (ValidationError, ConflictError, ValueError) as exc:
+            errors.append({"line": idx, "error": str(exc), "raw": row})
 
     return {
         "data_type": dt,
@@ -1136,10 +1162,12 @@ def confirm_import(
     xlsx_base64: str | None = None,
 ) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
-    fname = (file_name or "import.csv").strip()
+    fname = (file_name or "").strip() or "import.csv"
+    if len(fname) > 255:
+        raise ValidationError("Tên tệp không được dài quá 255 ký tự.", field="file_name")
     source = _extract_csv_source(csv_text, xlsx_base64)
     with transaction() as conn:
-        parsed = _parse_and_validate_csv(conn, data_type, source)
+        parsed = _parse_and_validate_csv(conn, data_type, source, for_update=True)
         if parsed["valid_count"] == 0:
             raise ValidationError("Không có dòng hợp lệ nào để nhập vào hệ thống.", details=parsed)
 
@@ -1166,14 +1194,14 @@ def confirm_import(
                         (rid, r["household_id"]),
                     )
 
-        household_dao.insert_import_history(
+        history_id = household_dao.insert_import_history(
             conn, dt, fname, parsed["valid_count"], parsed["error_count"], int(admin["id"]), local_now_iso()
         )
         log_action(
             conn,
             admin["id"],
             "DATA_IMPORT",
-            f"import:{dt}:{fname}",
+            f"import:{dt}:{history_id}",
             f"VALID={parsed['valid_count']},ERROR={parsed['error_count']}",
             is_alert=False,
         )

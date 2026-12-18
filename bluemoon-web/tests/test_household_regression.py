@@ -1,17 +1,24 @@
-"""PL-09: kiểm tra BR-02 và giữ lịch sử trên SQLite và MySQL."""
+"""Hồi quy căn hộ, cư trú và nhập dữ liệu trên SQLite và MySQL (PL-09/15/16)."""
 
 from __future__ import annotations
 
+import base64
+import csv
+import io
 import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from starlette.testclient import TestClient
 
+from app.core.xlsx_util import NS_MAIN, rows_to_xlsx_bytes, xlsx_bytes_to_csv_text
+from app.dao import base_dao
 from app.db.database import db_session
 from app.main import app
 
@@ -138,6 +145,155 @@ class HouseholdIntegrityTest(unittest.TestCase):
         self.assertEqual(self._get_household(client, "H1201")["apartment_status"], "INACTIVE")
         self.assertEqual(client.get("/api/invoices", params=invoice_query).json()["items"], before)
 
+    def _check_residence_history(self, client: TestClient) -> None:
+        household = self._get_household(client, "H1202")
+        resident = {"full_name": "Nhân khẩu kiểm thử PL15", "date_of_birth": "1994-08-25",
+                    "household_id": household["id"], "id_number": "001094887766", "relationship": "Thành viên"}
+        response = client.post("/api/residents", json=resident)
+        self.assertEqual(response.status_code, 201, response.text)
+        resident_id = response.json()["resident"]["id"]
+        duplicate = client.post("/api/residents", json={**resident, "full_name": "CCCD trùng"})
+        self.assertEqual(duplicate.status_code, 409, duplicate.text)
+        duplicate_update = client.put(f"/api/residents/{household['head_resident_id']}", json={"id_number": resident["id_number"]})
+        self.assertEqual(duplicate_update.status_code, 409, duplicate_update.text)
+
+        today = date.today()
+
+        def day(offset: int) -> str:
+            return (today + timedelta(days=offset)).isoformat()
+
+        def create(kind: str, start: int, end: int, **options):
+            return client.post("/api/residence-records", json={
+                "resident_id": resident_id, "type": kind, "from_date": day(start), "to_date": day(end), **options,
+            })
+
+        response = create("TAM_VANG", -3, 5, reason="Hồ sơ gốc")
+        self.assertEqual(response.status_code, 201, response.text)
+        record_id = response.json()["record"]["id"]
+        route = f"/api/residence-records/{record_id}"
+        self.assertEqual(create("TAM_TRU", 5, 8, allow_overlap=True).status_code, 409)
+        self.assertEqual(create("TAM_TRU", 20, 25).status_code, 201)
+        for action, end in (("EXTEND", 3), ("END_EARLY", 6)):
+            self.assertEqual(client.put(route, json={"action": action, "to_date": day(end)}).status_code, 400)
+        self.assertEqual(client.put(route, json={"action": "EXTEND", "to_date": day(20)}).status_code, 409)
+
+        note = "Công tác " * 23
+        extended = client.put(route, json={"action": "EXTEND", "to_date": day(10), "reason": note})
+        self.assertEqual(extended.status_code, 200, extended.text)
+        self.assertEqual(extended.json()["record"]["status"], "EXTENDED")
+        ended = client.put(route, json={"action": "END_EARLY", "to_date": day(-1), "reason": "Về sớm"})
+        self.assertEqual(ended.status_code, 200, ended.text)
+        self.assertEqual(ended.json()["record"]["to_date"], day(-1))
+        self.assertIn("Hồ sơ gốc", ended.json()["record"]["reason"])
+        self.assertEqual(create("TAM_TRU", -2, 1).status_code, 409, "Khoảng đã cư trú vẫn phải được giữ")
+        self.assertEqual(create("TAM_TRU", 0, 4).status_code, 201)
+        expired = client.get("/api/residence-records", params={"validity": "EXPIRED"}).json()["items"]
+        self.assertTrue(any(item["id"] == record_id and item["validity_state"] == "ENDED_EARLY" for item in expired))
+
+        with db_session() as conn:
+            changes = conn.execute("SELECT action, result FROM audit_logs WHERE target = ? ORDER BY id",
+                                   (f"record:{record_id}",)).fetchall()
+        self.assertEqual([(row["action"], row["result"]) for row in changes], [
+            ("RESIDENCE_EXTEND", f"{day(5)} → {day(10)}: {note.strip()}"),
+            ("RESIDENCE_END_EARLY", f"{day(10)} → {day(-1)}: Về sớm"),
+        ])
+
+        ready = Barrier(2, timeout=10)
+
+        def create_at_same_time(kind: str) -> int:
+            with TestClient(app) as peer:
+                self._login(peer)
+                ready.wait()
+                return peer.post("/api/residence-records", json={
+                    "resident_id": resident_id, "type": kind, "from_date": day(45), "to_date": day(50),
+                }).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            jobs = [executor.submit(create_at_same_time, kind) for kind in ("TAM_TRU", "TAM_VANG")]
+            self.assertEqual(sorted(job.result(timeout=25) for job in jobs), [201, 409])
+
+    def _check_import_formats_and_rollback(self, client: TestClient) -> None:
+        headers = ["apartment_number", "floor", "area", "status"]
+
+        def import_data(rows: list[list[str]], xlsx: bool = False) -> dict:
+            data = {"data_type": "APARTMENT", "file_name": "pl16.xlsx" if xlsx else "pl16.csv"}
+            if xlsx:
+                data["xlsx_base64"] = base64.b64encode(rows_to_xlsx_bytes([headers, *rows])).decode("ascii")
+            else:
+                buf = io.StringIO(newline="")
+                csv.writer(buf).writerows([headers, *rows])
+                data["csv_text"] = buf.getvalue()
+            return data
+
+        def counts() -> tuple[int, int]:
+            with db_session() as conn:
+                return (conn.execute("SELECT COUNT(*) FROM import_histories").fetchone()[0],
+                        conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'DATA_IMPORT'").fetchone()[0])
+
+        initial = counts()
+        sample = [["PL16-EQUIV", "2", "45.50", "VACANT"], [], ["PL16-BAD", "31", "40.50", "VACANT"]]
+        previews = [client.post("/api/import/preview", json=import_data(sample, fmt)) for fmt in (False, True)]
+        for preview in previews:
+            self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(previews[0].json(), previews[1].json())
+        self.assertEqual([row["line"] for row in previews[0].json()["errors"]], [4])
+        self.assertEqual(counts(), initial)
+
+        self._add_apartment(client, "PL16-EQUIV")
+        stale = client.post("/api/import/confirm", json=import_data(sample, True))
+        self.assertEqual(stale.status_code, 400, stale.text)
+        self.assertEqual([row["line"] for row in stale.json()["details"]["errors"]], [2, 4])
+        self.assertEqual(counts(), initial)
+
+        for xlsx, code in ((False, "PL16-CSV"), (True, "PL16-XLSX")):
+            payload = import_data([[code, "2", "45.50", "VACANT"], sample[-1]], xlsx)
+            response = client.post("/api/import/confirm", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["valid_count"], 1)
+            self.assertEqual(response.json()["error_count"], 1)
+            history = client.get("/api/import/histories").json()["items"][0]
+            self.assertEqual((history["file_name"], history["valid_rows"], history["error_rows"]), (payload["file_name"], 1, 1))
+        completed = (initial[0] + 2, initial[1] + 2)
+        self.assertEqual(counts(), completed)
+
+        execute_insert = base_dao.execute_insert
+
+        def cause_write_conflict(conn, sql, params=()):
+            if params and params[0] == "PL16-FAIL-LATE":
+                params = ("PL16-FIRST", *params[1:])
+            return execute_insert(conn, sql, params)
+
+        batch = [["PL16-FIRST", "2", "45.50", "VACANT"], ["PL16-FAIL-LATE", "2", "45.50", "VACANT"]]
+        with patch.object(base_dao, "execute_insert", side_effect=cause_write_conflict):
+            response = client.post("/api/import/confirm", json=import_data(batch, True))
+        self.assertEqual(response.status_code, 409, response.text)
+        with db_session() as conn:
+            rows = conn.execute("SELECT COUNT(*) FROM apartments WHERE apartment_number LIKE ?", ("PL16-F%",)).fetchone()
+            self.assertEqual(rows[0], 0)
+        self.assertEqual(counts(), completed)
+
+    def test_excel_dates_keep_the_same_csv_values(self) -> None:
+        source = rows_to_xlsx_bytes([["date_of_birth"], ["placeholder"]])
+        for serial, date_1904 in ((40729, False), (39267, True)):
+            with self.subTest(date_1904=date_1904):
+                result = io.BytesIO()
+                with ZipFile(io.BytesIO(source)) as before, ZipFile(result, "w") as after:
+                    for name in before.namelist():
+                        data = before.read(name)
+                        if name == "xl/workbook.xml" and date_1904:
+                            data = data.replace(b"<sheets>", b'<workbookPr date1904="1"/><sheets>')
+                        if name == "xl/worksheets/sheet1.xml":
+                            data = data.replace(
+                                b'<c r="A2" t="inlineStr"><is><t>placeholder</t></is></c>',
+                                f'<c r="A2" s="1"><v>{serial}</v></c>'.encode("utf-8"),
+                            )
+                        after.writestr(name, data)
+                    after.writestr("xl/styles.xml", f'<styleSheet xmlns="{NS_MAIN}">'
+                                   '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>'
+                                   '</styleSheet>')
+                parsed = list(csv.reader(io.StringIO(xlsx_bytes_to_csv_text(result.getvalue()))))
+                self.assertEqual(parsed, [["date_of_birth"], ["2011-07-05"]])
+
     def _run_rules(self, backend: str, database: str = "") -> None:
         with tempfile.TemporaryDirectory() as workdir, patch.dict(os.environ, {
             "BLUEMOON_DB_BACKEND": backend,
@@ -158,6 +314,8 @@ class HouseholdIntegrityTest(unittest.TestCase):
                 self._check_apartment_and_history(client)
                 self._check_import(client)
                 self._race_for_apartment(client)
+                self._check_residence_history(client)
+                self._check_import_formats_and_rollback(client)
 
     def test_household_integrity_sqlite(self) -> None:
         self._run_rules("sqlite")
