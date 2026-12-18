@@ -6,6 +6,12 @@ from typing import Any
 
 from app.core.crypto import decrypt_field
 from app.dao.base_dao import execute_insert, execute_write, fetch_all, fetch_one, fetch_scalar
+from app.db.database import MySQLConnectionAdapter
+
+
+def _write_lock(conn: Any, for_update: bool) -> str:
+    # SQLite đã khóa lượt ghi bằng BEGIN IMMEDIATE.
+    return " FOR UPDATE" if for_update and isinstance(conn, MySQLConnectionAdapter) else ""
 
 
 def decrypt_household(row: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -20,8 +26,8 @@ def decrypt_resident(row: dict[str, Any] | None) -> dict[str, Any] | None:
     return row
 
 
-def find_apartment_by_id(conn: Any, apt_id: int) -> dict[str, Any] | None:
-    return fetch_one(conn, "SELECT * FROM apartments WHERE id = ?", (apt_id,))
+def find_apartment_by_id(conn: Any, apt_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
+    return fetch_one(conn, "SELECT * FROM apartments WHERE id = ?" + _write_lock(conn, for_update), (apt_id,))
 
 
 def find_apartment_by_number(conn: Any, apt_num: str, exclude_id: int | None = None) -> dict[str, Any] | None:
@@ -32,8 +38,26 @@ def find_apartment_by_number(conn: Any, apt_num: str, exclude_id: int | None = N
     return fetch_one(conn, "SELECT * FROM apartments WHERE UPPER(apartment_number) = ?", (apt_num,))
 
 
-def find_household_by_id(conn: Any, hh_id: int) -> dict[str, Any] | None:
-    return decrypt_household(fetch_one(conn, "SELECT * FROM households WHERE id = ?", (hh_id,)))
+def find_household_by_id(conn: Any, hh_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
+    return decrypt_household(fetch_one(conn, "SELECT * FROM households WHERE id = ?" + _write_lock(conn, for_update), (hh_id,)))
+
+
+def find_active_household(
+    conn: Any, apt_id: int, *, exclude_id: int | None = None, for_update: bool = False,
+) -> dict[str, Any] | None:
+    sql = "SELECT id FROM households WHERE apartment_id = ? AND status = 'ACTIVE'"
+    params = (apt_id,)
+    if exclude_id is not None:
+        sql += " AND id <> ?"
+        params = (apt_id, exclude_id)
+    return fetch_one(conn, sql + " LIMIT 1" + _write_lock(conn, for_update), params)
+
+
+def has_household_history(conn: Any, hh_id: int) -> bool:
+    return any(
+        fetch_one(conn, f"SELECT id FROM {table} WHERE household_id = ? LIMIT 1" + _write_lock(conn, True), (hh_id,))
+        for table in ("invoices", "payments", "residents", "users", "tickets")
+    )
 
 
 def find_household_detail(conn: Any, hh_id: int) -> dict[str, Any] | None:
@@ -52,8 +76,8 @@ def find_household_detail(conn: Any, hh_id: int) -> dict[str, Any] | None:
     return decrypt_household(row)
 
 
-def find_resident_by_id(conn: Any, resident_id: int) -> dict[str, Any] | None:
-    return decrypt_resident(fetch_one(conn, "SELECT * FROM residents WHERE id = ?", (resident_id,)))
+def find_resident_by_id(conn: Any, resident_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
+    return decrypt_resident(fetch_one(conn, "SELECT * FROM residents WHERE id = ?" + _write_lock(conn, for_update), (resident_id,)))
 
 
 def find_resident_with_household(conn: Any, resident_id: int) -> dict[str, Any] | None:

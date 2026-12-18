@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date, timedelta
-from decimal import Decimal
 from typing import Any
 
 from app.core.config import ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
@@ -42,6 +41,19 @@ VALID_REC_TYPES = {"TAM_TRU", "TAM_VANG", "CHUYEN_DEN", "CHUYEN_DI", "THAY_DOI"}
 # ============================================================================
 # 1. CĂN HỘ (UC005)
 # ============================================================================
+
+def _validate_apartment_dimensions(raw_floor: Any, raw_area: Any) -> tuple[int, str]:
+    try:
+        floor = int(str(raw_floor))
+    except ValueError as exc:
+        raise ValidationError("Tầng phải là số nguyên từ 1 đến 30.", field="floor") from exc
+    if not 1 <= floor <= 30:
+        raise ValidationError("Tầng hợp lệ phải nằm trong khoảng 1–30.", field="floor")
+    area = to_decimal(raw_area, field="area")
+    if not area.is_finite() or area <= 0:
+        raise ValidationError("Diện tích căn hộ phải lớn hơn 0 m².", field="area")
+    return floor, dec_str(area)
+
 
 def list_apartments(
     actor: dict[str, Any] | None,
@@ -98,73 +110,58 @@ def create_apartment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict
     apt_num = (data.get("apartment_number") or "").strip().upper()
     if not apt_num:
         raise ValidationError("Mã căn hộ không được để trống.", field="apartment_number")
-    try:
-        floor = int(data.get("floor"))
-    except (TypeError, ValueError) as exc:
-        raise ValidationError("Tầng phải là số nguyên từ 1 đến 30.", field="floor") from exc
-    if floor < 1 or floor > 30:
-        raise ValidationError("Chung cư BlueMoon gồm 30 tầng (tầng hợp lệ từ 1 đến 30).", field="floor")
-
-    area = to_decimal(data.get("area"), field="area")
-    if area <= Decimal("0.00"):
-        raise ValidationError("Diện tích căn hộ phải lớn hơn 0 m².", field="area")
+    floor, area = _validate_apartment_dimensions(data.get("floor"), data.get("area"))
     status = (data.get("status") or "VACANT").strip().upper()
     if status not in VALID_APT_STATUS:
         raise ValidationError("Trạng thái căn hộ không hợp lệ.", field="status")
 
-    with db_session() as conn:
+    with transaction() as conn:
         if household_dao.find_apartment_by_number(conn, apt_num):
             raise ConflictError(f"Mã căn hộ '{apt_num}' đã tồn tại.", field="apartment_number")
-
-    with transaction() as conn:
         aid = base_dao.execute_insert(
             conn,
             "INSERT INTO apartments (apartment_number, floor, area, status) VALUES (?, ?, ?, ?)",
-            (apt_num, floor, dec_str(area), status),
+            (apt_num, floor, area, status),
         )
-        log_action(conn, admin["id"], "APARTMENT_CREATE", f"apt:{apt_num}", f"AREA:{dec_str(area)}", is_alert=False)
+        log_action(conn, admin["id"], "APARTMENT_CREATE", f"apt:{apt_num}", f"AREA:{area}", is_alert=False)
         row = household_dao.find_apartment_by_id(conn, aid)
     return row  # type: ignore[return-value]
 
 
 def update_apartment(actor: dict[str, Any] | None, apt_id: int, data: dict[str, Any]) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
-    with db_session() as conn:
-        existing = household_dao.find_apartment_by_id(conn, apt_id)
+    with transaction() as conn:
+        existing = household_dao.find_apartment_by_id(conn, apt_id, for_update=True)
         if not existing:
             raise NotFoundError(f"Không tìm thấy căn hộ #{apt_id}.")
         apt_num = (data.get("apartment_number") or existing["apartment_number"]).strip().upper()
         if not apt_num:
             raise ValidationError("Mã căn hộ không được để trống.", field="apartment_number")
-        try:
-            floor = int(data.get("floor") if data.get("floor") is not None else existing["floor"])
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("Tầng phải là số nguyên từ 1 đến 30.", field="floor") from exc
-        if floor < 1 or floor > 30:
-            raise ValidationError("Tầng hợp lệ phải nằm trong khoảng 1–30.", field="floor")
-        area = to_decimal(data.get("area") if data.get("area") is not None else existing["area"], field="area")
-        if area <= Decimal("0.00"):
-            raise ValidationError("Diện tích căn hộ phải lớn hơn 0 m².", field="area")
+        floor, area = _validate_apartment_dimensions(
+            data["floor"] if data.get("floor") is not None else existing["floor"],
+            data["area"] if data.get("area") is not None else existing["area"],
+        )
         status = (data.get("status") or existing["status"]).strip().upper()
         if status not in VALID_APT_STATUS:
             raise ValidationError("Trạng thái căn hộ không hợp lệ.", field="status")
 
         if household_dao.find_apartment_by_number(conn, apt_num, exclude_id=apt_id):
             raise ConflictError(f"Mã căn hộ '{apt_num}' đã tồn tại.", field="apartment_number")
+        if status != "OCCUPIED" and household_dao.find_active_household(conn, apt_id, for_update=True):
+            raise ConflictError("Căn hộ đang có hộ gia đình cư trú.", field="status")
 
-    # UC005 6d: Đổi diện tích căn hộ chỉ áp dụng cho kỳ mới, không hồi tố hóa đơn đã phát hành
-    with transaction() as conn:
+        # Chỉ cập nhật căn hộ. Hóa đơn đã phát hành giữ diện tích đã ghi.
         base_dao.execute_write(
             conn,
             "UPDATE apartments SET apartment_number = ?, floor = ?, area = ?, status = ? WHERE id = ?",
-            (apt_num, floor, dec_str(area), status, apt_id),
+            (apt_num, floor, area, status, apt_id),
         )
         log_action(
             conn,
             admin["id"],
             "APARTMENT_UPDATE",
             f"apt:{apt_num}",
-            f"AREA:{dec_str(area)},STATUS:{status}",
+            f"AREA:{area},STATUS:{status}",
             is_alert=False,
         )
         row = household_dao.find_apartment_by_id(conn, apt_id)
@@ -173,15 +170,14 @@ def update_apartment(actor: dict[str, Any] | None, apt_id: int, data: dict[str, 
 
 def deactivate_apartment(actor: dict[str, Any] | None, apt_id: int) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
-    with db_session() as conn:
-        existing = household_dao.find_apartment_by_id(conn, apt_id)
+    with transaction() as conn:
+        existing = household_dao.find_apartment_by_id(conn, apt_id, for_update=True)
         if not existing:
             raise NotFoundError(f"Không tìm thấy căn hộ #{apt_id}.")
-        if base_dao.fetch_one(conn, "SELECT id FROM households WHERE apartment_id = ? AND status = 'ACTIVE'", (apt_id,)):
+        if household_dao.find_active_household(conn, apt_id, for_update=True):
             raise ConflictError("Không thể ngừng sử dụng căn hộ đang có hộ gia đình cư trú.")
         has_hh = household_dao.count_rows(conn, "SELECT COUNT(*) FROM households WHERE apartment_id = ?", (apt_id,)) > 0
 
-    with transaction() as conn:
         if has_hh:
             base_dao.execute_write(conn, "UPDATE apartments SET status = 'INACTIVE' WHERE id = ?", (apt_id,))
             log_action(conn, admin["id"], "APARTMENT_DISABLE", f"apt:{existing['apartment_number']}", "INACTIVE", is_alert=False)
@@ -303,6 +299,51 @@ def get_household_detail(actor: dict[str, Any] | None, household_id: int) -> dic
     return hh
 
 
+def _validate_active_household_apartment(
+    conn: Any, apartment: dict[str, Any], *, exclude_id: int | None = None, for_update: bool = False,
+) -> None:
+    if apartment["status"] == "INACTIVE":
+        raise ConflictError("Căn hộ đã ngừng sử dụng.", field="apartment_id")
+    if household_dao.find_active_household(conn, apartment["id"], exclude_id=exclude_id, for_update=for_update):
+        raise ConflictError(
+            f"Căn hộ {apartment['apartment_number']} đã có hộ gia đình đang cư trú.", field="apartment_id",
+        )
+
+
+def _insert_household(conn: Any, apt_id: int, code: str, phone: str | None, status: str) -> tuple[int, str]:
+    apartment = household_dao.find_apartment_by_id(conn, apt_id, for_update=True)
+    if not apartment:
+        raise ValidationError("Căn hộ không tồn tại.", field="apartment_id")
+    if status == "ACTIVE":
+        _validate_active_household_apartment(conn, apartment, for_update=True)
+    hh_id = base_dao.execute_insert(
+        conn,
+        "INSERT INTO households (household_code, apartment_id, head_resident_id, phone, status) VALUES (?, ?, NULL, ?, ?)",
+        (code, apt_id, encrypt_field(phone), status),
+    )
+    if status == "ACTIVE":
+        base_dao.execute_write(conn, "UPDATE apartments SET status = 'OCCUPIED' WHERE id = ?", (apt_id,))
+    return hh_id, apartment["apartment_number"]
+
+
+def _lock_household_and_apartment(conn: Any, hh_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    household = household_dao.find_household_by_id(conn, hh_id)
+    if not household:
+        raise NotFoundError(f"Không tìm thấy hộ gia đình #{hh_id}.")
+    # Mọi thao tác đổi trạng thái cư trú khóa căn trước, rồi mới khóa hộ.
+    apartment = household_dao.find_apartment_by_id(conn, household["apartment_id"], for_update=True)
+    household = household_dao.find_household_by_id(conn, hh_id, for_update=True)
+    if not apartment or not household:
+        raise NotFoundError(f"Không tìm thấy hộ gia đình #{hh_id}.")
+    return household, apartment
+
+
+def _release_apartment_if_empty(conn: Any, apartment: dict[str, Any]) -> None:
+    apt_id = apartment["id"]
+    if apartment["status"] != "INACTIVE" and not household_dao.find_active_household(conn, apt_id, for_update=True):
+        base_dao.execute_write(conn, "UPDATE apartments SET status = 'VACANT' WHERE id = ?", (apt_id,))
+
+
 def create_household(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
     code = (data.get("household_code") or "").strip().upper()
@@ -317,33 +358,16 @@ def create_household(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict
     if status not in VALID_HH_STATUS:
         raise ValidationError("Trạng thái hộ gia đình không hợp lệ.", field="status")
 
-    with db_session() as conn:
+    with transaction() as conn:
         if base_dao.fetch_one(conn, "SELECT id FROM households WHERE UPPER(household_code) = ?", (code,)):
             raise ConflictError(f"Mã hộ '{code}' đã tồn tại.", field="household_code")
-        apt = household_dao.find_apartment_by_id(conn, apt_id)
-        if not apt:
-            raise ValidationError("Căn hộ không tồn tại.", field="apartment_id")
-        if status == "ACTIVE" and base_dao.fetch_one(
-            conn, "SELECT id FROM households WHERE apartment_id = ? AND status = 'ACTIVE'", (apt_id,)
-        ):
-            raise ConflictError(f"Căn hộ {apt['apartment_number']} đã có hộ gia đình đang cư trú.", field="apartment_id")
-
-    with transaction() as conn:
-        hh_id = base_dao.execute_insert(
-            conn,
-            "INSERT INTO households (household_code, apartment_id, head_resident_id, phone, status) VALUES (?, ?, NULL, ?, ?)",
-            (code, apt_id, encrypt_field(phone), status),
-        )
-        if status == "ACTIVE":
-            base_dao.execute_write(conn, "UPDATE apartments SET status = 'OCCUPIED' WHERE id = ?", (apt_id,))
-        log_action(conn, admin["id"], "HOUSEHOLD_CREATE", f"hh:{code}", f"APT:{apt['apartment_number']}", is_alert=False)
+        hh_id, apt_number = _insert_household(conn, apt_id, code, phone, status)
+        log_action(conn, admin["id"], "HOUSEHOLD_CREATE", f"hh:{code}", f"APT:{apt_number}", is_alert=False)
     return get_household_detail(admin, hh_id)
 
 
 def update_household_in_tx(conn: Any, actor_id: int, hh_id: int, data: dict[str, Any]) -> dict[str, Any]:
-    existing = household_dao.find_household_by_id(conn, hh_id)
-    if not existing:
-        raise NotFoundError(f"Không tìm thấy hộ gia đình #{hh_id}.")
+    existing, apartment = _lock_household_and_apartment(conn, hh_id)
 
     code = (data.get("household_code") or existing["household_code"]).strip().upper()
     if not code:
@@ -355,6 +379,8 @@ def update_household_in_tx(conn: Any, actor_id: int, hh_id: int, data: dict[str,
     status = (data.get("status") or existing["status"]).strip().upper()
     if status not in VALID_HH_STATUS:
         raise ValidationError("Trạng thái hộ gia đình không hợp lệ.", field="status")
+    if status == "ACTIVE":
+        _validate_active_household_apartment(conn, apartment, exclude_id=hh_id, for_update=True)
 
     head_id = existing["head_resident_id"]
     if "head_resident_id" in data:
@@ -362,9 +388,12 @@ def update_household_in_tx(conn: Any, actor_id: int, hh_id: int, data: dict[str,
         if raw_head in (None, ""):
             head_id = None
         else:
-            head_id = int(raw_head)
-            res = base_dao.fetch_one(conn, "SELECT id, household_id FROM residents WHERE id = ?", (head_id,))
-            if not res or int(res["household_id"]) != int(hh_id):
+            try:
+                head_id = int(str(raw_head))
+            except ValueError as exc:
+                raise ValidationError("Mã nhân khẩu của chủ hộ phải là số nguyên.", field="head_resident_id") from exc
+            res = household_dao.find_resident_by_id(conn, head_id, for_update=True)
+            if not res or res["household_id"] != hh_id:
                 raise ValidationError("Chủ hộ phải là nhân khẩu thuộc hộ gia đình này.", field="head_resident_id")
 
     base_dao.execute_write(
@@ -372,14 +401,10 @@ def update_household_in_tx(conn: Any, actor_id: int, hh_id: int, data: dict[str,
         "UPDATE households SET household_code = ?, head_resident_id = ?, phone = ?, status = ? WHERE id = ?",
         (code, head_id, encrypt_field(phone), status, hh_id),
     )
-    if status in ("MOVED_OUT", "INACTIVE"):
-        other_active = base_dao.fetch_one(
-            conn,
-            "SELECT id FROM households WHERE apartment_id = ? AND status = 'ACTIVE' AND id != ?",
-            (existing["apartment_id"], hh_id),
-        )
-        if not other_active:
-            base_dao.execute_write(conn, "UPDATE apartments SET status = 'VACANT' WHERE id = ?", (existing["apartment_id"],))
+    if status == "ACTIVE" and apartment["status"] != "OCCUPIED":
+        base_dao.execute_write(conn, "UPDATE apartments SET status = 'OCCUPIED' WHERE id = ?", (apartment["id"],))
+    elif status != "ACTIVE" and existing["status"] == "ACTIVE":
+        _release_apartment_if_empty(conn, apartment)
     log_action(conn, actor_id, "HOUSEHOLD_UPDATE", f"hh:{code}", f"STATUS:{status}", is_alert=False)
     return household_dao.find_household_detail(conn, hh_id)  # type: ignore[return-value]
 
@@ -393,24 +418,17 @@ def update_household(actor: dict[str, Any] | None, hh_id: int, data: dict[str, A
 
 def deactivate_household(actor: dict[str, Any] | None, hh_id: int) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
-    with db_session() as conn:
-        existing = household_dao.find_household_by_id(conn, hh_id)
-        if not existing:
-            raise NotFoundError(f"Không tìm thấy hộ gia đình #{hh_id}.")
-        has_dep = (
-            household_dao.count_rows(conn, "SELECT COUNT(*) FROM invoices WHERE household_id = ?", (hh_id,)) > 0
-            or household_dao.count_rows(conn, "SELECT COUNT(*) FROM payments WHERE household_id = ?", (hh_id,)) > 0
-            or household_dao.count_rows(conn, "SELECT COUNT(*) FROM residents WHERE household_id = ?", (hh_id,)) > 0
-        )
-
     with transaction() as conn:
-        if has_dep:
+        existing, apartment = _lock_household_and_apartment(conn, hh_id)
+        if household_dao.has_household_history(conn, hh_id):
             base_dao.execute_write(conn, "UPDATE households SET status = 'INACTIVE' WHERE id = ?", (hh_id,))
-            base_dao.execute_write(conn, "UPDATE apartments SET status = 'VACANT' WHERE id = ?", (existing["apartment_id"],))
+            if existing["status"] == "ACTIVE":
+                _release_apartment_if_empty(conn, apartment)
             log_action(conn, admin["id"], "HOUSEHOLD_DISABLE", f"hh:{existing['household_code']}", "INACTIVE", is_alert=False)
             return {"id": hh_id, "action": "INACTIVE", "message": "Hộ gia đình đã có dữ liệu liên quan nên đã được chuyển sang Ngừng hiệu lực."}
         base_dao.execute_write(conn, "DELETE FROM households WHERE id = ?", (hh_id,))
-        base_dao.execute_write(conn, "UPDATE apartments SET status = 'VACANT' WHERE id = ?", (existing["apartment_id"],))
+        if existing["status"] == "ACTIVE":
+            _release_apartment_if_empty(conn, apartment)
         log_action(conn, admin["id"], "HOUSEHOLD_DELETE", f"hh:{existing['household_code']}", "DELETED", is_alert=False)
         return {"id": hh_id, "action": "DELETED", "message": "Đã xóa hộ gia đình."}
 
@@ -586,10 +604,35 @@ def create_resident(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[
         return create_resident_in_tx(conn, int(admin["id"]), data)
 
 
-def update_resident_in_tx(conn: Any, actor_id: int, resident_id: int, data: dict[str, Any]) -> dict[str, Any]:
+def _lock_resident_membership(
+    conn: Any, resident_id: int, raw_destination: Any = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     existing = household_dao.find_resident_by_id(conn, resident_id)
     if not existing:
         raise NotFoundError(f"Không tìm thấy nhân khẩu #{resident_id}.")
+    source_id = existing["household_id"]
+    try:
+        destination_id = int(str(raw_destination)) if raw_destination is not None else source_id
+    except ValueError as exc:
+        raise ValidationError("Vui lòng chọn hộ gia đình.", field="household_id") from exc
+    # Đồng nhất thứ tự khóa với thao tác chọn chủ hộ. Khi đổi hộ, khóa cả hai hộ theo ID.
+    households = {
+        hh_id: household_dao.find_household_by_id(conn, hh_id, for_update=True)
+        for hh_id in sorted({source_id, destination_id})
+    }
+    existing = household_dao.find_resident_by_id(conn, resident_id, for_update=True)
+    if not existing:
+        raise NotFoundError(f"Không tìm thấy nhân khẩu #{resident_id}.")
+    source = households[source_id]
+    if not source or existing["household_id"] != source_id:
+        raise ConflictError("Hộ của nhân khẩu đã thay đổi. Vui lòng tải lại hồ sơ.", field="household_id")
+    if not households[destination_id]:
+        raise ValidationError("Hộ gia đình không tồn tại.", field="household_id")
+    return existing, source
+
+
+def update_resident_in_tx(conn: Any, actor_id: int, resident_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    existing, source = _lock_resident_membership(conn, resident_id, data.get("household_id"))
     merged = {
         "full_name": data.get("full_name") if data.get("full_name") is not None else existing["full_name"],
         "date_of_birth": data.get("date_of_birth") if data.get("date_of_birth") is not None else existing["date_of_birth"],
@@ -600,6 +643,8 @@ def update_resident_in_tx(conn: Any, actor_id: int, resident_id: int, data: dict
         "status": data.get("status") if data.get("status") is not None else existing["status"],
     }
     cleaned = _validate_resident_payload(conn, merged, exclude_resident_id=resident_id)
+    if cleaned["household_id"] != source["id"] and source["head_resident_id"] == resident_id:
+        raise ConflictError("Vui lòng chọn chủ hộ khác trước khi chuyển nhân khẩu này sang hộ khác.", field="household_id")
 
     base_dao.execute_write(
         conn,
@@ -642,6 +687,7 @@ def update_resident_in_tx(conn: Any, actor_id: int, resident_id: int, data: dict
         existing["full_name"] != cleaned["full_name"]
         or existing["date_of_birth"] != cleaned["date_of_birth"]
         or existing["relationship"] != cleaned["relationship"]
+        or existing["household_id"] != cleaned["household_id"]
         or (existing.get("id_number") or "") != (cleaned["id_number"] or "")
     ):
         household_dao.insert_residence_record(
@@ -670,15 +716,13 @@ def update_resident(actor: dict[str, Any] | None, resident_id: int, data: dict[s
 
 def deactivate_resident(actor: dict[str, Any] | None, resident_id: int) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
-    with db_session() as conn:
-        existing = household_dao.find_resident_by_id(conn, resident_id)
-        if not existing:
-            raise NotFoundError(f"Không tìm thấy nhân khẩu #{resident_id}.")
-        if base_dao.fetch_one(conn, "SELECT id FROM households WHERE head_resident_id = ?", (resident_id,)):
+    with transaction() as conn:
+        _, source = _lock_resident_membership(conn, resident_id)
+        if source["head_resident_id"] == resident_id or base_dao.fetch_one(
+            conn, "SELECT id FROM households WHERE head_resident_id = ?", (resident_id,),
+        ):
             raise ConflictError("Nhân khẩu này đang là Chủ hộ. Vui lòng đổi Chủ hộ khác trước khi ngừng cư trú.")
         has_records = household_dao.count_rows(conn, "SELECT COUNT(*) FROM residence_records WHERE resident_id = ?", (resident_id,)) > 0
-
-    with transaction() as conn:
         if has_records:
             base_dao.execute_write(conn, "UPDATE residents SET status = 'INACTIVE' WHERE id = ?", (resident_id,))
             log_action(conn, admin["id"], "RESIDENT_DISABLE", f"resident:{resident_id}", "INACTIVE", is_alert=False)
@@ -981,6 +1025,7 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
     valid_rows: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
+    active_apartments: set[int] = set()
 
     for idx, raw_row in enumerate(reader, start=2):
         row = {k.strip(): (v.strip() if v is not None else "") for k, v in raw_row.items() if k}
@@ -991,17 +1036,12 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
                     raise ValueError("Thiếu apartment_number")
                 if apt_num in seen_keys or household_dao.find_apartment_by_number(conn, apt_num):
                     raise ValueError(f"Trùng mã căn hộ {apt_num}")
-                floor = int(row["floor"])
-                if floor < 1 or floor > 30:
-                    raise ValueError("Tầng phải từ 1 đến 30")
-                area = to_decimal(row["area"])
-                if area <= Decimal("0.00"):
-                    raise ValueError("Diện tích phải > 0")
+                floor, area = _validate_apartment_dimensions(row["floor"], row["area"])
                 status = (row.get("status") or "VACANT").upper()
                 if status not in VALID_APT_STATUS:
                     raise ValueError(f"Trạng thái không hợp lệ: {status}")
                 seen_keys.add(apt_num)
-                valid_rows.append({"line": idx, "apartment_number": apt_num, "floor": floor, "area": dec_str(area), "status": status})
+                valid_rows.append({"line": idx, "apartment_number": apt_num, "floor": floor, "area": area, "status": status})
 
             elif dt == "HOUSEHOLD":
                 hh_code = row["household_code"].upper()
@@ -1017,6 +1057,11 @@ def _parse_and_validate_csv(conn: Any, data_type: str, csv_text: str) -> dict[st
                 status = (row.get("status") or "ACTIVE").upper()
                 if status not in VALID_HH_STATUS:
                     raise ValueError(f"Trạng thái không hợp lệ: {status}")
+                if status == "ACTIVE":
+                    _validate_active_household_apartment(conn, apt)
+                    if apt["id"] in active_apartments:
+                        raise ValueError(f"Tệp có nhiều hộ hoạt động ở căn {apt_num}")
+                    active_apartments.add(apt["id"])
                 seen_keys.add(hh_code)
                 valid_rows.append({"line": idx, "household_code": hh_code, "apartment_id": int(apt["id"]), "apartment_number": apt_num, "phone": phone, "status": status})
 
@@ -1107,13 +1152,7 @@ def confirm_import(
                     (r["apartment_number"], r["floor"], r["area"], r["status"]),
                 )
             elif dt == "HOUSEHOLD":
-                base_dao.execute_insert(
-                    conn,
-                    "INSERT INTO households (household_code, apartment_id, head_resident_id, phone, status) VALUES (?, ?, NULL, ?, ?)",
-                    (r["household_code"], r["apartment_id"], encrypt_field(r["phone"]), r["status"]),
-                )
-                if r["status"] == "ACTIVE":
-                    base_dao.execute_write(conn, "UPDATE apartments SET status = 'OCCUPIED' WHERE id = ?", (r["apartment_id"],))
+                _insert_household(conn, r["apartment_id"], r["household_code"], r["phone"], r["status"])
             elif dt == "RESIDENT":
                 rid = base_dao.execute_insert(
                     conn,
