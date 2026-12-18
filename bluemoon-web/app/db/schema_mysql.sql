@@ -118,6 +118,17 @@ CREATE TABLE IF NOT EXISTS fee_categories (
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
 ) ENGINE=InnoDB;
 
+-- Lịch sử đơn giá phí bắt buộc (UC010)
+CREATE TABLE IF NOT EXISTS fee_category_prices (
+    fee_category_id BIGINT NOT NULL,
+    unit_price DECIMAL(15, 2) NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NULL,
+    PRIMARY KEY (fee_category_id, start_date),
+    CONSTRAINT fk_fcp_fc FOREIGN KEY (fee_category_id) REFERENCES fee_categories(id),
+    CHECK (end_date IS NULL OR start_date <= end_date)
+) ENGINE=InnoDB;
+
 -- 9. Khoản phải thu / Hóa đơn (UC011, UC012)
 CREATE TABLE IF NOT EXISTS invoices (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,

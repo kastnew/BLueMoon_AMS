@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -84,6 +84,13 @@ def list_fee_categories(
     return [dict(r) for r in rows]
 
 
+def _parse_fee_unit_price(value: Any) -> Decimal:
+    unit_price = to_decimal(value, field="unit_price")
+    if not unit_price.is_finite() or not Decimal("0.00") <= unit_price <= Decimal("9999999999999.99"):
+        raise ValidationError("Đơn giá phải từ 0 đến 9.999.999.999.999,99.", field="unit_price")
+    return unit_price
+
+
 def create_fee_category(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
     name = (data.get("name") or "").strip()
@@ -101,9 +108,7 @@ def create_fee_category(actor: dict[str, Any] | None, data: dict[str, Any]) -> d
 
     due_day = None
     if ftype == "BAT_BUOC_DIEN_TICH":
-        unit_price = to_decimal(data.get("unit_price"), field="unit_price")
-        if unit_price < Decimal("0.00"):
-            raise ValidationError("Đơn giá khoản thu bắt buộc không được âm.", field="unit_price")
+        unit_price = _parse_fee_unit_price(data.get("unit_price"))
         raw_due = data.get("due_day")
         if raw_due not in (None, ""):
             try:
@@ -126,6 +131,10 @@ def create_fee_category(actor: dict[str, Any] | None, data: dict[str, Any]) -> d
             (name, ftype, dec_str(unit_price), start_date.isoformat(), end_date.isoformat() if end_date else None, due_day),
         )
         fid = int(cur.lastrowid)
+        if ftype == "BAT_BUOC_DIEN_TICH":
+            billing_dao.insert_fee_price(
+                conn, fid, dec_str(unit_price), start_date.isoformat(), end_date.isoformat() if end_date else None,
+            )
         log_action(conn, admin["id"], "FEE_CATEGORY_CREATE", f"fee:{name}", f"{ftype}:{dec_str(unit_price)}", is_alert=False)
         row = conn.execute("SELECT * FROM fee_categories WHERE id = ?", (fid,)).fetchone()
     return dict(row)
@@ -133,11 +142,10 @@ def create_fee_category(actor: dict[str, Any] | None, data: dict[str, Any]) -> d
 
 def update_fee_category(actor: dict[str, Any] | None, fee_id: int, data: dict[str, Any]) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
-    with db_session() as conn:
-        existing = conn.execute("SELECT * FROM fee_categories WHERE id = ?", (fee_id,)).fetchone()
+    with transaction() as conn:
+        existing = billing_dao.find_fee_category_by_id(conn, fee_id, for_update=True)
         if not existing:
             raise NotFoundError(f"Không tìm thấy khoản thu #{fee_id}.")
-        has_invoices = conn.execute("SELECT COUNT(*) FROM invoices WHERE fee_category_id = ?", (fee_id,)).fetchone()[0] > 0
 
         name = (data.get("name") if data.get("name") is not None else existing["name"]).strip()
         if len(name) < 3 or len(name) > 150:
@@ -146,28 +154,39 @@ def update_fee_category(actor: dict[str, Any] | None, fee_id: int, data: dict[st
         if ftype not in VALID_FEE_TYPES:
             raise ValidationError("Loại khoản thu không hợp lệ.", field="type")
 
-        unit_price = to_decimal(data.get("unit_price") if data.get("unit_price") is not None else existing["unit_price"], field="unit_price")
-        if ftype == "BAT_BUOC_DIEN_TICH" and unit_price < Decimal("0.00"):
-            raise ValidationError("Đơn giá không được âm.", field="unit_price")
-        if ftype == "TU_NGUYEN":
-            unit_price = Decimal("0.00")
+        raw_price = data.get("unit_price") if data.get("unit_price") is not None else existing["unit_price"]
+        unit_price = _parse_fee_unit_price(raw_price) if ftype == "BAT_BUOC_DIEN_TICH" else Decimal("0.00")
 
-        if has_invoices:
-            if to_decimal(existing["unit_price"]) != unit_price or existing["type"] != ftype:
-                raise ConflictError(
-                    "Khoản thu đã phát hành hóa đơn, không được sửa hồi tố đơn giá hoặc loại khoản thu. Hãy ngừng hiệu lực và tạo khoản thu mới cho kỳ sau."
-                )
-
-        start_date = parse_date(data.get("start_date") if data.get("start_date") is not None else existing["start_date"], field="start_date", required=True)
-        end_date = parse_date(data.get("end_date") if "end_date" in data else existing["end_date"], field="end_date", required=False)
+        raw_start = data.get("start_date") if data.get("start_date") is not None else existing["start_date"]
+        start_date = parse_date(raw_start, field="start_date", required=True)
+        end_date = parse_date(data.get("end_date", existing["end_date"]), field="end_date", required=False)
         assert start_date is not None
         if end_date and start_date > end_date:
             raise ValidationError("Ngày bắt đầu không được sau ngày kết thúc.", field="end_date")
+        start_iso = start_date.isoformat()
+        end_iso = end_date.isoformat() if end_date else None
+
+        prices = billing_dao.list_fee_prices(conn, fee_id)
+        has_invoices = conn.execute(
+            "SELECT 1 FROM invoices WHERE fee_category_id = ? LIMIT 1", (fee_id,),
+        ).fetchone() is not None
+        # Có thể sửa mốc giá ban đầu khi khoản thu chưa có hiệu lực và chưa có hóa đơn.
+        price_has_started = bool(prices and prices[0]["start_date"] <= date.today().isoformat())
+        if has_invoices or len(prices) > 1 or price_has_started:
+            if ftype != existing["type"] or unit_price != to_decimal(existing["unit_price"]):
+                raise ConflictError("Khoản thu đã có lịch sử giá hoặc hóa đơn. Hãy lên lịch mức giá mới.")
+            if prices and start_iso != existing["start_date"]:
+                raise ConflictError("Không thể đổi ngày bắt đầu của khoản thu đã có lịch sử giá hoặc hóa đơn.")
+        if len(prices) > 1 and end_iso is not None and end_iso < prices[-1]["start_date"]:
+            raise ConflictError("Ngày kết thúc khoản thu không được trước mức giá đã lên lịch.")
 
         due_day = existing["due_day"]
         if "due_day" in data:
-            raw_due = data.get("due_day")
-            due_day = int(raw_due) if raw_due not in (None, "") else None
+            raw_due = data["due_day"]
+            try:
+                due_day = int(raw_due) if raw_due not in (None, "") else None
+            except (TypeError, ValueError) as exc:
+                raise ValidationError("Ngày hạn nộp hàng tháng phải là số nguyên 1–31.", field="due_day") from exc
             if due_day is not None and (due_day < 1 or due_day > 31):
                 raise ValidationError("Ngày hạn nộp phải từ 1 đến 31.", field="due_day")
 
@@ -175,18 +194,83 @@ def update_fee_category(actor: dict[str, Any] | None, fee_id: int, data: dict[st
         if status not in VALID_FEE_STATUSES:
             raise ValidationError("Trạng thái khoản thu không hợp lệ.", field="status")
 
-    with transaction() as conn:
         conn.execute(
             """
             UPDATE fee_categories
             SET name = ?, type = ?, unit_price = ?, start_date = ?, end_date = ?, due_day = ?, status = ?
             WHERE id = ?
             """,
-            (name, ftype, dec_str(unit_price), start_date.isoformat(), end_date.isoformat() if end_date else None, due_day, status, fee_id),
+            (name, ftype, dec_str(unit_price), start_iso, end_iso, due_day, status, fee_id),
         )
+        if ftype == "BAT_BUOC_DIEN_TICH":
+            if not prices:
+                billing_dao.insert_fee_price(conn, fee_id, dec_str(unit_price), start_iso, end_iso)
+            elif len(prices) == 1:
+                conn.execute(
+                    """
+                    UPDATE fee_category_prices SET unit_price = ?, start_date = ?, end_date = ?
+                    WHERE fee_category_id = ? AND start_date = ?
+                    """,
+                    (dec_str(unit_price), start_iso, end_iso, fee_id, prices[0]["start_date"]),
+                )
+            elif end_iso != existing["end_date"]:
+                billing_dao.update_fee_price_end(conn, fee_id, prices[-1]["start_date"], end_iso)
+        elif prices:
+            conn.execute("DELETE FROM fee_category_prices WHERE fee_category_id = ?", (fee_id,))
+
         log_action(conn, admin["id"], "FEE_CATEGORY_UPDATE", f"fee:{fee_id}", status, is_alert=False)
-        row = conn.execute("SELECT * FROM fee_categories WHERE id = ?", (fee_id,)).fetchone()
-    return dict(row)
+        updated = billing_dao.find_fee_category_by_id(conn, fee_id)
+        assert updated is not None
+        return updated
+
+
+def list_fee_prices(actor: dict[str, Any] | None, fee_id: int) -> list[dict[str, Any]]:
+    require_role(actor, ROLE_ADMIN, ROLE_TREASURER)
+    with db_session() as conn:
+        if not billing_dao.find_fee_category_by_id(conn, fee_id):
+            raise NotFoundError(f"Không tìm thấy khoản thu #{fee_id}.")
+        return billing_dao.list_fee_prices(conn, fee_id)
+
+
+def schedule_fee_price(actor: dict[str, Any] | None, fee_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    admin = require_role(actor, ROLE_ADMIN)
+    unit_price = dec_str(_parse_fee_unit_price(data.get("unit_price")))
+    start_date = parse_date(data.get("start_date"), field="start_date", required=True)
+    assert start_date is not None
+    start_iso = start_date.isoformat()
+
+    with transaction() as conn:
+        fee = billing_dao.find_fee_category_by_id(conn, fee_id, for_update=True)
+        if not fee:
+            raise NotFoundError(f"Không tìm thấy khoản thu #{fee_id}.")
+        if fee["type"] != "BAT_BUOC_DIEN_TICH":
+            raise ValidationError("Chỉ lên lịch đơn giá cho khoản phí bắt buộc theo diện tích.")
+        if start_date <= date.today():
+            raise ValidationError("Ngày áp dụng giá mới phải sau ngày hiện tại.", field="start_date")
+        prices = billing_dao.list_fee_prices(conn, fee_id)
+        previous = prices[-1]
+        if start_iso <= previous["start_date"]:
+            raise ConflictError("Mốc giá mới phải sau mốc giá cuối cùng đã lưu.")
+        end_iso = fee["end_date"]
+        if end_iso is not None and start_iso > end_iso:
+            raise ValidationError("Mốc giá nằm sau ngày kết thúc khoản thu.", field="start_date")
+
+        # Kỳ chưa lập dùng giá tại ngày đầu khoản thu có hiệu lực trong tháng.
+        # Giá đổi giữa tháng chỉ ảnh hưởng từ kỳ tháng kế tiếp.
+        month_operator = ">=" if start_date.day == 1 else ">"
+        has_affected_invoice = conn.execute(
+            f"SELECT 1 FROM invoices WHERE fee_category_id = ? AND billing_month {month_operator} ? LIMIT 1",
+            (fee_id, start_iso[:7]),
+        ).fetchone()
+        if has_affected_invoice:
+            raise ConflictError("Mức giá mới ảnh hưởng đến kỳ đã phát hành hóa đơn.")
+
+        previous_end = (start_date - timedelta(days=1)).isoformat()
+        billing_dao.update_fee_price_end(conn, fee_id, previous["start_date"], previous_end)
+        billing_dao.insert_fee_price(conn, fee_id, unit_price, start_iso, end_iso)
+        log_action(conn, admin["id"], "FEE_PRICE_SCHEDULE", f"fee:{fee_id}", f"{start_iso}:{unit_price}", is_alert=False)
+
+    return {"fee_category_id": fee_id, "unit_price": unit_price, "start_date": start_iso, "end_date": end_iso}
 
 
 def deactivate_fee_category(actor: dict[str, Any] | None, fee_id: int) -> dict[str, Any]:

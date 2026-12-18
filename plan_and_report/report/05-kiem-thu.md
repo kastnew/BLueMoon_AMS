@@ -141,6 +141,17 @@ Chạy `python -m unittest discover -s tests -v` trên nhánh `work/ducanh/house
 
 Để chạy lại ca PL-09 trên MySQL, đặt `BLUEMOON_TEST_HOUSEHOLD_MYSQL_DATABASE` thành tên schema thử trống có tiền tố `bluemoon_test_` và cấu hình kết nối như [05B §3.3](05B-huong-dan-cai-dat.md#33-khởi-tạo-dữ-liệu-mẫu-trên-mysql-8x). Dùng schema riêng cho ca PL-02/PL-03 nếu chạy cùng lúc.
 
+#### PL-10 · 18/12/2026
+
+Chạy `python -m unittest discover -s tests -v` trên bản làm việc của nhánh `work/nam/finance-core`, nền `10168a8`. Môi trường Windows dùng Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS trên localhost với schema thử. Kết quả **20/20 hàm đạt** trong 25,334 giây. [Ca hồi quy TC-11](../../bluemoon-web/tests/test_billing_regression.py)
+
+- Tạo phí theo diện tích và quỹ tự nguyện. Từ chối giá âm, ngày kết thúc trước ngày bắt đầu, giá nằm ngoài thời hạn và thao tác lên lịch từ tài khoản thủ quỹ.
+- Mô phỏng thao tác lên lịch ngày 10/12/2026. `POST /api/fee-categories/{id}/prices` nhận `unit_price` và `start_date`. `GET` trả hai mốc: 7.000 đ/m² đến hết 15/12 và 8.000 đ/m² từ 16/12. Hóa đơn tháng 12 của H1201 giữ diện tích 85,50 m², đơn giá 7.000 đ/m² và số tiền 598.500 đ. Hệ thống từ chối sửa hồi tố giá và từ chối ngày hiệu lực làm thay đổi giá của kỳ đã phát hành.
+- Tạo mốc giá ban đầu cho DB cũ trên cả hai hệ, khởi tạo lại giữ nguyên lịch sử và hóa đơn, khôi phục bản sao SQLite cũ có ngay lịch sử giá. Hai yêu cầu lên lịch cùng ngày tạo đúng một mức giá. Lỗi ghi mức giá mới giữ nguyên mốc cũ.
+- TC-12 sẽ kiểm tra việc áp dụng giá theo kỳ khi xem trước và phát hành ở PL-17.
+
+Để chạy ca MySQL của PL-10, đặt `BLUEMOON_TEST_BILLING_MYSQL_DATABASE` là tên schema thử trống có tiền tố `bluemoon_test_` và dùng cấu hình kết nối trong [05B §3.3](05B-huong-dan-cai-dat.md#33-khởi-tạo-dữ-liệu-mẫu-trên-mysql-8x).
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -180,7 +191,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
 | --- | --- | --- |
 | TC-01–10 | AT-01, AT-02, AT-06, AT-08, AT-09 và SM-01–02 bao phủ các luồng đăng ký, phiên, cư trú, nhập liệu và đề xuất | Các biến thể CRUD và bộ lọc chưa có phép đối chiếu đầy đủ ở từng bước |
-| TC-11–14 | AT-03 xác nhận chặn sửa hồi tố đơn giá, số tiền xem trước và chặn phát hành lại. AT-05 xác nhận lọc khoảng kỳ. SM-03–04 xác nhận màn hình xem trước và mở biên lai | Đọc lịch sử hai mức giá, kiểm tra khoản hết hiệu lực, khoản bắt đầu ở kỳ sau và điều chỉnh giá giữa kỳ |
+| TC-11–14 | AT-03 xác nhận chặn sửa hồi tố đơn giá, số tiền xem trước và chặn phát hành lại. AT-05 xác nhận lọc khoảng kỳ. SM-03–04 xác nhận màn hình xem trước và mở biên lai | TC-11 đã đạt ở PL-10. PL-17 kiểm tra khoản hết hiệu lực, khoản bắt đầu ở kỳ sau và chọn giá khi điều chỉnh giữa kỳ |
 | TC-15–18 | AT-03 xác nhận khoản chuyển chờ chưa giảm nợ, kết quả sau đối soát, chặn thu vượt dư và ghi quỹ tự nguyện. SM-04 xác nhận thu tại quầy | Gửi trùng chuyển khoản trước và sau xác nhận, kiểm tra loại phí không khớp và hai cặp yêu cầu thu đồng thời |
 | TC-19 | AT-03 xác nhận chặn chốt lại. AT-05 xác nhận chặn khi còn giao dịch chờ và nhánh xác nhận tiếp tục | Thu bù sau chốt và đối chiếu riêng bản chốt lịch sử với dư nợ hiện hành |
 | TC-20–22 | SM-06 ghi nhận lỗi tổng quỹ trên hai bộ lọc. AT-04, AT-05 và SM-07 kiểm tra quyền, báo cáo cử tri, cấu trúc CSV và BOM theo từng phép thử | Đối chiếu tổng quỹ giữa hai màn hình, hai CSV và dữ liệu chuẩn theo TC-20 |
@@ -191,8 +202,8 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
 | --- | --- | --- | --- |
-| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. Đã sửa trên nhánh PL-04. API và CSV tháng 11 cùng trả 2.450.000 đ | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20). Chờ duyệt và kiểm tra sau tích hợp |
-| BM-02 | Lập kỳ chọn phí theo trạng thái hoạt động, còn thiếu lọc ngày hiệu lực | Rà mã. Cao, UC011 | Chốt quy tắc chọn mức phí có hiệu lực theo kỳ và chạy TC-12 |
+| BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. PL-04 đã vào main (`4b584b0`). API và CSV tháng 11 cùng trả 2.450.000 đ | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20). Chờ duyệt PL-12 và đối soát lịch sử ở PL-32. [Kiểm thử UI và CSV PL-12](https://github.com/kastnew/BLueMoon_AMS/blob/e84af830b22452f7f1635a3799a89ba75bd5caf5/plan_and_report/report/05-kiem-thu.md) |
+| BM-02 | TC-11 đạt trên nhánh PL-10. Lập kỳ cần chọn giá tại ngày đầu tiên khoản thu có hiệu lực trong tháng | Còn mở phần UC011 | Áp dụng quy tắc khi xem trước và phát hành ở PL-17, chạy TC-12 |
 | BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
 | BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |

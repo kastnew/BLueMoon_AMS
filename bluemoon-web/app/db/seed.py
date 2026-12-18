@@ -9,7 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from app.core.config import get_backup_dir, get_db_path
 from app.core.crypto import blind_index, encrypt_field
 from app.core.security import hash_password
-from app.db.database import MySQLConnectionAdapter, transaction
+from app.db.database import MySQLConnectionAdapter, backfill_fee_category_prices, transaction
 
 
 def _dec(val: Decimal) -> str:
@@ -201,6 +201,7 @@ def seed_database(conn: sqlite3.Connection | MySQLConnectionAdapter) -> None:
                 ("Quỹ khuyến học & Trung thu", "TU_NGUYEN", "0.00", "2026-09-01", "2026-12-31", None, "ACTIVE"),
             ],
         )
+        backfill_fee_category_prices(conn)
         fee_rows = {
             r["name"]: r
             for r in conn.execute("SELECT id, name, unit_price FROM fee_categories").fetchall()

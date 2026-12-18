@@ -116,6 +116,17 @@ CREATE TABLE IF NOT EXISTS fee_categories (
     status TEXT NOT NULL DEFAULT 'ACTIVE' -- ACTIVE, INACTIVE
 );
 
+-- Lịch sử đơn giá phí bắt buộc (UC010)
+CREATE TABLE IF NOT EXISTS fee_category_prices (
+    fee_category_id INTEGER NOT NULL,
+    unit_price TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT NULL,
+    PRIMARY KEY (fee_category_id, start_date),
+    FOREIGN KEY (fee_category_id) REFERENCES fee_categories(id),
+    CHECK (end_date IS NULL OR start_date <= end_date)
+);
+
 -- 9. Bảng Khoản phải thu (UC011, UC012)
 CREATE TABLE IF NOT EXISTS invoices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

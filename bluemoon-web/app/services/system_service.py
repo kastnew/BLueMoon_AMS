@@ -13,7 +13,7 @@ from app.core.config import ROLE_ADMIN, get_backup_dir, get_db_path
 from app.core.formatting import local_now_iso
 from app.core.security import NotFoundError, ValidationError, require_role
 from app.dao import base_dao, system_dao
-from app.db.database import db_session, get_connection, transaction
+from app.db.database import db_session, get_connection, init_db, transaction
 
 
 def log_action(
@@ -288,6 +288,8 @@ def restore_backup(actor: dict[str, Any] | None, backup_id: int) -> dict[str, An
         shutil.copy2(safety_path, live_path)
         raise ValidationError("Kiểm tra toàn vẹn sau phục hồi thất bại; hệ thống đã giữ nguyên dữ liệu trước đó.")
 
+    # Nâng cấp lược đồ khi bản sao lưu được tạo bằng phiên bản cũ.
+    init_db(seed_data=False, db_path=live_path)
     with transaction() as conn:
         log_action(conn, admin["id"], "DB_RESTORE", f"backup:{row['file_name']}", "RESTORED_AND_VERIFIED", is_alert=False)
     return {
