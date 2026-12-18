@@ -132,6 +132,15 @@ Chạy `python -m unittest discover -s tests -v` trên bản thay đổi PL-02/P
 - **PL-03:** API hộ, hóa đơn còn nợ và dashboard trả đúng tổng, tiền dạng chuỗi thập phân, ngày và thời gian dạng chuỗi. Ghi trùng mã căn trả HTTP 409 với `CONFLICT` trên cả hai DB và rollback bản ghi đã thêm trong cùng giao dịch.
 - **Phạm vi TC-27:** Kết nối MySQL thử có bộ mã TLS. Việc xác thực CA/tên máy, HTTPS của bản triển khai, thu phí đồng thời và phục hồi cả DB lẫn chứng từ còn chờ kiểm thử trên môi trường bàn giao.
 
+#### PL-09 · 18/12/2026
+
+Chạy `python -m unittest discover -s tests -v` trên nhánh `work/ducanh/household-integrity`, nền `03cfe1d`. Windows, Python 3.14.7, SQLite tạm và MySQL 8.4.7 qua TLS trên localhost. **14/14 hàm đạt** trong 22,474 giây. [Ca hồi quy PL-09](../../bluemoon-web/tests/test_household_regression.py)
+
+- **TC-05 và BR-02:** Từ chối mã căn trùng, tầng lẻ, diện tích không hợp lệ và hộ hoạt động tại căn đã ngừng sử dụng. Hai yêu cầu tạo và kích hoạt hộ đồng thời tại cùng căn chỉ có một yêu cầu thành công. Nhập tệp có hai hộ hoạt động cùng căn chỉ lưu một hộ hoạt động.
+- **TC-05 và TC-06:** Từ chối chọn chủ hộ thuộc hộ khác hoặc chuyển chủ hộ hiện tại sang hộ khác. Ngừng sử dụng hộ có hóa đơn giữ hồ sơ và hóa đơn. Ngừng hộ cũ không làm căn đang có hộ mới thành căn trống. Sửa diện tích và ngừng sử dụng căn giữ nguyên hóa đơn đã phát hành. Bộ hồi quy UC005–UC009 cũng kiểm tra phạm vi hộ của cư dân và che CCCD khi thủ quỹ tra cứu.
+
+Để chạy lại ca PL-09 trên MySQL, đặt `BLUEMOON_TEST_HOUSEHOLD_MYSQL_DATABASE` thành tên schema thử trống có tiền tố `bluemoon_test_` và cấu hình kết nối như [05B §3.3](05B-huong-dan-cai-dat.md#33-khởi-tạo-dữ-liệu-mẫu-trên-mysql-8x). Dùng schema riêng cho ca PL-02/PL-03 nếu chạy cùng lúc.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
