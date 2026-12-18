@@ -777,7 +777,7 @@ def submit_bank_transfer(actor: dict[str, Any] | None, data: dict[str, Any]) -> 
 def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[str, Any]:
     collector = require_role(actor, ROLE_TREASURER, ROLE_ADMIN)
     amount = to_decimal(data.get("amount"), field="amount")
-    if amount <= Decimal("0.00"):
+    if not amount.is_finite() or amount <= Decimal("0.00"):
         raise ValidationError("Số tiền thực thu phải lớn hơn 0 đ.", field="amount")
 
     method = (data.get("method") or "CASH").strip().upper()
@@ -788,19 +788,22 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
         raise ValidationError("Thanh toán chuyển khoản cần nhập mã tham chiếu giao dịch.", field="reference_code")
 
     try:
-        hh_id = int(data.get("household_id"))
-        fee_category_id = int(data.get("fee_category_id"))
+        hh_id = int(str(data.get("household_id")))
+        fee_category_id = int(str(data.get("fee_category_id")))
     except (TypeError, ValueError) as exc:
         raise ValidationError("Thiếu thông tin Hộ gia đình hoặc Khoản thu.") from exc
 
     raw_inv = data.get("invoice_id")
-    invoice_id = int(raw_inv) if raw_inv not in (None, "") else None
+    try:
+        invoice_id = int(str(raw_inv)) if raw_inv not in (None, "") else None
+    except ValueError as exc:
+        raise ValidationError("Mã hóa đơn phải là số nguyên hợp lệ.", field="invoice_id") from exc
 
     with transaction() as conn:
         hh = conn.execute("SELECT h.*, a.apartment_number FROM households h JOIN apartments a ON a.id = h.apartment_id WHERE h.id = ?", (hh_id,)).fetchone()
         if not hh:
             raise NotFoundError("Hộ gia đình không tồn tại.")
-        fc = conn.execute("SELECT * FROM fee_categories WHERE id = ?", (fee_category_id,)).fetchone()
+        fc = billing_dao.find_fee_category_by_id(conn, fee_category_id)
         if not fc or fc["status"] != "ACTIVE":
             raise ValidationError("Khoản thu hoặc đợt đóng góp chưa mở hoặc đã đóng.", field="fee_category_id")
 
@@ -812,9 +815,11 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
         if fc["type"] == "BAT_BUOC_DIEN_TICH":
             if invoice_id is None:
                 raise ValidationError("Khoản phí bắt buộc phải gắn với hóa đơn cụ thể.", field="invoice_id")
-            inv = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+            inv = billing_dao.find_invoice_by_id(conn, invoice_id)
             if not inv or int(inv["household_id"]) != hh_id:
                 raise ValidationError("Không tìm thấy khoản phải thu hợp lệ của hộ này.", field="invoice_id")
+            if int(inv["fee_category_id"]) != fee_category_id:
+                raise ValidationError("Khoản thu được chọn không khớp với khoản thu trên hóa đơn.", field="fee_category_id")
             remaining = to_decimal(inv["amount"]) - to_decimal(inv["paid_amount"])
             if remaining <= Decimal("0.00"):
                 raise ConflictError("Khoản phải thu này đã được đóng đủ trước đó.")
@@ -825,13 +830,9 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
                 )
             new_paid = to_decimal(inv["paid_amount"]) + amount
             new_status = "PAID" if new_paid >= to_decimal(inv["amount"]) else "PARTIAL"
-            conn.execute(
-                "UPDATE invoices SET paid_amount = ?, status = ? WHERE id = ?",
-                (dec_str(new_paid), new_status, invoice_id),
-            )
-        else:
-            # Quỹ tự nguyện: ghi riêng, không tạo nghĩa vụ nợ (UC014 3c)
-            invoice_id = None
+            billing_dao.update_invoice_paid(conn, invoice_id, dec_str(new_paid), new_status)
+        elif invoice_id is not None:
+            raise ValidationError("Đóng góp quỹ tự nguyện phải được ghi riêng, không gắn với hóa đơn.", field="invoice_id")
 
         receipt_code = f"BL-{uuid.uuid4().hex[:8].upper()}"
         paid_at = local_now_iso()

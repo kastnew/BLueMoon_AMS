@@ -75,7 +75,7 @@ Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước tr
 | TC-15 · UC013–014, BR-08 | Hóa đơn DO-02 chưa thanh toán, DI-06 | Gửi thông tin chuyển khoản, gửi lại trong trạng thái chờ và sau xác nhận theo [§2.2](#22-chuyển-khoản-và-ghi-thu) | Mã tham chiếu chỉ gắn một giao dịch. Khi chờ, số đã nộp bằng 0. Sau xác nhận, chỉ có một biên lai và số liệu theo DO-03 |
 | TC-16 · UC014 | Thủ quỹ, hóa đơn còn nợ | Chọn hộ và hóa đơn, thu tiền mặt, mở biên lai và đối chiếu số tiền thực thu | Biên lai đúng số tiền, hộ, mã giao dịch và trạng thái |
 | TC-17 · UC014, BR-06, NFR-03 | Dư nợ DO-03 và DI-13 | Thử số tiền vượt dư, sai loại phí và hai yêu cầu đồng thời theo [§2.2](#22-chuyển-khoản-và-ghi-thu) | Các yêu cầu hợp lệ cập nhật đủ số tiền. Tổng thu không vượt dư nợ ban đầu. Yêu cầu bị từ chối không tạo biên lai hay thay đổi số tiền |
-| TC-18 · UC014 | Quỹ đang hoạt động, DI-06 | Ghi đóng góp 100.000 đ và kiểm tra giao dịch cùng danh sách hóa đơn | Giao dịch đúng số tiền và quỹ. Nghĩa vụ bắt buộc của hộ được giữ nguyên |
+| TC-18 · UC014 | Quỹ đang hoạt động, DI-06 | Ghi đóng góp 100.000 đ và kiểm tra giao dịch cùng danh sách hóa đơn. Thử chọn quỹ kèm mã hóa đơn | Giao dịch hợp lệ ghi đúng số tiền và quỹ. Yêu cầu kèm mã hóa đơn bị từ chối. Nghĩa vụ bắt buộc của hộ được giữ nguyên |
 | TC-19 · UC015, BR-09 | DI-14 | Thử chốt khi còn giao dịch chờ, xử lý khoản chờ, chốt rồi thu bù theo [§2.3](#23-chốt-sổ-và-thu-bù) | Kỳ chỉ có một bản chốt. Số liệu bản chốt và số dư hiện hành đáp ứng DO-10 |
 | TC-20 · UC016, BR-07 | DI-07 | So hai cách lọc cùng tháng, xuất hai CSV và kiểm tra số theo [§2.4](#24-thống-kê-quỹ-theo-kỳ) | Cả hai màn hình và hai CSV cùng phản ánh DO-04 |
 | TC-21 · UC016 | BQT hoặc thủ quỹ, báo cáo tài chính | Chọn khoảng đã biết, xuất CSV, đối chiếu mã hóa, tiêu đề, phần nội dung và số liệu | DO-05 |
@@ -99,7 +99,7 @@ Tình huống đổi giá giữa kỳ ở đây dùng hóa đơn tháng 12 đã 
 ### 2.2 Chuyển khoản và ghi thu
 
 1. **TC-15.** Dùng cư dân H1201 gửi thông tin chuyển khoản 200.000 đ cho hóa đơn DO-02. Ghi mã tham chiếu và ID giao dịch. Gửi lại cùng hóa đơn, số tiền và mã tham chiếu khi yêu cầu đầu đang chờ. Kết quả mong đợi là hệ thống báo trùng, danh sách giữ một giao dịch chờ và số đã nộp vẫn bằng 0. Thủ quỹ xác nhận giao dịch đầu rồi cư dân gửi lại lần nữa. Hệ thống vẫn báo trùng, có một giao dịch đã xác nhận, một biên lai, và công nợ đúng DO-03.
-2. **TC-17, dữ liệu sai.** Trên hóa đơn DO-03, gửi lần lượt một khoản 398.501 đ và một khoản trong giới hạn nhưng chọn loại phí bắt buộc khác trên cùng hộ. Hệ thống từ chối cả hai yêu cầu. Đọc lại hóa đơn, bảng giao dịch và biên lai để xác nhận trạng thái tài chính giữ nguyên.
+2. **TC-17, dữ liệu sai.** Trên hóa đơn DO-03, thử nộp 398.501 đ, số tiền bằng 0 hoặc âm, chọn khoản phí bắt buộc khác, chọn hộ khác hoặc bỏ trống mã hóa đơn. Hệ thống từ chối các yêu cầu sai. Đối chiếu hóa đơn, giao dịch, biên lai, nhật ký, thông báo và báo cáo để xác nhận dữ liệu giữ nguyên.
 3. **TC-17, hai yêu cầu cùng lúc.** Dùng DI-13 với hai kết nối độc lập. Chuẩn bị cả hai yêu cầu ghi thu rồi phát đi từ cùng một mốc đồng bộ. Lưu bằng chứng hai yêu cầu đến máy chủ trước khi yêu cầu đầu tiên hoàn tất. Lặp lại nếu thời gian xử lý không chồng lấn. Khôi phục hóa đơn ban đầu trước mỗi biến thể dưới đây.
 
 | Biến thể | Yêu cầu 1 | Yêu cầu 2 | Kết quả mong đợi |

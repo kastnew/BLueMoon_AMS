@@ -1,4 +1,4 @@
-"""Hồi quy PL-10 và TC-11 cho lịch sử đơn giá khoản thu."""
+"""Hồi quy lịch sử đơn giá (TC-11) và ghi thu tại quầy (TC-16–18)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class ScheduleDate(date):
         return cls(2026, 12, 10)
 
 
-class FeePriceHistoryTest(unittest.TestCase):
+class BillingTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.contexts = ExitStack()
         self.addCleanup(self.contexts.close)
@@ -35,10 +35,9 @@ class FeePriceHistoryTest(unittest.TestCase):
             "BLUEMOON_DB_BACKEND": "sqlite",
             "BLUEMOON_DB_PATH": str(self.workdir / "billing.db"),
             "BLUEMOON_BACKUP_DIR": str(self.workdir / "backups"),
-            "BLUEMOON_SECRET_KEY": "test-fee-price-history",
+            "BLUEMOON_SECRET_KEY": "test-billing-regression",
             "BLUEMOON_DISABLE_SCHEDULER": "1",
         }))
-        self.contexts.enter_context(patch.object(billing_service, "date", ScheduleDate))
 
     def _login(self, username: str = "admin_bqt") -> tuple[TestClient, dict]:
         client = TestClient(app)
@@ -46,6 +45,26 @@ class FeePriceHistoryTest(unittest.TestCase):
         response = client.post("/api/auth/login", json={"username": username, "password": "BlueMoon@2026"})
         self.assertEqual(response.status_code, 200, response.text)
         return client, response.json()["user"]
+
+    def _use_mysql_test_schema(self, env_name: str) -> None:
+        database = os.environ.get(env_name)
+        if not database:
+            self.skipTest(f"Cần đặt {env_name} trỏ đến schema MySQL thử trống.")
+        self.assertTrue(database.startswith("bluemoon_test_"), "Chỉ dùng schema thử bluemoon_test_*.")
+        self.contexts.enter_context(patch.dict(os.environ, {
+            "BLUEMOON_DB_BACKEND": "mysql", "BLUEMOON_MYSQL_DATABASE": database,
+        }))
+        with db_session() as conn:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()",
+            ).fetchone()[0]
+            self.assertEqual(count, 0, "Ca MySQL cần schema thử trống.")
+
+
+class FeePriceHistoryTest(BillingTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.contexts.enter_context(patch.object(billing_service, "date", ScheduleDate))
 
     def _management_fee(self, client: TestClient) -> dict:
         response = client.get("/api/fee-categories")
@@ -207,19 +226,112 @@ class FeePriceHistoryTest(unittest.TestCase):
         self._assert_atomic_scheduling()
 
     def test_mysql_backfill_and_price_history(self) -> None:
-        database = os.environ.get("BLUEMOON_TEST_BILLING_MYSQL_DATABASE")
-        if not database:
-            self.skipTest("Cần schema MySQL thử trống cho PL-10.")
-        self.assertTrue(database.startswith("bluemoon_test_"), "Chỉ dùng schema thử bluemoon_test_*.")
-        self.contexts.enter_context(patch.dict(os.environ, {
-            "BLUEMOON_DB_BACKEND": "mysql", "BLUEMOON_MYSQL_DATABASE": database,
-        }))
-        with db_session() as conn:
-            count = conn.execute(
-                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()",
-            ).fetchone()[0]
-            self.assertEqual(count, 0, "MySQL PL-10 cần schema thử trống.")
+        self._use_mysql_test_schema("BLUEMOON_TEST_BILLING_MYSQL_DATABASE")
         init_db()
         self._assert_backfill()
         self._assert_price_history_and_snapshot()
         self._assert_atomic_scheduling()
+
+
+class CounterCollectionTest(BillingTestCase):
+    def _collection_state(self, invoice_id: int) -> tuple:
+        with db_session() as conn:
+            invoice = conn.execute(
+                "SELECT paid_amount, status FROM invoices WHERE id = ?", (invoice_id,),
+            ).fetchone()
+            payments = conn.execute("SELECT COUNT(*) FROM payments").fetchone()[0]
+            audit_entries = conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'PAYMENT_RECORD'").fetchone()[0]
+            notifications = conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE type = 'XAC_NHAN_THANH_TOAN'",
+            ).fetchone()[0]
+        return tuple(invoice), payments, audit_entries, notifications
+
+    def _assert_counter_collection(self) -> None:
+        admin, _ = self._login()
+        treasurer, _ = self._login("thuquy")
+        fees = admin.get("/api/fee-categories", params={"status": "ACTIVE"}).json()["items"]
+        management = next(fee for fee in fees if fee["name"] == "Phí quản lý chung cư")
+        service = next(fee for fee in fees if fee["name"] == "Phí dịch vụ chung cư")
+        fund = next(fee for fee in fees if fee["type"] == "TU_NGUYEN")
+        other_household = admin.get("/api/households", params={"keyword": "H1202"}).json()["items"][0]
+        month = "2026-12"
+        response = admin.post("/api/billing/issue", json={"billing_month": month, "fee_category_id": management["id"]})
+        self.assertEqual(response.status_code, 201, response.text)
+        invoices = treasurer.get("/api/invoices", params={"billing_month": month, "keyword": "H1201"}).json()["items"]
+        self.assertEqual(len(invoices), 1)
+        invoice = invoices[0]
+        self.assertEqual(invoice["amount"], "598500.00")
+        invoice_id = invoice["id"]
+        url = "/api/payments/record"
+        payload = {
+            "household_id": invoice["household_id"], "fee_category_id": management["id"],
+            "invoice_id": invoice_id, "amount": "200000.00", "method": "CASH",
+        }
+
+        # TC-16: ghi thu đúng hóa đơn, nhận biên lai và đối chiếu số dư.
+        response = treasurer.post(url, json=payload)
+        self.assertEqual(response.status_code, 201, response.text)
+        payment = response.json()["payment"]
+        receipt = treasurer.get(f"/api/payments/{payment['id']}/receipt")
+        self.assertEqual(receipt.status_code, 200, receipt.text)
+        payment = receipt.json()["payment"]
+        self.assertTrue(payment["receipt_code"])
+        self.assertEqual(
+            (payment["invoice_id"], payment["household_id"], payment["fee_category_id"], payment["fee_name"],
+             payment["amount"], payment["status"], payment["invoice_remaining"]),
+            (invoice_id, invoice["household_id"], management["id"], management["name"],
+             "200000.00", "CONFIRMED", "398500.00"),
+        )
+        before = self._collection_state(invoice_id)
+        self.assertEqual(before[0], ("200000.00", "PARTIAL"))
+        report_url = "/api/reports/financial"
+        report_params = {"billing_month": month}
+        report = treasurer.get(report_url, params=report_params)
+        self.assertEqual(report.status_code, 200, report.text)
+
+        # TC-17: các yêu cầu sai bị từ chối trước khi chạm vào dữ liệu thu.
+        invalid_cases = (
+            ({"fee_category_id": service["id"]}, "fee_category_id"),
+            ({"household_id": other_household["id"]}, "invoice_id"),
+            ({"invoice_id": None}, "invoice_id"),
+            ({"invoice_id": "sai-ma"}, "invoice_id"),
+            ({"amount": "0"}, "amount"),
+            ({"amount": "-1"}, "amount"),
+            ({"amount": "NaN"}, "amount"),
+            ({"amount": "398501"}, "amount"),
+            ({"fee_category_id": fund["id"]}, "invoice_id"),
+        )
+        for data, field in invalid_cases:
+            with self.subTest(data=data):
+                response = treasurer.post(url, json={**payload, **data})
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertEqual(response.json()["field"], field)
+                self.assertEqual(self._collection_state(invoice_id), before)
+        self.assertEqual(treasurer.get(report_url, params=report_params).json(), report.json())
+
+        # TC-18: ghi quỹ riêng, hóa đơn giữ dư nợ.
+        response = treasurer.post(url, json={
+            **payload, "fee_category_id": fund["id"], "invoice_id": None, "amount": "100000.00",
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        donation = response.json()["payment"]
+        self.assertEqual(
+            (donation["invoice_id"], donation["fee_category_id"], donation["amount"], donation["status"]),
+            (None, fund["id"], "100000.00", "CONFIRMED"),
+        )
+        after = self._collection_state(invoice_id)
+        self.assertEqual(after[0], before[0])
+        self.assertEqual(after[1:], tuple(count + 1 for count in before[1:]))
+
+        response = treasurer.post(url, json={**payload, "amount": "398500.00"})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(self._collection_state(invoice_id)[0], ("598500.00", "PAID"))
+
+    def test_sqlite_counter_collection(self) -> None:
+        init_db()
+        self._assert_counter_collection()
+
+    def test_mysql_counter_collection(self) -> None:
+        self._use_mysql_test_schema("BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE")
+        init_db()
+        self._assert_counter_collection()

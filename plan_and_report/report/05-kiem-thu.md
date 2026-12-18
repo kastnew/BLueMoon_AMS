@@ -152,6 +152,17 @@ Chạy `python -m unittest discover -s tests -v` trên bản làm việc của n
 
 Để chạy ca MySQL của PL-10, đặt `BLUEMOON_TEST_BILLING_MYSQL_DATABASE` là tên schema thử trống có tiền tố `bluemoon_test_` và dùng cấu hình kết nối trong [05B §3.3](05B-huong-dan-cai-dat.md#33-khởi-tạo-dữ-liệu-mẫu-trên-mysql-8x).
 
+#### PL-11 · 18/12/2026
+
+Chạy `python -m unittest discover -s tests -v` trên bản làm việc `work/nam/finance-core`, nền `10168a8`, cùng commit PL-10 `8317e63`. Windows, Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS với schema thử riêng. **22/22 hàm đạt** trong 29,199 giây. [Ca hồi quy thu tại quầy](../../bluemoon-web/tests/test_billing_regression.py)
+
+- **TC-16:** H1201 nộp 200.000 đ cho hóa đơn phí quản lý tháng 12 trị giá 598.500 đ. Biên lai đúng hộ, khoản phí và số tiền. Hóa đơn còn 398.500 đ với trạng thái `PARTIAL`. Thu đúng phần dư chuyển hóa đơn sang `PAID`.
+- **TC-17, dữ liệu sai:** Trước khi sửa, yêu cầu ghi thu nhầm phí dịch vụ trả 201 và làm dư nợ giảm từ 398.500 đ xuống 198.500 đ. Sau khi sửa, sai hộ, sai phí, thiếu hoặc sai định dạng mã hóa đơn, số tiền không hợp lệ và số tiền vượt dư nợ trả 400. Hóa đơn, số giao dịch, nhật ký ghi thu, thông báo xác nhận và báo cáo tài chính giữ nguyên.
+- **TC-18:** Quỹ tự nguyện nhận riêng 100.000 đ, giao dịch có `invoice_id` rỗng và công nợ phí quản lý giữ 398.500 đ. Yêu cầu gửi quỹ kèm hóa đơn bị từ chối trước khi ghi thu.
+- Ca thu đồng thời của TC-17 thuộc PL-18.
+
+Để chạy ca MySQL của PL-11, đặt `BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE` là tên schema thử trống có tiền tố `bluemoon_test_` và dùng cấu hình kết nối trong [05B §3.3](05B-huong-dan-cai-dat.md#33-khởi-tạo-dữ-liệu-mẫu-trên-mysql-8x).
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -204,7 +215,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | --- | --- | --- | --- |
 | BM-01 | Thống kê quỹ khi chọn một tháng cộng giao dịch ngoài tháng | SM-06 xác nhận lỗi trên baseline. PL-04 đã vào main (`4b584b0`). API và CSV tháng 11 cùng trả 2.450.000 đ | Xem [hồi quy TC-20](#hồi-quy-pl-04-theo-tc-20). Chờ duyệt PL-12 và đối soát lịch sử ở PL-32. [Kiểm thử UI và CSV PL-12](https://github.com/kastnew/BLueMoon_AMS/blob/e84af830b22452f7f1635a3799a89ba75bd5caf5/plan_and_report/report/05-kiem-thu.md) |
 | BM-02 | TC-11 đạt trên nhánh PL-10. Lập kỳ cần chọn giá tại ngày đầu tiên khoản thu có hiệu lực trong tháng | Còn mở phần UC011 | Áp dụng quy tắc khi xem trước và phát hành ở PL-17, chạy TC-12 |
-| BM-03 | Ghi thu kiểm tra hóa đơn cùng hộ, còn thiếu bảo đảm loại phí khai báo khớp loại phí trên hóa đơn | Rà mã. Cao, UC014 | Đặt ràng buộc nghiệp vụ trước khi ghi thu và đối chiếu giao dịch, hóa đơn, báo cáo |
+| BM-03 | Ghi thu tại quầy đã đối chiếu cả hộ, hóa đơn và khoản phí trước khi ghi | TC-16, TC-17 dữ liệu sai và TC-18 đạt trên SQLite và MySQL | Chờ tích hợp PL-11. PL-18 tiếp tục kiểm ca thu đồng thời của TC-17 |
 | BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
 | BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO, UAT và uptime | Chưa có kết quả cho TC-28 trên cấu hình vận hành | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và nhật ký theo dõi uptime |
