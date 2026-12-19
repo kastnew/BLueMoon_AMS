@@ -71,10 +71,7 @@ Tất cả tài khoản mẫu dùng mật khẩu chung: **`BlueMoon@2026`**
 | **DO-08** | Phục hồi bản sao `B1` | Trên đích phục hồi, phiếu trước `B1` mở/tải được tệp `A` khớp `SHA-256(A)`; căn và phiếu phát sinh sau `B1` không có trong dữ liệu phục hồi. |
 | **DO-09** | Giá theo kỳ sau điều chỉnh | Hóa đơn tháng `12` đã phát hành giữ **$7.000\text{ đ/m}^2$** và **$\mathbf{598.500\text{ đ}}$**; hóa đơn tháng `01` mới dùng **$8.000\text{ đ/m}^2$** và **$\mathbf{684.000\text{ đ}}$**. |
 | **DO-10** | Bản chốt & thu bù | Bản chốt giữ **$\mathbf{598.500\text{ đ}}$ phải thu**, **$\mathbf{200.000\text{ đ}}$ đã thu** và **$\mathbf{398.500\text{ đ}}$ còn nợ**; sau thu bù $100.000\text{ đ}$, hóa đơn còn **$\mathbf{298.500\text{ đ}}$** và đã thu hiện hành là **$\mathbf{300.000\text{ đ}}$**. |
-
-### Giá trị đối chiếu bổ sung cho hai biến thể thu đồng thời (`DI-13`)
-* **Biến thể 1 ($150.000\text{ đ}$ + $200.000\text{ đ}$):** Hai giao dịch xác nhận và hai biên lai; đã thu **$\mathbf{550.000\text{ đ}}$**, còn **$\mathbf{48.500\text{ đ}}$**.
-* **Biến thể 2 ($300.000\text{ đ}$ + $300.000\text{ đ}$):** Một giao dịch $300.000\text{ đ}$ có biên lai, yêu cầu còn lại bị từ chối theo dư nợ tại thời điểm ghi; đã thu **$\mathbf{500.000\text{ đ}}$**, còn **$\mathbf{98.500\text{ đ}}$**.
+| **DO-11** | Thu đồng thời trên cùng hóa đơn (`DI-13`) | **Biến thể 1 ($150.000\text{ đ}$ + $200.000\text{ đ}$):** Hai giao dịch xác nhận và hai biên lai riêng; đã thu **$\mathbf{550.000\text{ đ}}$**, còn **$\mathbf{48.500\text{ đ}}$** (`PARTIAL`). **Biến thể 2 ($300.000\text{ đ}$ + $300.000\text{ đ}$):** Một giao dịch $300.000\text{ đ}$ có biên lai, yêu cầu còn lại bị từ chối theo dư nợ tại thời điểm ghi; đã thu **$\mathbf{500.000\text{ đ}}$**, còn **$\mathbf{98.500\text{ đ}}$** (`PARTIAL`). |
 
 ---
 
@@ -85,3 +82,20 @@ Tất cả tài khoản mẫu dùng mật khẩu chung: **`BlueMoon@2026`**
 | **BM-01** | `TC-20`, `SM-06`, `E2E-01` | Báo cáo thống kê quỹ theo tháng (`report_service.py`) | Lọc một tháng cộng gộp cả $800.000\text{ đ}$ của tháng `10/2026` (ra `3.250.000 đ` thay vì `2.450.000 đ`). | Màn hình và CSV cho cùng **$\mathbf{2.450.000\text{ đ}}$** (`DO-04`) ở cả hai cách lọc tháng `11/2026`. |
 | **BM-02** | `TC-12`, `E2E-01` | Xem trước / lập kỳ (`billing_service.py`) | Chỉ lọc trạng thái hoạt động, chưa lọc ngày hiệu lực nên chưa loại khoản có hiệu lực ở kỳ sau (`2027-01-01`). | Chỉ áp dụng khoản thu có hiệu lực bao phủ kỳ được chọn. |
 | **BM-03** | `TC-17` | Ghi nhận thu phí (`billing_service.py` / API thu) | Kiểm tra hóa đơn cùng hộ nhưng chưa chặn khi loại phí khai báo không khớp loại phí trên hóa đơn. | Từ chối yêu cầu lệch loại phí, giữ nguyên hóa đơn, giao dịch và biên lai. |
+
+---
+
+## 5. Bộ kiểm thử nghiệm thu độc lập cho tài chính & tranh chấp ghi thu (`PL-20`)
+
+* **Tệp kiểm thử:** `bluemoon-web/tests/test_finance_acceptance.py`
+* **Mốc đối chiếu tích hợp:** `main@179b302` (`PL-04` tại `f7e7ba2`, `PL-06` tại `199f3c4`) kết hợp `work/nam/finance-core@59c7257` (`PL-17` tại `96b0913`, `PL-18` tại `59c7257`). Mốc nền `2cc07a7` ở Mục 4 và sổ `tests/report/README.md` vẫn giữ nguyên tách biệt theo `05A-test-cases.md` §1.3.
+* **Nguyên tắc cô lập:** Mỗi ca (`TC-11`, `TC-12`, `TC-16`, `TC-17`, `TC-20`) và từng biến thể độc lập (gồm từng cặp thu đồng thời của `DI-13`) khởi tạo một thư mục tạm riêng qua `tempfile.TemporaryDirectory()` với tệp SQLite tạm sạch (`init_db()`), xóa sạch sau khi kết thúc.
+* **Yêu cầu báo cáo kết quả:** Mỗi ca kiểm thử phải đối chiếu trực tiếp các giá trị nghiệp vụ (`Decimal` chuỗi, trạng thái hóa đơn, biên lai, số bản ghi CSDL, nhật ký, thông báo, nội dung CSV `UTF-8 BOM`) và **in kết quả kiểm chứng theo từng mã `TC`** ra stdout thay vì chỉ kiểm tra mã HTTP.
+
+| Mã TC / Lỗi | Fixture đầu vào | Chuẩn đầu ra & bất biến bắt buộc phải kiểm chứng |
+| --- | --- | --- |
+| **TC-11** | `DI-05`, `DI-12` | Tạo phí hợp lệ, từ chối giá âm/`NaN`/ngày ngược; phát hành `12/2026` cho `H1201` ra `598.500 đ` (`DO-02`), từ chối sửa hồi tố và mốc giá đè kỳ đã phát hành; lưu hai mốc `7000.00` (đến `2026-12-15`) và `8000.00` (từ `2026-12-16`) mà hóa đơn `12/2026` vẫn giữ `85.50 m² × 7000.00 = 598500.00`. |
+| **TC-12** (`BM-02`) | `DI-02`, `DI-05`, `DI-12` | (1) Cô lập `DI-05`: `11/2026` chỉ chọn Khoản A, `12/2026` chỉ chọn phí quản lý (`598500.00`, `DO-02`), `01/2027` chỉ chọn Khoản B; chỉ định riêng A hoặc B khi phát hành `12/2026` bị từ chối và không tạo hóa đơn (`BM-02`). (2) Kỳ chưa lập có hai mức giá: `12/2026` dùng giá `01/12` (`598500.00`), `01/2027` dùng giá `01/01` (`684000.00`). (3) Điều chỉnh giữa kỳ `DI-12`: phát hành lại `12/2026` bị từ chối (`409`), `01/2027` dùng `8000.00` ra `684000.00` kèm `previous_debt = 398500.00` (`DO-09`). |
+| **TC-16** | `DI-02`, `DI-06` | Thu tiền mặt `200000.00` trên hóa đơn `12/2026` (`598500.00`): biên lai khớp `receipt_code`, hộ `H1201`, khoản phí, `amount = 200000.00`, `status = CONFIRMED`, `invoice_remaining = 398500.00`; hóa đơn chuyển `PARTIAL` (`DO-03`); thu tiếp `398500.00` chuyển `PAID` (`598500.00`). |
+| **TC-17** (`BM-03`) | `DO-03`, `DI-06`, `DI-13` | (1) Dữ liệu sai trên `DO-03`: từ chối vượt nợ (`398501`), `0`, `-1`, **lệch loại phí bắt buộc (`BM-03`)**, sai hộ, thiếu `invoice_id`; xác nhận `invoices`, `payments`, `audit_logs`, `notifications` và báo cáo tài chính giữ nguyên. (2) Tranh chấp `DI-13` trên DB cô lập riêng cho mỗi biến thể với 2 kết nối `thuquy` chồng lấn: Biến thể 1 (`150k + 200k`) tạo 2 biên lai, đã thu `550000.00`, còn `48500.00`; Biến thể 2 (`300k + 300k`) tạo 1 biên lai, yêu cầu thứ 2 bị từ chối theo dư nợ `98500.00`, đã thu `500000.00`, còn `98500.00` (`DO-11`). |
+| **TC-20** (`BM-01`) | `DI-07` | Trên dữ liệu `seed.py` cộng thêm `120000.00` lúc `2026-12-01 00:00:00` (`CONFIRMED`) và `75000.00` tháng `11/2026` (`PENDING_RECONCILIATION`): bộ lọc `billing_month=2026-11`, khoảng `from_month=2026-11&to_month=2026-11` và cả hai tệp CSV `UTF-8 BOM` cùng trả `voluntary_total = 2450000.00` (`DO-04`, `DO-05`), loại trừ `800000.00` tháng `10/2026` (`BM-01`), mốc `00:00` ngày `01/12` và khoản chờ đối soát. |
