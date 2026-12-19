@@ -517,6 +517,28 @@ dialog.app-dialog::backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filte
 .toast.error { background: #7f1d1d; border-left-color: #f87171; }
 .toast.warning { border-left-color: #fbbf24; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.payment-pending-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.payment-pending-spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: paymentPendingSpin 0.8s linear infinite;
+}
+@keyframes paymentPendingSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .payment-pending-spinner { animation: none; }
+}
 
 /* Receipt Box */
 .receipt-box { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 18px; background: #fcfcfd; }

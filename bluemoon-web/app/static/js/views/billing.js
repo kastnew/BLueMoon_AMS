@@ -224,7 +224,7 @@ export async function renderBillingView(container, { user }) {
 
   function openQuickPayModal(hh, invoice, voluntaryFunds, onSuccess) {
     const isVoluntary = !invoice;
-    openModal({
+    const dialog = openModal({
       title: isVoluntary
         ? `Ghi nhận đóng góp tự nguyện — Hộ ${hh.household_code}`
         : `Thu phí ${invoice.fee_name} (${invoice.billing_month})`,
@@ -233,7 +233,7 @@ export async function renderBillingView(container, { user }) {
           <div class="form-alert" hidden></div>
           <div class="banner banner-info">
             Hộ: <strong>${escapeHtml(hh.household_code)}</strong> (Căn ${escapeHtml(hh.apartment_number)}) — Chủ hộ: <strong>${escapeHtml(hh.head_name || "—")}</strong>
-            ${invoice ? `<div>Dư nợ hiện tại: <strong class="text-danger">${formatVnd(invoice.remaining_amount)} đ</strong></div>` : ""}
+            ${invoice ? `<div>Dư nợ hiện tại: <strong class="text-danger" id="qp-remaining">${formatVnd(invoice.remaining_amount)} đ</strong></div>` : ""}
           </div>
           ${
             isVoluntary
@@ -267,8 +267,12 @@ export async function renderBillingView(container, { user }) {
         </form>
       `,
       footerHtml: `
+        <div class="toast payment-pending-toast" id="qp-pending" role="status" hidden>
+          <span class="payment-pending-spinner" aria-hidden="true"></span>
+          <div><strong>Đang xử lý khoản thu</strong><br />Vui lòng chờ trong giây lát.</div>
+        </div>
         <button type="button" class="btn btn-outline" id="qp-cancel-btn">Hủy</button>
-        <button type="submit" form="quick-pay-form" class="btn btn-success">Xác nhận đã thu &amp; In biên lai</button>
+        <button type="submit" form="quick-pay-form" class="btn btn-success" id="qp-submit-btn">Xác nhận đã thu &amp; In biên lai</button>
       `,
     });
 
@@ -280,11 +284,19 @@ export async function renderBillingView(container, { user }) {
     };
 
     const form = document.getElementById("quick-pay-form");
+    const submitBtn = document.getElementById("qp-submit-btn");
+    const pendingToast = document.getElementById("qp-pending");
+    const remaining = form.querySelector("#qp-remaining");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (submitBtn.disabled) return;
       clearFormErrors(form);
+      submitBtn.disabled = true;
+      pendingToast.hidden = false;
+      let res;
+      let paidInFull = false;
       try {
-        const res = await apiRequest("/api/payments/record", {
+        res = await apiRequest("/api/payments/record", {
           method: "POST",
           body: {
             household_id: hh.id,
@@ -295,13 +307,22 @@ export async function renderBillingView(container, { user }) {
             reference_code: form.method.value === "BANK_TRANSFER" ? form.reference_code.value : null,
           },
         });
-        closeModal();
-        showToast(res.message, "success");
-        await onSuccess();
-        renderReceiptModal(res.payment);
       } catch (err) {
+        if (remaining && err.details?.remaining_amount != null) {
+          remaining.textContent = `${formatVnd(err.details.remaining_amount)} đ`;
+          paidInFull = Number(err.details.remaining_amount) === 0;
+        }
         showFormError(form, err.message, err.field);
+        return;
+      } finally {
+        pendingToast.hidden = true;
+        submitBtn.disabled = paidInFull;
       }
+      if (!form.isConnected || !dialog.open) return;
+      closeModal();
+      showToast(res.message, "success");
+      renderReceiptModal(res.payment);
+      await onSuccess().catch((err) => showToast(err.message, "error"));
     };
   }
 
@@ -632,7 +653,7 @@ export async function renderBillingView(container, { user }) {
               <label>Khoản thu bắt buộc áp dụng</label>
               <select id="iss-fee">
                 <option value="ALL">Tất cả khoản phí bắt buộc đang hiệu lực</option>
-                ${feeRes.items.map((f) => `<option value="${f.id}">${escapeHtml(f.name)} (${formatVnd(f.unit_price)} đ/m²)</option>`).join("")}
+                ${feeRes.items.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")}
               </select>
             </div>
           </div>
@@ -650,17 +671,28 @@ export async function renderBillingView(container, { user }) {
     const previewBtn = document.getElementById("iss-preview-btn");
     const confirmBtn = document.getElementById("iss-confirm-btn");
     const areaEl = document.getElementById("iss-preview-area");
+    const monthInput = document.getElementById("iss-month");
+    const feeSelect = document.getElementById("iss-fee");
+    let latestPreview = null;
+
+    const clearPreview = () => {
+      latestPreview = null;
+      confirmBtn.disabled = true;
+      areaEl.textContent = "Kỳ hoặc khoản thu đã thay đổi. Vui lòng tính thử lại trước khi phát hành.";
+    };
+    monthInput.addEventListener("input", clearPreview);
+    feeSelect.addEventListener("change", clearPreview);
 
     previewBtn.onclick = async () => {
+      const request = { billing_month: monthInput.value, fee_category_id: feeSelect.value };
+      latestPreview = request;
       confirmBtn.disabled = true;
       try {
         const res = await apiRequest("/api/billing/preview", {
           method: "POST",
-          body: {
-            billing_month: document.getElementById("iss-month").value,
-            fee_category_id: document.getElementById("iss-fee").value,
-          },
+          body: request,
         });
+        if (latestPreview !== request) return;
         confirmBtn.disabled = res.count === 0;
         areaEl.innerHTML = `
           <div class="banner ${res.count > 0 ? "banner-success" : "banner-warning"}" style="margin-bottom:12px;">
@@ -707,24 +739,23 @@ export async function renderBillingView(container, { user }) {
           }
         `;
       } catch (err) {
+        if (latestPreview !== request) return;
         areaEl.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
       }
     };
 
     confirmBtn.onclick = async () => {
-      const month = document.getElementById("iss-month").value;
+      const request = latestPreview;
+      if (!request || confirmBtn.disabled) return;
       const ok = await openConfirm({
         title: "Xác nhận phát hành kỳ thu phí",
-        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(month)}</strong> và gửi thông báo tự động tới cư dân?`,
+        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(request.billing_month)}</strong> và gửi thông báo tự động tới cư dân?`,
       });
-      if (!ok) return;
+      if (!ok || latestPreview !== request) return;
       try {
         const res = await apiRequest("/api/billing/issue", {
           method: "POST",
-          body: {
-            billing_month: month,
-            fee_category_id: document.getElementById("iss-fee").value,
-          },
+          body: request,
         });
         showToast(res.message, "success");
         previewBtn.click();
