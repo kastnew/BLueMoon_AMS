@@ -189,10 +189,18 @@ Lượt chạy đầy đủ đạt **27/28**. Ca khôi phục bản sao SQLite c
 
 #### PL-17 · 19/12/2026
 
-Chạy trên `work/nam/finance-core` từ mốc nền `179b302`, Python 3.12.9, SQLite và MySQL 8.4.7 qua TLS cục bộ. Ca MySQL dùng schema thử riêng cấu hình qua `BLUEMOON_TEST_BILLING_PERIOD_MYSQL_DATABASE`.
+Commit `96b0913` trên `work/nam/finance-core` từ mốc nền `179b302`, Python 3.12.9, SQLite và MySQL 8.4.7 qua TLS cục bộ. Ca MySQL dùng schema thử riêng cấu hình qua `BLUEMOON_TEST_BILLING_PERIOD_MYSQL_DATABASE`.
 
 - **PL-17, TC-12–14:** Khoản phí ngoài hiệu lực, ngừng hoạt động và quỹ tự nguyện được loại khỏi kỳ. Khi đơn giá tăng từ 7.000 lên 8.000 đ/m² giữa tháng 12, hóa đơn hộ H1201 dùng 7.000 đ/m² cho tháng 12 (**598.500 đ**) và 8.000 đ/m² cho tháng 1 (**684.000 đ**). Sau khi nộp 200.000 đ cho tháng 12, kỳ tháng 1 hiển thị phần nợ cũ **398.500 đ** riêng. Phát hành lại kỳ đã đủ hóa đơn trả 409 và giữ nguyên hóa đơn cùng đơn giá đã phát hành.
 - **Chrome và Uvicorn trên SQLite mẫu:** Xem trước và phát hành theo đơn giá đúng kỳ. Đổi kỳ hoặc khoản thu sau khi tính thử yêu cầu tính lại trước khi phát hành.
+
+#### PL-18 · 19/12/2026
+
+Bộ hồi quy tích hợp PL-17 và PL-18 đạt **34/34 ca** trên Python 3.12.9 với SQLite và MySQL 8.4.7 qua TLS cục bộ. Ca MySQL của PL-18 dùng schema thử riêng cấu hình qua `BLUEMOON_TEST_PAYMENT_LOCK_MYSQL_DATABASE`.
+
+- **PL-18, TC-17:** Hai yêu cầu dùng hai kết nối độc lập với thời gian xử lý chồng lấn. Với dư nợ ban đầu 398.500 đ, hai lượt 150.000 và 200.000 đ đều thành công, còn **48.500 đ** và có hai biên lai. Hai lượt 300.000 đ chỉ tạo một biên lai, yêu cầu còn lại trả 400 với dư nợ mới **98.500 đ**. Nếu lượt đầu thanh toán đủ, lượt sau trả 409 với dư nợ **0 đ**. Ca ghi thu tại quầy đồng thời với xác nhận chuyển khoản cũng giữ đúng dư nợ. Khi giao dịch gặp lỗi trước commit, hóa đơn, giao dịch, nhật ký và thông báo đều được hoàn tác.
+- **Chrome và Uvicorn trên SQLite mẫu:** Pop-up chờ xuất hiện và nút xác nhận khóa trong lúc gửi. Khi phiên khác thu trước, hộp thoại hiển thị **98.500 đ** để thủ quỹ sửa số tiền rồi mở biên lai sau khi thu thành công. Khi phiên khác đã thanh toán đủ, giao diện hiển thị **0 đ** và khóa xác nhận của hóa đơn đó.
+- **TC-27:** Đạt phần kiểm thu đồng thời trên MySQL cục bộ. Bằng chứng HTTPS và phục hồi chứng từ trên môi trường bàn giao sẽ được ghi khi kiểm thử cấu hình đó.
 
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
@@ -268,7 +276,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | --- | --- | --- | --- |
 | BM-01 | Thống kê quỹ và xuất CSV sai kỳ | PL-04 và PL-12 đã tích hợp. Chrome và hồi quy TC-20 đạt, kể cả thử lại cùng kỳ sau lỗi mạng | Tiếp tục đối soát lịch sử ở PL-32 |
 | BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 đã tích hợp. TC-12–14 đạt cho PL-17 trên nhánh làm việc | Duyệt và tích hợp PL-17 |
-| BM-03 | Giao dịch ghi sai khoản phí so với hóa đơn | PL-11 đã tích hợp. TC-16, TC-17 phần dữ liệu sai và TC-18 đạt | PL-18 kiểm thu đồng thời theo TC-17 và TC-27 |
+| BM-03 | Giao dịch ghi sai khoản phí so với hóa đơn | PL-11 đã tích hợp. TC-16, TC-17 phần dữ liệu sai và TC-18 đạt | Ca đồng thời của PL-18 theo TC-17 và phần tương ứng của TC-27 đã đạt cục bộ |
 | BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
 | BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO, UAT và uptime | Chưa có kết quả cho TC-28 trên cấu hình vận hành | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và nhật ký theo dõi uptime |

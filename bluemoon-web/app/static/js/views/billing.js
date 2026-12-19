@@ -224,7 +224,7 @@ export async function renderBillingView(container, { user }) {
 
   function openQuickPayModal(hh, invoice, voluntaryFunds, onSuccess) {
     const isVoluntary = !invoice;
-    openModal({
+    const dialog = openModal({
       title: isVoluntary
         ? `Ghi nhận đóng góp tự nguyện — Hộ ${hh.household_code}`
         : `Thu phí ${invoice.fee_name} (${invoice.billing_month})`,
@@ -233,7 +233,7 @@ export async function renderBillingView(container, { user }) {
           <div class="form-alert" hidden></div>
           <div class="banner banner-info">
             Hộ: <strong>${escapeHtml(hh.household_code)}</strong> (Căn ${escapeHtml(hh.apartment_number)}) — Chủ hộ: <strong>${escapeHtml(hh.head_name || "—")}</strong>
-            ${invoice ? `<div>Dư nợ hiện tại: <strong class="text-danger">${formatVnd(invoice.remaining_amount)} đ</strong></div>` : ""}
+            ${invoice ? `<div>Dư nợ hiện tại: <strong class="text-danger" id="qp-remaining">${formatVnd(invoice.remaining_amount)} đ</strong></div>` : ""}
           </div>
           ${
             isVoluntary
@@ -267,8 +267,12 @@ export async function renderBillingView(container, { user }) {
         </form>
       `,
       footerHtml: `
+        <div class="toast payment-pending-toast" id="qp-pending" role="status" hidden>
+          <span class="payment-pending-spinner" aria-hidden="true"></span>
+          <div><strong>Đang xử lý khoản thu</strong><br />Vui lòng chờ trong giây lát.</div>
+        </div>
         <button type="button" class="btn btn-outline" id="qp-cancel-btn">Hủy</button>
-        <button type="submit" form="quick-pay-form" class="btn btn-success">Xác nhận đã thu &amp; In biên lai</button>
+        <button type="submit" form="quick-pay-form" class="btn btn-success" id="qp-submit-btn">Xác nhận đã thu &amp; In biên lai</button>
       `,
     });
 
@@ -280,11 +284,19 @@ export async function renderBillingView(container, { user }) {
     };
 
     const form = document.getElementById("quick-pay-form");
+    const submitBtn = document.getElementById("qp-submit-btn");
+    const pendingToast = document.getElementById("qp-pending");
+    const remaining = form.querySelector("#qp-remaining");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (submitBtn.disabled) return;
       clearFormErrors(form);
+      submitBtn.disabled = true;
+      pendingToast.hidden = false;
+      let res;
+      let paidInFull = false;
       try {
-        const res = await apiRequest("/api/payments/record", {
+        res = await apiRequest("/api/payments/record", {
           method: "POST",
           body: {
             household_id: hh.id,
@@ -295,13 +307,22 @@ export async function renderBillingView(container, { user }) {
             reference_code: form.method.value === "BANK_TRANSFER" ? form.reference_code.value : null,
           },
         });
-        closeModal();
-        showToast(res.message, "success");
-        await onSuccess();
-        renderReceiptModal(res.payment);
       } catch (err) {
+        if (remaining && err.details?.remaining_amount != null) {
+          remaining.textContent = `${formatVnd(err.details.remaining_amount)} đ`;
+          paidInFull = Number(err.details.remaining_amount) === 0;
+        }
         showFormError(form, err.message, err.field);
+        return;
+      } finally {
+        pendingToast.hidden = true;
+        submitBtn.disabled = paidInFull;
       }
+      if (!form.isConnected || !dialog.open) return;
+      closeModal();
+      showToast(res.message, "success");
+      renderReceiptModal(res.payment);
+      await onSuccess().catch((err) => showToast(err.message, "error"));
     };
   }
 

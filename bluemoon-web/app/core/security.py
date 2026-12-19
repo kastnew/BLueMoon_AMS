@@ -53,8 +53,8 @@ class NotFoundError(AppError):
 
 
 class ConflictError(AppError):
-    def __init__(self, message: str, field: str | None = None) -> None:
-        super().__init__(message, status_code=409, field=field, code="CONFLICT")
+    def __init__(self, message: str, field: str | None = None, details: Any = None) -> None:
+        super().__init__(message, status_code=409, field=field, code="CONFLICT", details=details)
 
 
 def validate_password_policy(password: str | None, field: str = "password") -> str:

@@ -7,9 +7,10 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import date
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -436,3 +437,143 @@ class CounterCollectionTest(BillingTestCase):
         self._use_mysql_test_schema("BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE")
         init_db()
         self._assert_counter_collection()
+
+    def _overlap_collections(self, first_request, second_request, *, mysql: bool):
+        first_paused = Event()
+        release_first = Event()
+        second_entered = Event()
+        second_reading = Event()
+        second_read = Event()
+        publish = billing_service.publish_event_notification
+        transaction = billing_service.transaction
+        find_invoice = billing_service.billing_dao.find_invoice_by_id
+
+        def hold_first(*args, **kwargs):
+            if not first_paused.is_set():
+                first_paused.set()
+                if not release_first.wait(12):
+                    raise RuntimeError("Hết thời gian chờ giao dịch thu thử thứ hai.")
+            return publish(*args, **kwargs)
+
+        @contextmanager
+        def observe_transaction(*args, **kwargs):
+            if first_paused.is_set():
+                second_entered.set()
+            with transaction(*args, **kwargs) as conn:
+                yield conn
+
+        def observe_invoice_read(*args, **kwargs):
+            is_second = first_paused.is_set()
+            if is_second:
+                second_reading.set()
+            row = find_invoice(*args, **kwargs)
+            if is_second:
+                second_read.set()
+            return row
+
+        with (
+            patch.object(billing_service, "publish_event_notification", side_effect=hold_first),
+            patch.object(billing_service, "transaction", observe_transaction),
+            patch.object(billing_service.billing_dao, "find_invoice_by_id", side_effect=observe_invoice_read),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(first_request)
+            try:
+                self.assertTrue(first_paused.wait(8), "Lượt thứ nhất chưa đến trước commit.")
+                second = pool.submit(second_request)
+                self.assertTrue(second_entered.wait(8), "Lượt thứ hai chưa vào luồng ghi.")
+                if mysql:
+                    self.assertTrue(second_reading.wait(8), "Lượt thứ hai chưa tới bước đọc hóa đơn.")
+                self.assertFalse(second_read.wait(0.15), "Lượt thứ hai đọc được hóa đơn khi lượt đầu chưa commit.")
+            finally:
+                release_first.set()
+            return first.result(timeout=12), second.result(timeout=12)
+
+    def _assert_collection_atomicity(self, *, mysql: bool) -> None:
+        admin, _ = self._login()
+        first, _ = self._login("thuquy")
+        second, _ = self._login("thuquy")
+        resident, _ = self._login("cudan1201")
+        fees = admin.get("/api/fee-categories").json()["items"]
+        management = next(fee for fee in fees if fee["name"] == "Phí quản lý chung cư")["id"]
+        url = "/api/payments/record"
+
+        def prepare(month):
+            result = admin.post("/api/billing/issue", json={"billing_month": month, "fee_category_id": management})
+            self.assertEqual(result.status_code, 201, result.text)
+            invoice = resident.get("/api/invoices", params={"billing_month": month}).json()["items"][0]
+            payload = {
+                "household_id": invoice["household_id"], "fee_category_id": management, "invoice_id": invoice["id"],
+                "amount": "200000.00", "method": "CASH",
+            }
+            payment = first.post(url, json=payload)
+            self.assertEqual(payment.status_code, 201, payment.text)
+            self.assertEqual(payment.json()["payment"]["invoice_remaining"], "398500.00")
+            return payload
+
+        # TC-17: hai kết nối riêng, lượt thứ hai bắt đầu trước commit của lượt đầu.
+        for month, a, b, expected, paid, remaining in (
+            ("2026-12", "150000", "200000", 201, "550000.00", "48500.00"),
+            ("2027-01", "300000", "300000", 400, "500000.00", "98500.00"),
+            ("2027-04", "398500", "100000", 409, "598500.00", "0.00"),
+        ):
+            payload = prepare(month)
+            before = self._collection_state(payload["invoice_id"])
+            left, right = self._overlap_collections(
+                lambda: first.post(url, json={**payload, "amount": a}),
+                lambda: second.post(url, json={**payload, "amount": b}),
+                mysql=mysql,
+            )
+            self.assertEqual(left.status_code, 201, left.text)
+            self.assertEqual(right.status_code, expected, right.text)
+            if expected != 201:
+                self.assertEqual(right.json()["details"]["remaining_amount"], remaining)
+            receipts = [response.json()["payment"]["receipt_code"] for response in (left, right) if response.status_code == 201]
+            self.assertEqual(len(set(receipts)), len(receipts))
+            state = self._collection_state(payload["invoice_id"])
+            status = "PAID" if remaining == "0.00" else "PARTIAL"
+            self.assertEqual(state, ((paid, status), *(v + len(receipts) for v in before[1:])))
+            invoices = resident.get("/api/invoices", params={"billing_month": month}).json()["items"]
+            self.assertEqual(invoices[0]["remaining_amount"], remaining)
+
+        # Ngoại lệ sau khi ghi thông báo phải hoàn tác cả bốn thay đổi.
+        payload = prepare("2027-02")
+        before = self._collection_state(payload["invoice_id"])
+        publish = billing_service.publish_event_notification
+
+        def fail_after_notification(*args, **kwargs):
+            publish(*args, **kwargs)
+            raise RuntimeError("Mô phỏng lỗi sau khi ghi thông báo.")
+
+        with patch.object(billing_service, "publish_event_notification", side_effect=fail_after_notification):
+            response = first.post(url, json={**payload, "amount": "100000"})
+        self.assertEqual(response.status_code, 500, response.text)
+        self.assertEqual(self._collection_state(payload["invoice_id"]), before)
+
+        # Đối soát và thu quầy cùng cập nhật số dư của một hóa đơn.
+        payload = prepare("2027-03")
+        pending = resident.post("/api/payments/transfer", json={
+            "invoice_id": payload["invoice_id"], "amount": "300000", "reference_code": "PL18-MIXED-TRANSFER",
+        })
+        self.assertEqual(pending.status_code, 201, pending.text)
+        transfer_id = pending.json()["payment"]["id"]
+        left, right = self._overlap_collections(
+            lambda: first.post(url, json={**payload, "amount": "300000"}),
+            lambda: second.post(f"/api/payments/{transfer_id}/reconcile", json={"approve": True}),
+            mysql=mysql,
+        )
+        self.assertEqual(left.status_code, 201, left.text)
+        self.assertEqual(right.status_code, 409, right.text)
+        with db_session() as conn:
+            status = conn.execute("SELECT status FROM payments WHERE id = ?", (transfer_id,)).fetchone()[0]
+        self.assertEqual(status, "PENDING_RECONCILIATION")
+        self.assertEqual(self._collection_state(payload["invoice_id"])[0], ("500000.00", "PARTIAL"))
+
+    def test_sqlite_collection_atomicity(self) -> None:
+        init_db()
+        self._assert_collection_atomicity(mysql=False)
+
+    def test_mysql_collection_atomicity(self) -> None:
+        self._use_mysql_test_schema("BLUEMOON_TEST_PAYMENT_LOCK_MYSQL_DATABASE")
+        init_db()
+        self._assert_collection_atomicity(mysql=True)

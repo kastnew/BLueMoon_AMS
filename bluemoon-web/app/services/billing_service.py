@@ -817,18 +817,22 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
         if fc["type"] == "BAT_BUOC_DIEN_TICH":
             if invoice_id is None:
                 raise ValidationError("Khoản phí bắt buộc phải gắn với hóa đơn cụ thể.", field="invoice_id")
-            inv = billing_dao.find_invoice_by_id(conn, invoice_id)
+            inv = billing_dao.find_invoice_by_id(conn, invoice_id, for_update=True)
             if not inv or int(inv["household_id"]) != hh_id:
                 raise ValidationError("Không tìm thấy khoản phải thu hợp lệ của hộ này.", field="invoice_id")
             if int(inv["fee_category_id"]) != fee_category_id:
                 raise ValidationError("Khoản thu được chọn không khớp với khoản thu trên hóa đơn.", field="fee_category_id")
             remaining = to_decimal(inv["amount"]) - to_decimal(inv["paid_amount"])
             if remaining <= Decimal("0.00"):
-                raise ConflictError("Khoản phải thu này đã được đóng đủ trước đó.")
+                raise ConflictError(
+                    "Hóa đơn này đã được thanh toán đủ.",
+                    details={"remaining_amount": "0.00"},
+                )
             if amount > remaining:
                 raise ValidationError(
-                    f"Số tiền thu vượt quá dư nợ hiện tại ({format_vnd(remaining)} đ).",
+                    f"Dư nợ hiện tại là {format_vnd(remaining)} đ. Vui lòng nhập số tiền phù hợp.",
                     field="amount",
+                    details={"remaining_amount": dec_str(remaining)},
                 )
             new_paid = to_decimal(inv["paid_amount"]) + amount
             new_status = "PAID" if new_paid >= to_decimal(inv["amount"]) else "PARTIAL"
@@ -891,7 +895,7 @@ def reconcile_bank_transfer(
                 raise ConflictError("Mã tham chiếu này đã được xác nhận ở một giao dịch khác.")
 
             if p["invoice_id"] is not None:
-                inv = conn.execute("SELECT * FROM invoices WHERE id = ?", (p["invoice_id"],)).fetchone()
+                inv = billing_dao.find_invoice_by_id(conn, p["invoice_id"], for_update=True)
                 if not inv:
                     raise NotFoundError("Không tìm thấy hóa đơn liên kết với giao dịch.")
                 remaining = to_decimal(inv["amount"]) - to_decimal(inv["paid_amount"])
@@ -899,10 +903,7 @@ def reconcile_bank_transfer(
                     raise ConflictError(f"Số tiền chuyển khoản vượt quá dư nợ hiện tại ({format_vnd(remaining)} đ).")
                 new_paid = to_decimal(inv["paid_amount"]) + amt
                 new_status = "PAID" if new_paid >= to_decimal(inv["amount"]) else "PARTIAL"
-                conn.execute(
-                    "UPDATE invoices SET paid_amount = ?, status = ? WHERE id = ?",
-                    (dec_str(new_paid), new_status, inv["id"]),
-                )
+                billing_dao.update_invoice_paid(conn, inv["id"], dec_str(new_paid), new_status)
 
             conn.execute(
                 "UPDATE payments SET status = 'CONFIRMED', collector_id = ? WHERE id = ?",

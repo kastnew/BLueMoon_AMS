@@ -107,6 +107,9 @@ Tình huống đổi giá giữa kỳ ở đây dùng hóa đơn tháng 12 đã 
 | Cả hai khoản nằm trong dư nợ | 150.000 đ | 200.000 đ | Hai giao dịch xác nhận và hai biên lai. Đã thu **550.000 đ**, còn **48.500 đ** |
 | Tổng hai khoản vượt dư nợ | 300.000 đ | 300.000 đ | Một giao dịch 300.000 đ có biên lai. Yêu cầu còn lại bị từ chối theo dư nợ tại lần ghi. Đã thu **500.000 đ**, còn **98.500 đ** |
 
+4. **TC-17, trạng thái lúc chờ trên Web.** Giữ yêu cầu ghi thu từ trình duyệt khi đang nhập 300.000 đ trên hóa đơn DO-03. Kiểm tra thông báo “Đang xử lý khoản thu” hiện trên hộp thoại, nút xác nhận tạm khóa và bấm lại chỉ có một yêu cầu. Ghi 300.000 đ từ phiên thứ hai, sau đó để yêu cầu của trình duyệt tiếp tục. Hộp thoại hiển thị dư nợ mới 98.500 đ, tắt thông báo chờ và cho sửa số tiền. Nhập 98.500 đ rồi xác nhận. Biên lai mở và hóa đơn hết dư nợ.
+5. **TC-17, thanh toán đủ từ phiên khác.** Lặp lại bước giữ yêu cầu trên một hóa đơn còn dư nợ. Thanh toán đủ từ phiên thứ hai rồi để yêu cầu đang chờ tiếp tục. Hộp thoại báo hóa đơn đã thanh toán đủ, hiển thị dư nợ 0 đ và giữ nút xác nhận của hóa đơn ở trạng thái khóa.
+
 ### 2.3 Chốt sổ và thu bù
 
 1. **TC-19.** Mở số liệu trước chốt trên DI-14. Thử chốt khi còn chuyển khoản chờ và chưa xác nhận tiếp tục. Hệ thống từ chối và chưa tạo bản chốt.

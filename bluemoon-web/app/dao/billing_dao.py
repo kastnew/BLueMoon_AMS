@@ -107,8 +107,10 @@ def insert_invoice(
     )
 
 
-def find_invoice_by_id(conn: Any, invoice_id: int) -> dict[str, Any] | None:
-    return fetch_one(conn, "SELECT * FROM invoices WHERE id = ?", (invoice_id,))
+def find_invoice_by_id(conn: Any, invoice_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
+    # Dùng trong giao dịch ghi thu. SQLite khóa lượt ghi qua BEGIN IMMEDIATE.
+    lock = " FOR UPDATE" if for_update and isinstance(conn, MySQLConnectionAdapter) else ""
+    return fetch_one(conn, f"SELECT * FROM invoices WHERE id = ?{lock}", (invoice_id,))
 
 
 def update_invoice_paid(conn: Any, invoice_id: int, paid_amount: str, status: str) -> None:
