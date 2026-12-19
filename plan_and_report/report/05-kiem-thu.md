@@ -172,6 +172,28 @@ Mốc code `main@6067ecd`. PL-07, PL-08, PL-10, PL-11, PL-12 và PL-13 lần lư
 - **Trình duyệt Chrome:** Hai chế độ báo cáo tháng 11 khớp **2.450.000 đ**. Sau khi tải lại cùng kỳ bị lỗi mạng, nút xuất CSV tải lại bảng trước khi xuất khi kết nối trở lại. Hồ sơ hộ giữ từ khóa khi thử lại và hiển thị phù hợp cho BQT, thủ quỹ và cư dân.
 - Quy tắc chọn đơn giá khi phát hành thuộc PL-17. Ca đồng thời ghi thu và đối soát lặp thuộc PL-18/PL-24. HTTPS/TLS trên staging, phục hồi đủ chứng từ, số đo uptime và kiểm thử tải vẫn theo kế hoạch nghiệm thu.
 
+#### PL-14 · 19/12/2026
+
+Commit `21427cb` đã vào `main` qua PR #9 (`179b302`). Bộ hồi quy trên nền `179b302` xác minh đối tượng nhận ở hai hộ với các vai trò, mốc hiệu lực và thu hồi thông báo (TC-23), cùng tham số truy vấn ngày trên adapter MySQL. [Ca kiểm thử](../../bluemoon-web/tests/test_notification_regression.py)
+
+#### PL-15 và PL-16 · 18/12/2026
+
+Theo minh chứng Đức Anh ghi nhận tại `7394345` trên nhánh chờ duyệt.
+
+Chạy `python -m unittest discover -s tests -v` trên nhánh `work/ducanh/residence-import`, nền `3696a62`, với Windows, Python 3.14.7, SQLite tạm và MySQL 8.4.7 qua TLS trên localhost. Hai ca hồi quy API PL-15/PL-16 và ca đọc ngày Excel đều đạt. [Ca kiểm thử](../../bluemoon-web/tests/test_household_regression.py)
+
+Lượt chạy đầy đủ đạt **27/28**. Ca khôi phục bản sao SQLite của lịch sử đơn giá gặp `WinError 32` khi dọn tệp tạm trên Windows. Lượt chạy đầy đủ ở `3696a62` cũng gặp lỗi này. Chạy riêng ca khôi phục trên cả hai bản đều đạt.
+
+- **PL-15 · TC-07:** Từ chối các khoảng tạm trú/tạm vắng giao nhau, kể cả khoảng đã kết thúc sớm và hai yêu cầu cùng gửi. Kiểm tra ngày gia hạn, ngày kết thúc, bộ lọc và CCCD trùng. Nhật ký lưu ngày cũ, ngày mới và lý do trong cùng giao dịch với hồ sơ.
+- **PL-16 · TC-08:** CSV và XLSX cho cùng lỗi theo dòng. Xác nhận đọc lại dữ liệu, lưu dòng hợp lệ và ghi lịch sử. Lỗi ràng buộc ở dòng ghi thứ hai rollback dòng đầu và giữ nguyên số mục lịch sử, nhật ký nhập. Ngày trong ô Excel được kiểm tra với hai hệ ngày 1900 và 1904. [Hệ ngày trong Excel](https://support.microsoft.com/en-us/excel/date-systems-in-excel)
+
+#### PL-17 · 19/12/2026
+
+Chạy trên `work/nam/finance-core` từ mốc nền `179b302`, Python 3.12.9, SQLite và MySQL 8.4.7 qua TLS cục bộ. Ca MySQL dùng schema thử riêng cấu hình qua `BLUEMOON_TEST_BILLING_PERIOD_MYSQL_DATABASE`.
+
+- **PL-17, TC-12–14:** Khoản phí ngoài hiệu lực, ngừng hoạt động và quỹ tự nguyện được loại khỏi kỳ. Khi đơn giá tăng từ 7.000 lên 8.000 đ/m² giữa tháng 12, hóa đơn hộ H1201 dùng 7.000 đ/m² cho tháng 12 (**598.500 đ**) và 8.000 đ/m² cho tháng 1 (**684.000 đ**). Sau khi nộp 200.000 đ cho tháng 12, kỳ tháng 1 hiển thị phần nợ cũ **398.500 đ** riêng. Phát hành lại kỳ đã đủ hóa đơn trả 409 và giữ nguyên hóa đơn cùng đơn giá đã phát hành.
+- **Chrome và Uvicorn trên SQLite mẫu:** Xem trước và phát hành theo đơn giá đúng kỳ. Đổi kỳ hoặc khoản thu sau khi tính thử yêu cầu tính lại trước khi phát hành.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -245,7 +267,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
 | --- | --- | --- | --- |
 | BM-01 | Thống kê quỹ và xuất CSV sai kỳ | PL-04 và PL-12 đã tích hợp. Chrome và hồi quy TC-20 đạt, kể cả thử lại cùng kỳ sau lỗi mạng | Tiếp tục đối soát lịch sử ở PL-32 |
-| BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 đã tích hợp, TC-11 đạt trên SQLite/MySQL | PL-17 dùng giá có hiệu lực khi lập kỳ và chạy TC-12 |
+| BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 đã tích hợp. TC-12–14 đạt cho PL-17 trên nhánh làm việc | Duyệt và tích hợp PL-17 |
 | BM-03 | Giao dịch ghi sai khoản phí so với hóa đơn | PL-11 đã tích hợp. TC-16, TC-17 phần dữ liệu sai và TC-18 đạt | PL-18 kiểm thu đồng thời theo TC-17 và TC-27 |
 | BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |

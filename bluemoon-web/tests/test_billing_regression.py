@@ -1,4 +1,4 @@
-"""Hồi quy lịch sử đơn giá (TC-11) và ghi thu tại quầy (TC-16–18)."""
+"""Hồi quy lịch sử giá, lập kỳ và ghi thu (TC-11–14, TC-16–18)."""
 
 from __future__ import annotations
 
@@ -231,6 +231,107 @@ class FeePriceHistoryTest(BillingTestCase):
         self._assert_backfill()
         self._assert_price_history_and_snapshot()
         self._assert_atomic_scheduling()
+
+
+class BillingPeriodTest(BillingTestCase):
+    def _assert_billable_periods(self) -> None:
+        admin, _ = self._login()
+
+        def create_fee(name, start, end=None, fee_type="BAT_BUOC_DIEN_TICH"):
+            result = admin.post("/api/fee-categories", json={
+                "name": name, "type": fee_type, "unit_price": "7000.00", "start_date": start, "end_date": end,
+            })
+            self.assertEqual(result.status_code, 201, result.text)
+            return result.json()["fee_category"]["id"]
+
+        expired = create_fee("Phí hiệu lực tháng 11", "2026-11-01", "2026-11-30")
+        management = create_fee("Phí quản lý thử theo kỳ", "2026-12-01")
+        future = create_fee("Phí bắt đầu giữa tháng 1", "2027-01-10", "2027-01-20")
+        inactive = create_fee("Phí đã ngừng", "2026-11-01")
+        voluntary = create_fee("Quỹ thử theo kỳ", "2026-11-01", fee_type="TU_NGUYEN")
+        self.assertEqual(admin.delete(f"/api/fee-categories/{inactive}").status_code, 200)
+        fixtures = {expired, management, future, inactive, voluntary}
+
+        with patch.object(billing_service, "date", ScheduleDate):
+            response = admin.post(f"/api/fee-categories/{management}/prices", json={
+                "unit_price": "8000.00", "start_date": "2026-12-16",
+            })
+        self.assertEqual(response.status_code, 201, response.text)
+
+        def month_request(endpoint, month, fee="ALL"):
+            return admin.post(f"/api/billing/{endpoint}", json={"billing_month": month, "fee_category_id": fee})
+
+        # TC-12: lọc danh mục theo kỳ, gồm khoản bắt đầu giữa tháng.
+        for month, expected in (
+            ("2026-11", {expired}),
+            ("2026-12", {management}),
+            ("2027-01", {management, future}),
+        ):
+            response = month_request("preview", month)
+            self.assertEqual(response.status_code, 200, response.text)
+            fees = {item["fee_category_id"] for item in response.json()["items"]}
+            self.assertEqual(fees & fixtures, expected)
+
+        for invalid in (expired, future, inactive, voluntary):
+            response = month_request("issue", "2026-12", invalid)
+            self.assertEqual(response.status_code, 400, response.text)
+            self.assertEqual(response.json()["field"], "fee_category_id")
+        response = admin.get("/api/invoices?billing_month=2026-12&keyword=H1201")
+        self.assertEqual(response.json()["items"], [])
+
+        def quote(month):
+            response = month_request("preview", month, management)
+            self.assertEqual(response.status_code, 200, response.text)
+            return next(item for item in response.json()["items"] if item["household_code"] == "H1201")
+
+        december = quote("2026-12")
+        self.assertEqual((december["unit_price"], december["amount"]), ("7000.00", "598500.00"))
+        self.assertEqual(month_request("issue", "2026-12", management).status_code, 201)
+        self.assertEqual(month_request("issue", "2026-12", management).status_code, 409)
+
+        resident, _ = self._login("cudan1201")
+        december_invoice = resident.get("/api/invoices?billing_month=2026-12").json()["items"][0]
+        payment = admin.post("/api/payments/record", json={
+            "household_id": december_invoice["household_id"], "invoice_id": december_invoice["id"],
+            "fee_category_id": management, "amount": "200000.00", "method": "CASH",
+        })
+        self.assertEqual(payment.status_code, 201, payment.text)
+
+        january = quote("2027-01")
+        self.assertEqual(
+            (january["unit_price"], january["amount"], january["previous_debt"], january["total_payable"]),
+            ("8000.00", "684000.00", "398500.00", "1082500.00"),
+        )
+        self.assertEqual(month_request("issue", "2027-01", management).status_code, 201)
+
+        # TC-13/14: snapshot hai kỳ, nợ tham chiếu và biên lai của hộ.
+        response = resident.get("/api/invoices", params={
+            "from_month": "2026-12", "to_month": "2027-01", "fee_category_id": management,
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(len(response.json()["items"]), 2)
+        by_month = {item["billing_month"]: item for item in response.json()["items"]}
+        self.assertEqual(by_month["2026-12"]["id"], december_invoice["id"])
+        for month, expected in (
+            ("2026-12", ("85.50", "7000.00", "598500.00", "398500.00")),
+            ("2027-01", ("85.50", "8000.00", "684000.00", "684000.00")),
+        ):
+            item = by_month[month]
+            self.assertEqual(tuple(item[key] for key in ("area", "unit_price", "amount", "remaining_amount")), expected)
+        self.assertEqual(by_month["2027-01"]["previous_debt"], "398500.00")
+        paid = payment.json()["payment"]
+        response = resident.get(f"/api/payments/{paid['id']}/receipt")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["payment"]["receipt_code"], paid["receipt_code"])
+
+    def test_sqlite_billable_periods(self) -> None:
+        init_db()
+        self._assert_billable_periods()
+
+    def test_mysql_billable_periods(self) -> None:
+        self._use_mysql_test_schema("BLUEMOON_TEST_BILLING_PERIOD_MYSQL_DATABASE")
+        init_db()
+        self._assert_billable_periods()
 
 
 class CounterCollectionTest(BillingTestCase):

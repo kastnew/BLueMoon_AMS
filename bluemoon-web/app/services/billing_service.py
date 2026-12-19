@@ -305,22 +305,24 @@ def preview_monthly_billing(
     month_str = validate_billing_month(billing_month)
     year, month = int(month_str[:4]), int(month_str[5:7])
     max_day = _last_day_of_month(year, month)
+    first_day = date(year, month, 1).isoformat()
+    last_day = date(year, month, max_day).isoformat()
+    fee_id = None
+    if fee_category_id not in (None, "") and str(fee_category_id).upper() != "ALL":
+        try:
+            fee_id = int(str(fee_category_id))
+        except ValueError as exc:
+            raise ValidationError("Mã khoản thu không hợp lệ.", field="fee_category_id") from exc
 
     with db_session() as conn:
-        if str(fee_category_id).upper() == "ALL" or fee_category_id in (None, ""):
-            fees = conn.execute(
-                "SELECT * FROM fee_categories WHERE type = 'BAT_BUOC_DIEN_TICH' AND status = 'ACTIVE' ORDER BY id ASC"
-            ).fetchall()
-        else:
-            fee = conn.execute("SELECT * FROM fee_categories WHERE id = ?", (int(fee_category_id),)).fetchone()
-            if not fee or fee["status"] != "ACTIVE":
-                raise ValidationError("Khoản thu không tồn tại hoặc đã ngừng hiệu lực.", field="fee_category_id")
-            if fee["type"] != "BAT_BUOC_DIEN_TICH":
-                raise ValidationError("Chỉ lập kỳ tính phí tự động cho khoản phí bắt buộc theo diện tích.", field="fee_category_id")
-            fees = [fee]
-
+        fees = billing_dao.list_billable_fee_prices(conn, first_day, last_day, fee_id)
         if not fees:
-            raise ValidationError("Không có khoản phí bắt buộc nào đang hoạt động để tính phí.")
+            if fee_id is not None:
+                raise ValidationError(
+                    "Khoản thu được chọn không có đơn giá phí bắt buộc hiệu lực trong kỳ này.",
+                    field="fee_category_id",
+                )
+            raise ValidationError("Không có khoản phí bắt buộc nào có đơn giá hiệu lực trong kỳ này.")
 
         households = conn.execute(
             """

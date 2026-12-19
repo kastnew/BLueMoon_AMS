@@ -632,7 +632,7 @@ export async function renderBillingView(container, { user }) {
               <label>Khoản thu bắt buộc áp dụng</label>
               <select id="iss-fee">
                 <option value="ALL">Tất cả khoản phí bắt buộc đang hiệu lực</option>
-                ${feeRes.items.map((f) => `<option value="${f.id}">${escapeHtml(f.name)} (${formatVnd(f.unit_price)} đ/m²)</option>`).join("")}
+                ${feeRes.items.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")}
               </select>
             </div>
           </div>
@@ -650,17 +650,28 @@ export async function renderBillingView(container, { user }) {
     const previewBtn = document.getElementById("iss-preview-btn");
     const confirmBtn = document.getElementById("iss-confirm-btn");
     const areaEl = document.getElementById("iss-preview-area");
+    const monthInput = document.getElementById("iss-month");
+    const feeSelect = document.getElementById("iss-fee");
+    let latestPreview = null;
+
+    const clearPreview = () => {
+      latestPreview = null;
+      confirmBtn.disabled = true;
+      areaEl.textContent = "Kỳ hoặc khoản thu đã thay đổi. Vui lòng tính thử lại trước khi phát hành.";
+    };
+    monthInput.addEventListener("input", clearPreview);
+    feeSelect.addEventListener("change", clearPreview);
 
     previewBtn.onclick = async () => {
+      const request = { billing_month: monthInput.value, fee_category_id: feeSelect.value };
+      latestPreview = request;
       confirmBtn.disabled = true;
       try {
         const res = await apiRequest("/api/billing/preview", {
           method: "POST",
-          body: {
-            billing_month: document.getElementById("iss-month").value,
-            fee_category_id: document.getElementById("iss-fee").value,
-          },
+          body: request,
         });
+        if (latestPreview !== request) return;
         confirmBtn.disabled = res.count === 0;
         areaEl.innerHTML = `
           <div class="banner ${res.count > 0 ? "banner-success" : "banner-warning"}" style="margin-bottom:12px;">
@@ -707,24 +718,23 @@ export async function renderBillingView(container, { user }) {
           }
         `;
       } catch (err) {
+        if (latestPreview !== request) return;
         areaEl.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
       }
     };
 
     confirmBtn.onclick = async () => {
-      const month = document.getElementById("iss-month").value;
+      const request = latestPreview;
+      if (!request || confirmBtn.disabled) return;
       const ok = await openConfirm({
         title: "Xác nhận phát hành kỳ thu phí",
-        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(month)}</strong> và gửi thông báo tự động tới cư dân?`,
+        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(request.billing_month)}</strong> và gửi thông báo tự động tới cư dân?`,
       });
-      if (!ok) return;
+      if (!ok || latestPreview !== request) return;
       try {
         const res = await apiRequest("/api/billing/issue", {
           method: "POST",
-          body: {
-            billing_month: month,
-            fee_category_id: document.getElementById("iss-fee").value,
-          },
+          body: request,
         });
         showToast(res.message, "success");
         previewBtn.click();

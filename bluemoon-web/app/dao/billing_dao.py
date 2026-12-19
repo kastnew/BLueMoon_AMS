@@ -37,6 +37,34 @@ def list_fee_prices(conn: Any, fee_id: int) -> list[dict[str, Any]]:
     )
 
 
+def list_billable_fee_prices(
+    conn: Any, first_day: str, last_day: str, fee_id: int | None = None,
+) -> list[dict[str, Any]]:
+    fee_filter = " AND id = ?" if fee_id is not None else ""
+    params: list[str | int] = [first_day, first_day, last_day, first_day]
+    if fee_id is not None:
+        params.append(fee_id)
+    return fetch_all(
+        conn,
+        f"""
+        WITH eligible_fees AS (
+            SELECT id, name, due_day,
+                   CASE WHEN start_date > ? THEN start_date ELSE ? END AS price_date
+            FROM fee_categories
+            WHERE type = 'BAT_BUOC_DIEN_TICH' AND status = 'ACTIVE'
+              AND start_date <= ? AND (end_date IS NULL OR end_date >= ?){fee_filter}
+        )
+        SELECT f.id, f.name, f.due_day, p.unit_price
+        FROM eligible_fees f
+        JOIN fee_category_prices p ON p.fee_category_id = f.id
+         AND p.start_date <= f.price_date
+         AND (p.end_date IS NULL OR p.end_date >= f.price_date)
+        ORDER BY f.id
+        """,
+        params,
+    )
+
+
 def insert_fee_price(
     conn: Any, fee_id: int, unit_price: str, start_date: str, end_date: str | None,
 ) -> None:
