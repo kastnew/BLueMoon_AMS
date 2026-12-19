@@ -200,6 +200,12 @@ Bộ hồi quy tích hợp PL-17 và PL-18 đạt **34/34 ca** trên Python 3.12
 - **PL-18, TC-17:** Hai yêu cầu dùng hai kết nối độc lập với thời gian xử lý chồng lấn. Với dư nợ ban đầu 398.500 đ, hai lượt 150.000 và 200.000 đ đều thành công, còn **48.500 đ** và có hai biên lai. Hai lượt 300.000 đ chỉ tạo một biên lai, yêu cầu còn lại trả 400 với dư nợ mới **98.500 đ**. Nếu lượt đầu thanh toán đủ, lượt sau trả 409 với dư nợ **0 đ**. Ca ghi thu tại quầy đồng thời với xác nhận chuyển khoản cũng giữ đúng dư nợ. Khi giao dịch gặp lỗi trước commit, hóa đơn, giao dịch, nhật ký và thông báo đều được hoàn tác.
 - **Chrome và Uvicorn trên SQLite mẫu:** Pop-up chờ xuất hiện và nút xác nhận khóa trong lúc gửi. Khi phiên khác thu trước, hộp thoại hiển thị **98.500 đ** để thủ quỹ sửa số tiền rồi mở biên lai sau khi thu thành công. Khi phiên khác đã thanh toán đủ, giao diện hiển thị **0 đ** và khóa xác nhận của hóa đơn đó.
 - **TC-27:** Đạt phần kiểm thu đồng thời trên MySQL cục bộ. Bằng chứng HTTPS và phục hồi chứng từ trên môi trường bàn giao sẽ được ghi khi kiểm thử cấu hình đó.
+#### PL-23 · 19/12/2026
+
+Trên nền `de9eb1b`, chạy `python -m unittest discover -s tests -p test_backup_regression.py -v` với SQLite và MySQL 8.4.7 qua TLS cục bộ, dùng `mysqldump` 8.4.7. Gói B1 chứa dump và chứng từ của phiếu trước B1. Phiếu sau B1 và tệp ngoài danh sách tham chiếu không có trong gói. Phiên thứ hai ghi bảng `tickets` trong lúc tạo B1 hết thời gian chờ khóa. [Ca kiểm thử PL-23](../../bluemoon-web/tests/test_backup_regression.py)
+
+Ca xác minh từ chối gói thiếu chứng từ và gói có checksum thành viên sai. Ca thiếu chứng từ nguồn hoặc thiếu chương trình dump ghi `FAILED`. API SQLite tạo, kiểm tra và tải `.db` như trước. TC-25/27 được kiểm trong phạm vi tạo và xác minh gói. Phục hồi dữ liệu và chứng từ thuộc PL-30.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

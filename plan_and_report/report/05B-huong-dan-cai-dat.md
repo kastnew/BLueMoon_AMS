@@ -124,6 +124,14 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 | Tài khoản mẫu đã đổi hoặc DB có dữ liệu cũ | Khởi tạo bản demo bằng đường dẫn DB mới và giữ bản cũ để đối chiếu |
 | Phần MySQL chưa chạy đủ luồng | Dùng SQLite để chạy demo Web ở mốc này. Môi trường MySQL được kiểm chứng riêng theo TC-27 |
 
+### 5.1 Tạo và xác minh gói sao lưu MySQL
+
+Đặt MySQL Client 8.x chứa `mysqldump` trên `PATH` của máy chạy Web, hoặc đặt `BLUEMOON_MYSQLDUMP` trỏ đến chương trình đó. Tài khoản kết nối cần quyền đọc lược đồ, quyền `LOCK TABLES` trên bảng `tickets` và các quyền cần thiết cho `mysqldump` trên lược đồ sao lưu. Kết nối dump sử dụng cấu hình TLS của ứng dụng. [Quyền của mysqldump](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html)
+
+Khi tạo gói, hệ thống giữ khóa đọc bảng `tickets` trong lúc xuất snapshot InnoDB và chép chứng từ đã tham chiếu. Gói `.mysql.zip` chứa `database.sql`, `manifest.json` và chứng từ trong `attachments/`. Tệp `.sha256` bên cạnh gói dùng để xác minh trên máy chủ. Dùng nút **Kiểm tra** trước khi tải gói. Nếu dump lỗi hoặc thiếu chứng từ, nhật ký và danh sách sao lưu ghi trạng thái `FAILED`. [Khóa đọc MySQL](https://dev.mysql.com/doc/refman/8.4/en/lock-tables.html)
+
+Chức năng phục hồi gói MySQL cùng kho chứng từ được nghiệm thu ở PL-30. Trong PL-23, nút phục hồi chỉ dùng cho bản sao và môi trường SQLite.
+
 ## 6. Chạy lại bộ kiểm thử
 
 Trong CMD tại `bluemoon-web`, sau khi đã cài phụ thuộc, chạy.
@@ -136,6 +144,8 @@ set "BLUEMOON_DB_BACKEND=sqlite"
 Mỗi đợt ghi phiên bản mã, cấu hình, bộ dữ liệu và kết quả. Đối chiếu ca kiểm thử với [05A](05A-test-cases.md) và kết quả chuẩn của đợt này với [05 – Kiểm thử](05-kiem-thu.md).
 
 Để chạy thêm ca PL-02/PL-03 trên MySQL, thiết lập kết nối như §3.3 và đặt `BLUEMOON_TEST_MYSQL_DATABASE` thành tên một cơ sở dữ liệu **trống và dành riêng cho kiểm thử**, có tiền tố `bluemoon_test_`. Chạy cùng lệnh `unittest discover` ở trên, giữ `BLUEMOON_DB_BACKEND=sqlite` cho các ca SQLite. Ca MySQL chọn cơ sở dữ liệu thử riêng và để lại dữ liệu mẫu sau khi chạy.
+
+Với ca PL-23, cấu hình `mysqldump` như §5.1 và đặt `BLUEMOON_TEST_BACKUP_MYSQL_DATABASE` thành một schema thử trống riêng có tiền tố `bluemoon_test_`. Chạy `python -m unittest discover -s tests -p test_backup_regression.py -v`.
 
 ## 7. Tài liệu tham khảo
 

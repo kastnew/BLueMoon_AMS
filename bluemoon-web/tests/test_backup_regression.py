@@ -1,0 +1,148 @@
+"""PL-23: kiểm thử gói sao lưu MySQL và luồng SQLite hiện có."""
+
+import base64
+import hashlib
+import io
+import json
+import os
+import tempfile
+import unittest
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+from pymysql import OperationalError
+from starlette.testclient import TestClient
+
+from app.db.database import db_session
+from app.main import app
+from app.services import mysql_backup
+
+
+class BackupRegressionTest(unittest.TestCase):
+    def _login(self, client, user):
+        response = client.post("/api/auth/login", json={"username": user, "password": "BlueMoon@2026"})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def _setup_backend(self, backend, database=""):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.uploads, self.backups = root / "uploads", root / "backups"
+        environment = patch.dict(os.environ, {
+            "BLUEMOON_DB_BACKEND": backend, "BLUEMOON_MYSQL_DATABASE": database,
+            "BLUEMOON_DB_PATH": str(root / "test.db"), "BLUEMOON_UPLOAD_DIR": str(self.uploads),
+            "BLUEMOON_BACKUP_DIR": str(self.backups), "BLUEMOON_SECRET_KEY": "test-backup-regression",
+            "BLUEMOON_DISABLE_SCHEDULER": "1",
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
+        if backend == "mysql":
+            with db_session() as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()",
+                ).fetchone()[0], 0)
+
+    def test_sqlite_backup_and_verify(self):
+        self._setup_backend("sqlite")
+        with TestClient(app) as admin:
+            self._login(admin, "admin_bqt")
+            response = admin.post("/api/backups", json={"type": "MANUAL"})
+            self.assertEqual(response.status_code, 201, response.text)
+            backup = response.json()["backup"]
+            self.assertTrue(backup["file_name"].endswith(".db"))
+            self.assertEqual(admin.post(f"/api/backups/{backup['id']}/verify").json()["backup"]["status"], "VERIFIED")
+            download = admin.get(f"/api/backups/{backup['id']}/download")
+            self.assertTrue(download.content.startswith(b"SQLite format 3\0"))
+
+    def _write_ticket_attachment(self, maker, title, content):
+        response = maker.post("/api/tickets", json={
+            "type": "KHAC", "title": title, "content": "Chứng từ kiểm thử PL-23", "attachment_name": "phieu.pdf",
+            "attachment_data_b64": base64.b64encode(content).decode("ascii"),
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["ticket"]
+
+    def _verify_rejects_damage(self, admin, backup, normal_contents, member):
+        path = self.backups / backup["file_name"]
+        for defect in ("missing", "checksum"):
+            with self.subTest(defect=defect):
+                with zipfile.ZipFile(path, "w") as edited:
+                    for name, content in normal_contents.items():
+                        if name == member and defect == "missing":
+                            continue
+                        edited.writestr(name, b"changed" if name == member else content)
+                # Keep the outer checksum valid so verification must inspect the manifest.
+                path.with_suffix(path.suffix + ".sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest(), encoding="ascii")
+                result = admin.post(f"/api/backups/{backup['id']}/verify")
+                self.assertEqual(result.json()["backup"]["status"], "CORRUPTED")
+                self.assertEqual(admin.get(f"/api/backups/{backup['id']}/download").status_code, 400)
+
+    def test_mysql_package_and_failure_status(self):
+        database = os.environ.get("BLUEMOON_TEST_BACKUP_MYSQL_DATABASE")
+        if not database:
+            self.skipTest("Cần schema MySQL thử trống BLUEMOON_TEST_BACKUP_MYSQL_DATABASE.")
+        self.assertTrue(database.startswith("bluemoon_test_"))
+        self._setup_backend("mysql", database)
+        with TestClient(app) as admin, TestClient(app) as maker:
+            self._login(admin, "admin_bqt")
+            self._login(maker, "cudan1201")
+            document = b"%PDF-1.4\nBEFORE B1"
+            ticket = self._write_ticket_attachment(maker, "PL23-before-B1", document)
+            (self.uploads / "orphan.pdf").write_bytes(b"unreferenced")
+            member = "attachments/" + ticket["attachment_path"]
+            dump = mysql_backup._dump_mysql
+
+            def competing_write():
+                with db_session() as conn:
+                    conn.execute("SET SESSION lock_wait_timeout = 1")
+                    conn.execute("UPDATE tickets SET attachment_path = NULL WHERE id = ?", (ticket["id"],))
+
+            def dump_while_checking_lock(path):
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    job = executor.submit(competing_write)
+                    with self.assertRaises(OperationalError) as blocked:
+                        job.result(timeout=8)
+                    self.assertEqual(blocked.exception.args[0], 1205)
+                dump(path)
+
+            with patch.object(mysql_backup, "_dump_mysql", side_effect=dump_while_checking_lock):
+                response = admin.post("/api/backups", json={"type": "MANUAL"})
+            self.assertEqual(response.status_code, 201, response.text)
+            backup = response.json()["backup"]
+            self.assertEqual(backup["status"], "VERIFIED")
+            self._write_ticket_attachment(maker, "PL23-after-B1", b"%PDF-1.4\nAFTER B1")
+            self.assertEqual(admin.post(f"/api/backups/{backup['id']}/verify").json()["backup"]["status"], "VERIFIED")
+            downloaded = admin.get(f"/api/backups/{backup['id']}/download")
+            self.assertEqual(downloaded.status_code, 200, downloaded.text if downloaded.status_code != 200 else "")
+            with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+                self.assertEqual(set(archive.namelist()), {"manifest.json", "database.sql", member})
+                contents = {name: archive.read(name) for name in archive.namelist()}
+            manifest = json.loads(contents["manifest.json"])
+            self.assertEqual(manifest["backend"], "mysql")
+            self.assertEqual(contents[member], document)
+            self.assertEqual(manifest["sha256"][member], hashlib.sha256(document).hexdigest())
+            self.assertIn(b"PL23-before-B1", contents["database.sql"])
+            self.assertIn(ticket["attachment_path"].encode("ascii"), contents["database.sql"])
+            self.assertNotIn(b"PL23-after-B1", contents["database.sql"])
+            self.assertEqual(admin.post(f"/api/backups/{backup['id']}/restore").status_code, 400)
+            self._verify_rejects_damage(admin, backup, contents, member)
+
+            (self.uploads / ticket["attachment_path"]).unlink()
+            missing = admin.post("/api/backups", json={"type": "MANUAL"})
+            self.assertEqual(missing.status_code, 500, missing.text)
+            self.assertEqual(missing.json()["backup"]["status"], "FAILED")
+
+            with patch.dict(os.environ, {"BLUEMOON_MYSQLDUMP": str(self.backups / "missing-dump.exe")}):
+                failure = admin.post("/api/backups", json={"type": "MANUAL"})
+            self.assertEqual(failure.status_code, 500, failure.text)
+            failed = failure.json()["backup"]
+            self.assertEqual(failed["status"], "FAILED")
+            self.assertFalse((self.backups / failed["file_name"]).exists())
+            self.assertEqual(admin.get("/api/backups").json()["items"][0]["status"], "FAILED")
+            with db_session() as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM audit_logs WHERE action = 'DB_BACKUP_FAIL' AND target = ?",
+                    (f"backup:{failed['file_name']}",),
+                ).fetchone()[0], 1)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from starlette.requests import Request
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
@@ -46,7 +47,12 @@ async def api_list_backups(request: Request) -> JSONResponse:
 async def api_create_backup(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
-    b = system_service.create_backup(user, data.get("type") or "MANUAL")
+    b = await run_in_threadpool(system_service.create_backup, user, data.get("type") or "MANUAL")
+    if b["status"] == "FAILED":
+        return JSONResponse({
+            "error": "Không tạo được gói sao lưu MySQL. Kiểm tra nhật ký và cấu hình sao lưu.",
+            "code": "BACKUP_FAILED", "backup": b,
+        }, status_code=500)
     return JSONResponse({"backup": b, "message": f"Đã tạo bản sao lưu {b['file_name']} ({b['status']})."}, status_code=201)
 
 
@@ -54,7 +60,7 @@ async def api_create_backup(request: Request) -> JSONResponse:
 async def api_verify_backup(request: Request) -> JSONResponse:
     user = get_current_user(request)
     bid = int(request.path_params["id"])
-    b = system_service.verify_backup(user, bid)
+    b = await run_in_threadpool(system_service.verify_backup, user, bid)
     return JSONResponse({"backup": b, "message": f"Kết quả kiểm tra toàn vẹn: {b['status']}."})
 
 
@@ -70,7 +76,7 @@ async def api_restore_backup(request: Request) -> JSONResponse:
 async def api_download_backup(request: Request) -> FileResponse:
     user = get_current_user(request)
     bid = int(request.path_params["id"])
-    fp = system_service.get_backup_file_path(user, bid)
+    fp = await run_in_threadpool(system_service.get_backup_file_path, user, bid)
     return FileResponse(path=str(fp), filename=fp.name, media_type="application/octet-stream")
 
 
