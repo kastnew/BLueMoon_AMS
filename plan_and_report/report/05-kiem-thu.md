@@ -248,6 +248,17 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
   - **Trạng thái rỗng có lọc:** nhập `KHONGTONGTAI999` hiển thị `[data-empty-state="households"][data-filtered="true"]` và nút `Xóa bộ lọc`; nhấn `Xóa bộ lọc` khôi phục 15 hộ.
   - **Giữ từ khóa/bộ lọc khi lỗi mạng và thử lại:** đặt `#hh-search = H12` và `#hh-status = ACTIVE`, dừng máy chủ và nhấn `Enter` để tải lại → hiển thị `[data-error-type="network"]` kèm `#hh-retry-btn`, giữ nguyên `H12` và `ACTIVE`; bật lại máy chủ và nhấn `Thử lại` → tải lại đúng 3 hộ (`H1201`, `H1202`, `H1205`). Các tab `Căn hộ` và `Tạm trú / Tạm vắng` tải ổn định.
 
+#### Kiểm thử PL-19 theo TC-11–14 (19/12/2026 · nhánh `work/ngan/ui-billing` trên nền `59c7257`, SQLite demo)
+
+- **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **27/28 ca không bỏ qua** (6 ca MySQL bỏ qua do chưa đặt biến schema thử). Ca `test_restore_sqlite_backup_created_before_price_history` gặp `WinError 32` khi dọn tệp tạm trong lượt chạy gộp trên Windows (đã ghi nhận tương tự ở PL-15/16); chạy riêng ca đó đạt **1/1** (`0.854s`).
+- **Kiểm tra hợp đồng API & thành phần UI (`verify_pl19_api.py`, SQLite tạm):**
+  - Tạo khoản thu mới `Phí bảo trì 2027` (`5.000 đ/m²`, hiệu lực từ `01/02/2027`) trả 201; lên lịch đổi giá `Phí quản lý chung cư` từ `7.000` → `8.000 đ/m²` từ `25/12/2026` lưu đủ 2 mốc (`01/01–24/12/2026` và từ `25/12/2026`).
+  - Xem trước/phát hành `12/2026`: loại `Phí bảo trì 2027`, H1201 dùng `7.000 đ/m²` (**598.500 đ**, phát hành 30 HĐ, xem trước lại trả `count=0`, `skipped_existing=30`).
+  - Xem trước/phát hành `01/2027`: H1201 dùng `8.000 đ/m²` (**684.000 đ**, phát hành 30 HĐ); xem trước `02/2027` đã bao gồm `Phí bảo trì 2027` (`5.000 đ/m²`, **427.500 đ**).
+  - Bảng hóa đơn của BQT và cư dân (`cudan1201`) cùng giữ snapshot `12/2026 = 7.000 / 598.500`, `01/2027 = 8.000 / 684.000`; thủ quỹ (`thuquy`) đọc được lịch sử giá (200) và bị chặn khi lên lịch giá (403).
+  - Tệp tĩnh `/static/js/views/billing.js` phục vụ đầy đủ thành phần UI PL-19 (`openFeePricesModal`, `iss-included-fees-table`, `iss-excluded-fees-box`, `iss-result-banner`, cột `Đơn giá (đ/m²)`).
+- **Giới hạn kiểm thử trình duyệt:** subagent trình duyệt tự động chạm giới hạn quota (HTTP 429) nên chưa chụp/bấm thao tác trực tiếp bằng browser tool; máy chủ thử đang mở tại `http://127.0.0.1:8019` để người dùng kiểm tra giao diện thủ công khi duyệt PR.
+
 #### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
 
 - **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).

@@ -2,7 +2,7 @@
  * Màn hình Quản lý Thu phí, Thu nhanh <= 3 bước, Đối soát, Lập kỳ, Chốt sổ & Danh mục (UC010 - UC015)
  */
 
-import { apiRequest, buildQuery, downloadFile } from "../api.js";
+import { apiRequest, buildQuery, downloadFile, isNetworkError } from "../api.js";
 import {
   clearFormErrors,
   closeModal,
@@ -21,6 +21,75 @@ import {
   showFormError,
   showToast,
 } from "../utils.js";
+
+function getLocalTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getNextDayIso(dateStr) {
+  const parts = String(dateStr || getLocalTodayIso()).slice(0, 10).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return getLocalTodayIso();
+  const dt = new Date(parts[0], parts[1] - 1, parts[2] + 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function getMonthBounds(monthStr) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(monthStr || ""))) return null;
+  const year = Number(monthStr.slice(0, 4));
+  const month = Number(monthStr.slice(5, 7));
+  const maxDay = new Date(year, month, 0).getDate();
+  return {
+    firstDay: `${monthStr}-01`,
+    lastDay: `${monthStr}-${String(maxDay).padStart(2, "0")}`,
+  };
+}
+
+function resolveFeePriceForMonth(fc, prices, monthStr) {
+  const bounds = getMonthBounds(monthStr);
+  if (!bounds) {
+    return { eligible: false, reason: "Kỳ thu không hợp lệ." };
+  }
+  if (fc.status !== "ACTIVE") {
+    return { eligible: false, reason: "Khoản thu đã ngừng hiệu lực." };
+  }
+  if (fc.start_date && fc.start_date > bounds.lastDay) {
+    return {
+      eligible: false,
+      reason: `Chưa đến ngày hiệu lực (bắt đầu ${formatDate(fc.start_date)}).`,
+    };
+  }
+  if (fc.end_date && fc.end_date < bounds.firstDay) {
+    return {
+      eligible: false,
+      reason: `Đã hết hiệu lực (kết thúc ${formatDate(fc.end_date)}).`,
+    };
+  }
+  const priceDate = fc.start_date && fc.start_date > bounds.firstDay ? fc.start_date : bounds.firstDay;
+  const matched = (prices || []).find(
+    (p) => p.start_date <= priceDate && (!p.end_date || p.end_date >= priceDate)
+  );
+  if (!matched) {
+    return {
+      eligible: false,
+      reason: `Chưa có mốc đơn giá hiệu lực cho ngày ${formatDate(priceDate)}.`,
+    };
+  }
+  return { eligible: true, priceDate, price: matched };
+}
+
+function renderPricePeriodStatusBadge(price, todayIso) {
+  if (price.end_date && price.end_date < todayIso) {
+    return `<span class="badge badge-neutral">Đã kết thúc</span>`;
+  }
+  if (price.start_date > todayIso) {
+    return `<span class="badge badge-info">Đã lên lịch</span>`;
+  }
+  return `<span class="badge badge-success">Đang áp dụng</span>`;
+}
 
 export async function renderBillingView(container, { user }) {
   if (user.role === "CU_DAN") {
@@ -365,6 +434,7 @@ export async function renderBillingView(container, { user }) {
                 <th>Hộ / Căn hộ</th>
                 <th>Khoản thu</th>
                 <th class="num">DT (m²)</th>
+                <th class="num">Đơn giá (đ/m²)</th>
                 <th class="num">Phí kỳ này (đ)</th>
                 <th class="num">Nợ trước (đ)</th>
                 <th class="num">Đã nộp (đ)</th>
@@ -397,6 +467,7 @@ export async function renderBillingView(container, { user }) {
             <td><strong>${escapeHtml(i.household_code)}</strong> (Căn ${escapeHtml(i.apartment_number)})</td>
             <td>${escapeHtml(i.fee_name)}</td>
             <td class="num">${formatArea(i.area)}</td>
+            <td class="num">${formatVnd(i.unit_price)}</td>
             <td class="num">${formatVnd(i.amount)}</td>
             <td class="num">${formatVnd(i.previous_debt)}</td>
             <td class="num text-success">${formatVnd(i.paid_amount)}</td>
@@ -406,7 +477,7 @@ export async function renderBillingView(container, { user }) {
           </tr>`
             )
             .join("")
-        : `<tr><td colspan="10" class="empty-state">Không có khoản phải thu phù hợp.</td></tr>`;
+        : `<tr><td colspan="11" class="empty-state">Không có khoản phải thu phù hợp.</td></tr>`;
 
       renderPagination(document.getElementById("inv-pagination"), {
         page: res.page,
@@ -633,27 +704,59 @@ export async function renderBillingView(container, { user }) {
 
   // --- TAB 4: LẬP KỲ & TÍNH PHÍ TỰ ĐỘNG (UC011) ---
   async function renderIssueBillingTab() {
-    const feeRes = await apiRequest("/api/fee-categories?type=BAT_BUOC_DIEN_TICH&status=ACTIVE");
-    const defaultMonth = new Date().toISOString().slice(0, 7);
+    tabBody.innerHTML = `<div class="card"><div class="empty-state">Đang tải danh mục khoản thu và mốc giá...</div></div>`;
+    let allMandatoryFees = [];
+    const priceMap = new Map();
+    try {
+      const feeRes = await apiRequest("/api/fee-categories?type=BAT_BUOC_DIEN_TICH");
+      allMandatoryFees = feeRes.items || [];
+      await Promise.all(
+        allMandatoryFees.map(async (f) => {
+          try {
+            const pr = await apiRequest(`/api/fee-categories/${f.id}/prices`);
+            priceMap.set(f.id, pr.items || []);
+          } catch (err) {
+            if (err && err.status === 401) throw err;
+            priceMap.set(f.id, []);
+          }
+        })
+      );
+    } catch (err) {
+      if (err && err.status === 401) return;
+      tabBody.innerHTML = `
+        <div class="banner banner-danger" role="alert" data-error-type="${isNetworkError(err) ? "network" : "request"}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+            <span>${escapeHtml(err?.message || "Không thể tải danh mục khoản thu bắt buộc.")}</span>
+            <button type="button" class="btn btn-outline btn-sm" id="iss-init-retry-btn">Thử lại</button>
+          </div>
+        </div>
+      `;
+      const retryBtn = document.getElementById("iss-init-retry-btn");
+      if (retryBtn) retryBtn.onclick = renderIssueBillingTab;
+      return;
+    }
+
+    const activeFees = allMandatoryFees.filter((f) => f.status === "ACTIVE");
+    const defaultMonth = getLocalTodayIso().slice(0, 7);
     tabBody.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
             <h3 class="card-title">Lập kỳ &amp; Tính phí tự động toàn tòa nhà (UC011)</h3>
-            <p class="card-subtitle">Công thức: Phí kỳ này = Diện tích (m²) × Đơn giá (VNĐ/m²); Nợ kỳ trước được hiển thị tách biệt để kiểm soát</p>
+            <p class="card-subtitle">Công thức: Phí kỳ này = Diện tích (m²) × Đơn giá hiệu lực (VNĐ/m²). Giá đổi giữa tháng áp dụng từ kỳ kế tiếp; hóa đơn đã lập giữ nguyên snapshot.</p>
           </div>
         </div>
         <div class="toolbar">
           <div class="toolbar-filters">
             <div class="form-group">
-              <label>Tháng lập kỳ <span class="req">*</span></label>
+              <label for="iss-month">Tháng lập kỳ <span class="req">*</span></label>
               <input type="month" id="iss-month" value="${defaultMonth}" />
             </div>
             <div class="form-group" style="min-width:260px;">
-              <label>Khoản thu bắt buộc áp dụng</label>
+              <label for="iss-fee">Khoản thu bắt buộc áp dụng</label>
               <select id="iss-fee">
-                <option value="ALL">Tất cả khoản phí bắt buộc đang hiệu lực</option>
-                ${feeRes.items.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")}
+                <option value="ALL">Tất cả khoản phí bắt buộc hiệu lực trong kỳ</option>
+                ${activeFees.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")}
               </select>
             </div>
           </div>
@@ -662,6 +765,8 @@ export async function renderBillingView(container, { user }) {
             <button type="button" class="btn btn-primary" id="iss-confirm-btn" disabled>Phát hành hóa đơn &amp; Gửi thông báo</button>
           </div>
         </div>
+        <div id="iss-result-banner" class="banner banner-success" style="margin-bottom:12px;" hidden></div>
+        <div id="iss-eligibility-box" style="margin-bottom:14px;"></div>
         <div id="iss-preview-area">
           <div class="banner banner-info">Chọn kỳ tháng và nhấn <strong>Tính thử &amp; Xem trước</strong> để kiểm tra bảng tính phí trước khi phát hành.</div>
         </div>
@@ -670,23 +775,92 @@ export async function renderBillingView(container, { user }) {
 
     const previewBtn = document.getElementById("iss-preview-btn");
     const confirmBtn = document.getElementById("iss-confirm-btn");
+    const resultBannerEl = document.getElementById("iss-result-banner");
+    const eligibilityEl = document.getElementById("iss-eligibility-box");
     const areaEl = document.getElementById("iss-preview-area");
     const monthInput = document.getElementById("iss-month");
     const feeSelect = document.getElementById("iss-fee");
     let latestPreview = null;
 
+    function renderEligibilityBox() {
+      const month = monthInput.value;
+      const periodText = formatBillingMonth(month);
+      const included = [];
+      const excluded = [];
+      allMandatoryFees.forEach((fc) => {
+        const evalRes = resolveFeePriceForMonth(fc, priceMap.get(fc.id) || [], month);
+        if (evalRes.eligible) included.push({ fc, ...evalRes });
+        else excluded.push({ fc, ...evalRes });
+      });
+
+      const includedHtml = included.length
+        ? `<div class="table-wrap" style="margin-bottom:10px;">
+            <table id="iss-included-fees-table">
+              <thead>
+                <tr>
+                  <th>Khoản thu áp dụng kỳ ${escapeHtml(periodText)}</th>
+                  <th class="num">Đơn giá hiệu lực (đ/m²)</th>
+                  <th>Mốc giá áp dụng</th>
+                  <th>Hiệu lực khoản thu</th>
+                  <th class="num">HĐ đã lập (tất cả kỳ)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${included
+                  .map(
+                    ({ fc, price, priceDate }) => `<tr>
+                      <td class="fw-600">${escapeHtml(fc.name)}</td>
+                      <td class="num text-success fw-700">${formatVnd(price.unit_price)}</td>
+                      <td>${formatDate(price.start_date)} ${price.end_date ? `→ ${formatDate(price.end_date)}` : "→ Không thời hạn"} <span class="muted">(lấy tại ${formatDate(priceDate)})</span></td>
+                      <td>${formatDate(fc.start_date)} ${fc.end_date ? `→ ${formatDate(fc.end_date)}` : "→ Không thời hạn"}</td>
+                      <td class="num">${fc.invoice_count ?? 0}</td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>`
+        : `<div class="banner banner-warning" style="margin-bottom:10px;">Không có khoản phí bắt buộc nào có đơn giá hiệu lực cho kỳ <strong>${escapeHtml(periodText)}</strong>.</div>`;
+
+      const excludedHtml = excluded.length
+        ? `<div class="banner banner-warning" id="iss-excluded-fees-box">
+            <strong>Khoản thu bị loại khỏi kỳ ${escapeHtml(periodText)} (${excluded.length}):</strong>
+            <ul style="margin:6px 0 0 18px;padding:0;">
+              ${excluded
+                .map(
+                  ({ fc, reason }) =>
+                    `<li><strong>${escapeHtml(fc.name)}</strong>: ${escapeHtml(reason)}</li>`
+                )
+                .join("")}
+            </ul>
+          </div>`
+        : `<div class="muted" style="font-size:12.5px;">Tất cả khoản phí bắt buộc đều nằm trong thời gian hiệu lực của kỳ ${escapeHtml(periodText)}.</div>`;
+
+      eligibilityEl.innerHTML = includedHtml + excludedHtml;
+    }
+
     const clearPreview = () => {
       latestPreview = null;
       confirmBtn.disabled = true;
-      areaEl.textContent = "Kỳ hoặc khoản thu đã thay đổi. Vui lòng tính thử lại trước khi phát hành.";
+      resultBannerEl.hidden = true;
+      renderEligibilityBox();
+      areaEl.innerHTML = `<div class="banner banner-info">Kỳ hoặc khoản thu đã thay đổi. Vui lòng nhấn <strong>Tính thử &amp; Xem trước</strong> trước khi phát hành.</div>`;
     };
     monthInput.addEventListener("input", clearPreview);
-    feeSelect.addEventListener("change", clearPreview);
+    monthInput.addEventListener("change", clearPreview);
+    feeSelect.addEventListener("change", () => {
+      latestPreview = null;
+      confirmBtn.disabled = true;
+      resultBannerEl.hidden = true;
+      areaEl.innerHTML = `<div class="banner banner-info">Khoản thu đã thay đổi. Vui lòng nhấn <strong>Tính thử &amp; Xem trước</strong> trước khi phát hành.</div>`;
+    });
+    renderEligibilityBox();
 
     previewBtn.onclick = async () => {
       const request = { billing_month: monthInput.value, fee_category_id: feeSelect.value };
       latestPreview = request;
       confirmBtn.disabled = true;
+      areaEl.innerHTML = `<div class="empty-state">Đang tính thử phí cho kỳ ${escapeHtml(formatBillingMonth(request.billing_month))}...</div>`;
       try {
         const res = await apiRequest("/api/billing/preview", {
           method: "POST",
@@ -694,12 +868,27 @@ export async function renderBillingView(container, { user }) {
         });
         if (latestPreview !== request) return;
         confirmBtn.disabled = res.count === 0;
+        const alreadyIssuedFull = res.count === 0 && res.skipped_existing > 0;
+        const appliedPricesMap = new Map();
+        (res.items || []).forEach((it) => {
+          if (!appliedPricesMap.has(it.fee_category_id)) {
+            appliedPricesMap.set(it.fee_category_id, `${it.fee_name}: ${formatVnd(it.unit_price)} đ/m²`);
+          }
+        });
+        const appliedSummary = appliedPricesMap.size
+          ? `<div style="margin-top:4px;font-size:12.5px;">Đơn giá hiệu lực áp dụng: <strong>${Array.from(appliedPricesMap.values()).map(escapeHtml).join(" • ")}</strong></div>`
+          : "";
         areaEl.innerHTML = `
-          <div class="banner ${res.count > 0 ? "banner-success" : "banner-warning"}" style="margin-bottom:12px;">
-            Kỳ <strong>${escapeHtml(res.billing_month)}</strong>: Sẽ phát hành <strong>${res.count}</strong> hóa đơn mới
-            (Bỏ qua ${res.skipped_existing} hóa đơn đã tồn tại).
-            • Tổng phí kỳ mới: <strong>${formatVnd(res.total_current)} đ</strong>
-            • Tổng nợ kỳ trước: <strong class="text-danger">${formatVnd(res.total_previous_debt)} đ</strong>
+          <div class="banner ${res.count > 0 ? "banner-success" : "banner-warning"}" id="iss-preview-banner" style="margin-bottom:12px;">
+            ${
+              alreadyIssuedFull
+                ? `Kỳ <strong>${escapeHtml(formatBillingMonth(res.billing_month))}</strong> đã được phát hành đầy đủ cho các hộ hoạt động (bỏ qua <strong>${res.skipped_existing}</strong> hóa đơn đã lập — không sinh trùng).`
+                : `Kỳ <strong>${escapeHtml(formatBillingMonth(res.billing_month))}</strong>: Sẽ phát hành <strong>${res.count}</strong> hóa đơn mới
+                   (Bỏ qua <strong>${res.skipped_existing}</strong> hóa đơn đã lập).
+                   • Tổng phí kỳ mới: <strong>${formatVnd(res.total_current)} đ</strong>
+                   • Tổng nợ kỳ trước: <strong class="text-danger">${formatVnd(res.total_previous_debt)} đ</strong>`
+            }
+            ${appliedSummary}
           </div>
           ${
             res.items.length
@@ -740,7 +929,8 @@ export async function renderBillingView(container, { user }) {
         `;
       } catch (err) {
         if (latestPreview !== request) return;
-        areaEl.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+        if (err && err.status === 401) return;
+        areaEl.innerHTML = `<div class="banner banner-danger" id="iss-preview-error" role="alert">${escapeHtml(err.message)}</div>`;
       }
     };
 
@@ -749,17 +939,29 @@ export async function renderBillingView(container, { user }) {
       if (!request || confirmBtn.disabled) return;
       const ok = await openConfirm({
         title: "Xác nhận phát hành kỳ thu phí",
-        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(request.billing_month)}</strong> và gửi thông báo tự động tới cư dân?`,
+        message: `Phát hành toàn bộ hóa đơn xem trước cho kỳ <strong>${escapeHtml(formatBillingMonth(request.billing_month))}</strong> và gửi thông báo tự động tới cư dân?`,
       });
       if (!ok || latestPreview !== request) return;
+      confirmBtn.disabled = true;
       try {
         const res = await apiRequest("/api/billing/issue", {
           method: "POST",
           body: request,
         });
         showToast(res.message, "success");
-        previewBtn.click();
+        resultBannerEl.innerHTML = `<strong>Kết quả phát hành kỳ ${escapeHtml(formatBillingMonth(res.billing_month))}:</strong> Đã phát hành <strong>${res.issued_count}</strong> hóa đơn • Tổng phí kỳ mới: <strong>${formatVnd(res.total_current)} đ</strong> • Nợ kỳ trước tham chiếu: <strong>${formatVnd(res.total_previous_debt)} đ</strong>.`;
+        resultBannerEl.hidden = false;
+        try {
+          const refreshed = await apiRequest("/api/fee-categories?type=BAT_BUOC_DIEN_TICH");
+          allMandatoryFees = refreshed.items || allMandatoryFees;
+          renderEligibilityBox();
+        } catch {
+          // keep existing summary
+        }
+        await previewBtn.onclick();
       } catch (err) {
+        if (err && err.status === 401) return;
+        confirmBtn.disabled = false;
         showToast(err.message, "error");
       }
     };
@@ -909,13 +1111,32 @@ export async function renderBillingView(container, { user }) {
 
   // --- TAB 6: DANH MỤC KHOẢN THU (UC010) ---
   async function renderCategoriesTab() {
-    const res = await apiRequest("/api/fee-categories");
+    tabBody.innerHTML = `<div class="card"><div class="empty-state">Đang tải danh mục khoản thu...</div></div>`;
+    let res;
+    try {
+      res = await apiRequest("/api/fee-categories");
+    } catch (err) {
+      if (err && err.status === 401) return;
+      tabBody.innerHTML = `
+        <div class="banner banner-danger" role="alert" data-error-type="${isNetworkError(err) ? "network" : "request"}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+            <span>${escapeHtml(err?.message || "Không thể tải danh mục khoản thu.")}</span>
+            <button type="button" class="btn btn-outline btn-sm" id="fc-retry-btn">Thử lại</button>
+          </div>
+        </div>
+      `;
+      const retryBtn = document.getElementById("fc-retry-btn");
+      if (retryBtn) retryBtn.onclick = renderCategoriesTab;
+      return;
+    }
+
+    const fcById = new Map((res.items || []).map((fc) => [String(fc.id), fc]));
     tabBody.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
             <h3 class="card-title">Danh mục Khoản thu (Bắt buộc theo m² &amp; Đóng góp tự nguyện)</h3>
-            <p class="card-subtitle">Tham chiếu đề bài: Phí dịch vụ 2.500–16.500 đ/m², Phí quản lý từ 7.000 đ/m²</p>
+            <p class="card-subtitle">Tham chiếu đề bài: Phí dịch vụ 2.500–16.500 đ/m², Phí quản lý từ 7.000 đ/m². Xem mốc giá theo thời gian và lên lịch giá mới cho phí bắt buộc.</p>
           </div>
           ${isAdmin ? `<button type="button" class="btn btn-primary" id="fc-add-btn">+ Thêm khoản thu mới</button>` : ""}
         </div>
@@ -925,9 +1146,10 @@ export async function renderBillingView(container, { user }) {
               <tr>
                 <th>Tên khoản thu / Quỹ vận động</th>
                 <th>Loại khoản thu</th>
-                <th class="num">Đơn giá (đ/m²)</th>
+                <th class="num">Đơn giá gốc (đ/m²)</th>
                 <th>Hiệu lực</th>
                 <th class="num">Ngày hạn</th>
+                <th class="num">HĐ đã lập</th>
                 <th>Trạng thái</th>
                 <th style="text-align:right;">Thao tác</th>
               </tr>
@@ -942,10 +1164,12 @@ export async function renderBillingView(container, { user }) {
                   <td class="num fw-600">${fc.type === "BAT_BUOC_DIEN_TICH" ? formatVnd(fc.unit_price) : "Tự nguyện"}</td>
                   <td>${formatDate(fc.start_date)} ${fc.end_date ? `→ ${formatDate(fc.end_date)}` : "→ Không thời hạn"}</td>
                   <td class="num">${fc.due_day || "—"}</td>
+                  <td class="num">${fc.type === "BAT_BUOC_DIEN_TICH" ? fc.invoice_count ?? 0 : "—"}</td>
                   <td>${renderBadge(fc.status)}</td>
                   <td>
                     <div class="row-actions">
-                      ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-fc-edit='${escapeHtml(JSON.stringify(fc))}'>Sửa</button>` : ""}
+                      ${fc.type === "BAT_BUOC_DIEN_TICH" ? `<button type="button" class="btn btn-outline btn-sm" data-fc-prices="${fc.id}">Lịch sử giá</button>` : ""}
+                      ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-fc-edit="${fc.id}">Sửa</button>` : ""}
                       ${isAdmin && fc.status === "ACTIVE" ? `<button type="button" class="btn btn-danger btn-sm" data-fc-del="${fc.id}">Ngừng</button>` : ""}
                     </div>
                   </td>
@@ -961,8 +1185,11 @@ export async function renderBillingView(container, { user }) {
     const addBtn = document.getElementById("fc-add-btn");
     if (addBtn) addBtn.onclick = () => openFeeCategoryModal(null);
 
+    tabBody.querySelectorAll("[data-fc-prices]").forEach((btn) => {
+      btn.onclick = () => openFeePricesModal(fcById.get(btn.dataset.fcPrices));
+    });
     tabBody.querySelectorAll("[data-fc-edit]").forEach((btn) => {
-      btn.onclick = () => openFeeCategoryModal(JSON.parse(btn.dataset.fcEdit));
+      btn.onclick = () => openFeeCategoryModal(fcById.get(btn.dataset.fcEdit));
     });
     tabBody.querySelectorAll("[data-fc-del]").forEach((btn) => {
       btn.onclick = async () => {
@@ -977,10 +1204,125 @@ export async function renderBillingView(container, { user }) {
           showToast(out.message, "success");
           renderCategoriesTab();
         } catch (err) {
+          if (err && err.status === 401) return;
           showToast(err.message, "error");
         }
       };
     });
+  }
+
+  async function openFeePricesModal(fc) {
+    if (!fc) return;
+    const todayIso = getLocalTodayIso();
+    const defaultStart = getNextDayIso(todayIso);
+    openModal({
+      title: `Lịch sử đơn giá — ${fc.name}`,
+      bodyHtml: `
+        <div class="banner banner-info" style="margin-bottom:12px;">
+          <div><strong>Hiệu lực khoản thu:</strong> ${formatDate(fc.start_date)} ${fc.end_date ? `→ ${formatDate(fc.end_date)}` : "→ Không thời hạn"} • ${renderBadge(fc.status)}</div>
+          <div style="margin-top:4px;font-size:12.5px;">Đã lập <strong>${fc.invoice_count ?? 0}</strong> hóa đơn. Hóa đơn đã phát hành giữ nguyên đơn giá tại thời điểm lập; giá đổi giữa tháng chỉ áp dụng từ kỳ tháng kế tiếp.</div>
+        </div>
+        <div id="fp-timeline-box"><div class="empty-state">Đang tải lịch sử đơn giá...</div></div>
+        ${
+          isAdmin
+            ? `<hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+               <h4 style="margin:0 0 8px;">Lên lịch đơn giá mới</h4>
+               <form id="fp-schedule-form" class="form-stack" novalidate>
+                 <div class="form-alert" hidden></div>
+                 <div class="form-grid-2">
+                   <div class="form-group">
+                     <label for="fp-unit-price">Đơn giá mới (VNĐ / m²) <span class="req">*</span></label>
+                     <input id="fp-unit-price" name="unit_price" type="number" step="100" min="0" value="${escapeHtml(fc.unit_price || "8000")}" required />
+                     <span class="field-error" data-error-for="unit_price"></span>
+                   </div>
+                   <div class="form-group">
+                     <label for="fp-start-date">Ngày bắt đầu áp dụng <span class="req">*</span></label>
+                     <input id="fp-start-date" name="start_date" type="date" min="${defaultStart}" value="${defaultStart}" required />
+                     <span class="field-error" data-error-for="start_date"></span>
+                   </div>
+                 </div>
+                 <p class="form-hint">Ngày áp dụng phải sau hôm nay (${formatDate(todayIso)}) và không làm thay đổi các kỳ đã phát hành hóa đơn.</p>
+               </form>`
+            : ""
+        }
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" id="fp-close-btn">Đóng</button>
+        ${isAdmin ? `<button type="submit" form="fp-schedule-form" class="btn btn-primary" id="fp-submit-btn">Lưu mốc giá mới</button>` : ""}
+      `,
+    });
+    document.getElementById("fp-close-btn").onclick = closeModal;
+
+    const timelineBox = document.getElementById("fp-timeline-box");
+    async function loadTimeline() {
+      timelineBox.innerHTML = `<div class="empty-state">Đang tải lịch sử đơn giá...</div>`;
+      try {
+        const res = await apiRequest(`/api/fee-categories/${fc.id}/prices`);
+        const items = res.items || [];
+        if (!items.length) {
+          timelineBox.innerHTML = `<div class="empty-state">Chưa có mốc đơn giá nào.</div>`;
+          return;
+        }
+        timelineBox.innerHTML = `
+          <div class="table-wrap">
+            <table id="fp-timeline-table">
+              <thead>
+                <tr>
+                  <th class="num">Đơn giá (đ/m²)</th>
+                  <th>Từ ngày</th>
+                  <th>Đến ngày</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items
+                  .map(
+                    (p) => `<tr>
+                      <td class="num fw-700">${formatVnd(p.unit_price)}</td>
+                      <td>${formatDate(p.start_date)}</td>
+                      <td>${p.end_date ? formatDate(p.end_date) : "Không thời hạn"}</td>
+                      <td>${renderPricePeriodStatusBadge(p, todayIso)}</td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        if (err && err.status === 401) return;
+        timelineBox.innerHTML = `<div class="banner banner-danger" role="alert">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    await loadTimeline();
+
+    if (isAdmin) {
+      const form = document.getElementById("fp-schedule-form");
+      const submitBtn = document.getElementById("fp-submit-btn");
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        clearFormErrors(form);
+        submitBtn.disabled = true;
+        try {
+          const out = await apiRequest(`/api/fee-categories/${fc.id}/prices`, {
+            method: "POST",
+            body: {
+              unit_price: form.unit_price.value,
+              start_date: form.start_date.value,
+            },
+          });
+          showToast(out.message || "Đã lên lịch đơn giá mới.", "success");
+          await loadTimeline();
+          await renderCategoriesTab();
+        } catch (err) {
+          if (err && err.status === 401) return;
+          showFormError(form, err.message, err.field);
+        } finally {
+          submitBtn.disabled = false;
+        }
+      };
+    }
   }
 
   function openFeeCategoryModal(fc) {
@@ -989,6 +1331,11 @@ export async function renderBillingView(container, { user }) {
       bodyHtml: `
         <form id="fc-modal-form" class="form-stack" novalidate>
           <div class="form-alert" hidden></div>
+          ${
+            fc && fc.type === "BAT_BUOC_DIEN_TICH"
+              ? `<div class="banner banner-info">Lưu ý: Nếu khoản thu đã có hiệu lực, lịch sử giá hoặc hóa đơn đã lập, hãy dùng nút <strong>Lịch sử giá</strong> để lên lịch đơn giá mới (không sửa hồi tố).</div>`
+              : ""
+          }
           <div class="form-group">
             <label>Tên khoản thu / Đợt quyên góp <span class="req">*</span></label>
             <input name="name" type="text" value="${escapeHtml(fc?.name || "")}" placeholder="Ví dụ: Phí dịch vụ chung cư / Quỹ khuyến học" required />
@@ -1011,7 +1358,7 @@ export async function renderBillingView(container, { user }) {
           <div class="form-grid-3">
             <div class="form-group">
               <label>Ngày bắt đầu <span class="req">*</span></label>
-              <input name="start_date" type="date" value="${escapeHtml(fc?.start_date || new Date().toISOString().slice(0, 10))}" required />
+              <input name="start_date" type="date" value="${escapeHtml(fc?.start_date || getLocalTodayIso())}" required />
               <span class="field-error" data-error-for="start_date"></span>
             </div>
             <div class="form-group">
@@ -1127,6 +1474,7 @@ async function renderResidentBillingView(container, user) {
               <th>Kỳ</th>
               <th>Khoản thu</th>
               <th class="num">Diện tích (m²)</th>
+              <th class="num">Đơn giá (đ/m²)</th>
               <th class="num">Phí kỳ này (đ)</th>
               <th class="num">Nợ trước (đ)</th>
               <th class="num">Đã nộp (đ)</th>
@@ -1146,6 +1494,7 @@ async function renderResidentBillingView(container, user) {
                     <td class="mono">${formatBillingMonth(i.billing_month)}</td>
                     <td class="fw-600">${escapeHtml(i.fee_name)}</td>
                     <td class="num">${formatArea(i.area)}</td>
+                    <td class="num">${formatVnd(i.unit_price)}</td>
                     <td class="num">${formatVnd(i.amount)}</td>
                     <td class="num">${formatVnd(i.previous_debt)}</td>
                     <td class="num text-success">${formatVnd(i.paid_amount)}</td>
@@ -1162,7 +1511,7 @@ async function renderResidentBillingView(container, user) {
                   </tr>`
                     )
                     .join("")
-                : `<tr><td colspan="10" class="empty-state">Chưa phát sinh khoản phí nào.</td></tr>`
+                : `<tr><td colspan="11" class="empty-state">Chưa phát sinh khoản phí nào.</td></tr>`
             }
           </tbody>
         </table>
