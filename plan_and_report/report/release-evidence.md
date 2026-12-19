@@ -31,4 +31,5 @@
 
 | Ngày (UTC) | Mã việc | SHA / Nhánh | Môi trường | Kết quả & Minh chứng |
 |---|---|---|---|---|
-| 2026-12-16 | `PL-01` | `work/hieu/ops-baseline` (từ `main@19c1219`) | Local Windows (`http://127.0.0.1:8000`, Python 3.12.14, SQLite dev) | Đã chốt phương án Localhost + `mkcert`; hoàn thiện `availability_probe.py` và chạy smoke **3/3 mẫu PASS** (`15:01:22Z–15:01:24Z`, `health` 2.64–16.04ms, `invoices` 13.12–24.87ms). Chờ D4 (`PL-21`) để bật profile HTTPS + MySQL/TLS. |
+| 2026-12-16 | `PL-01` | `work/hieu/ops-baseline` (`afc445c`) | Local Windows (`http://127.0.0.1:8000`, Python 3.12.14, SQLite dev) | Đã chốt phương án Localhost + `mkcert`; hoàn thiện `availability_probe.py` và chạy smoke **3/3 mẫu PASS** (`15:01:22Z–15:01:24Z`, `health` 2.64–16.04ms, `invoices` 13.12–24.87ms). |
+| 2026-12-19 | `PL-21` | `work/hieu/ops-staging` (từ `main@de9eb1b`) | Local Staging Profile (`staging`, HTTPS `mkcert`, MySQL 8.x TLS) | Siết `config.py`, `database.py`, `run.py` bắt buộc xác minh CA/hostname ở profile `staging`/`production`; đóng gói `.env.example`, `deploy/compose.yaml`, `deploy/README.md` và thêm `test_staging_tls_profile.py`. |
