@@ -1443,38 +1443,142 @@ export async function renderHouseholdsView(container, { user, navigate }) {
 
     let selectedFileName = "nhap_du_lieu.csv";
     let selectedXlsxBase64 = null;
-    document.getElementById("imp-dl-tpl").onclick = () => {
-      const dt = document.getElementById("imp-type").value;
-      downloadFile(`/api/import/template/${dt}?format=csv`);
-    };
-    document.getElementById("imp-dl-xlsx").onclick = () => {
-      const dt = document.getElementById("imp-type").value;
-      downloadFile(`/api/import/template/${dt}?format=xlsx`);
-    };
-    document.getElementById("imp-file").addEventListener("change", async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      selectedFileName = f.name;
-      if (f.name.toLowerCase().endsWith(".xlsx")) {
-        const buf = await f.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let bin = "";
-        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-        selectedXlsxBase64 = btoa(bin);
-        document.getElementById("imp-text").value = `[Đã chọn tệp Excel: ${f.name} (${bytes.length} bytes)]`;
-      } else {
-        selectedXlsxBase64 = null;
-        document.getElementById("imp-text").value = await f.text();
-      }
-    });
-
+    let lastImportResult = null;
+    let isSubmittingImport = false;
+    const typeSelect = document.getElementById("imp-type");
+    const fileInput = document.getElementById("imp-file");
+    const textInput = document.getElementById("imp-text");
     const previewBtn = document.getElementById("imp-preview-btn");
     const confirmBtn = document.getElementById("imp-confirm-btn");
     const resBox = document.getElementById("imp-preview-result");
     const form = document.getElementById("csv-import-form");
 
-    previewBtn.onclick = async () => {
+    function renderImportResult(res, { phase = "preview", message = "" } = {}) {
+      if (!res) {
+        resBox.innerHTML = "";
+        return;
+      }
+      const totalRows = Number(res.total_rows || 0);
+      const validCount = Number(res.valid_count || 0);
+      const errorCount = Number(res.error_count || 0);
+      const errors = Array.isArray(res.errors) ? res.errors : [];
+      const bannerClass =
+        phase === "error"
+          ? "banner-danger"
+          : errorCount > 0
+            ? "banner-warning"
+            : "banner-success";
+      const heading =
+        phase === "confirmed"
+          ? message || `Đã nhập thành công ${validCount} bản ghi.`
+          : phase === "error"
+            ? message || "Không thể nhập dữ liệu vào hệ thống."
+            : "Kết quả kiểm tra xem trước";
+      const guidance =
+        phase === "confirmed"
+          ? errorCount > 0
+            ? "Các dòng lỗi bên dưới KHÔNG được nhập vào hệ thống và được giữ lại để bạn đối chiếu, chỉnh sửa."
+            : "Tất cả dòng dữ liệu hợp lệ đã được lưu thành công."
+          : phase === "error"
+            ? "Chưa có dữ liệu nào được ghi vào hệ thống. Vui lòng sửa các dòng lỗi rồi kiểm tra lại."
+            : errorCount > 0
+              ? validCount > 0
+                ? "Các dòng lỗi bên dưới sẽ bị bỏ qua khi bạn xác nhận nhập các dòng hợp lệ."
+                : "Không có dòng hợp lệ nào để nhập. Vui lòng sửa các dòng lỗi bên dưới."
+              : "Tất cả dòng dữ liệu đều hợp lệ và sẵn sàng nhập.";
+
+      resBox.innerHTML = `
+        <div class="banner ${bannerClass}" data-import-state="${escapeHtml(phase)}" data-valid-count="${validCount}" data-error-count="${errorCount}">
+          <div><strong>${escapeHtml(heading)}</strong></div>
+          <div style="margin-top:4px;">
+            Tổng số dòng: <strong>${totalRows}</strong> •
+            Hợp lệ: <strong class="text-success">${validCount}</strong> •
+            Dòng lỗi: <strong class="text-danger">${errorCount}</strong>
+          </div>
+          <div style="margin-top:4px;font-size:13px;">${escapeHtml(guidance)}</div>
+        </div>
+        ${
+          errors.length
+            ? `<div class="table-wrap" style="margin-top:8px;" data-import-errors>
+                <table>
+                  <thead><tr><th>Dòng</th><th>Chi tiết lỗi</th></tr></thead>
+                  <tbody>${errors
+                    .map(
+                      (er) =>
+                        `<tr><td class="num fw-600">${escapeHtml(er.line)}</td><td class="text-danger">${escapeHtml(er.error)}</td></tr>`
+                    )
+                    .join("")}</tbody>
+                </table>
+              </div>`
+            : ""
+        }
+      `;
+    }
+
+    function resetImportPreview() {
+      lastImportResult = null;
+      confirmBtn.disabled = true;
+      resBox.innerHTML = "";
       clearFormErrors(form);
+    }
+
+    form.onsubmit = (e) => e.preventDefault();
+
+    document.getElementById("imp-dl-tpl").onclick = () => {
+      downloadFile(`/api/import/template/${typeSelect.value}?format=csv`);
+    };
+    document.getElementById("imp-dl-xlsx").onclick = () => {
+      downloadFile(`/api/import/template/${typeSelect.value}?format=xlsx`);
+    };
+    typeSelect.addEventListener("change", () => {
+      resetImportPreview();
+    });
+    textInput.addEventListener("input", () => {
+      if (selectedXlsxBase64) {
+        selectedXlsxBase64 = null;
+        if (selectedFileName.toLowerCase().endsWith(".xlsx")) {
+          selectedFileName = "nhap_du_lieu.csv";
+          fileInput.value = "";
+        }
+      }
+      resetImportPreview();
+    });
+    fileInput.addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) {
+        selectedFileName = "nhap_du_lieu.csv";
+        selectedXlsxBase64 = null;
+        textInput.value = "";
+        resetImportPreview();
+        return;
+      }
+      resetImportPreview();
+      try {
+        selectedFileName = f.name;
+        if (f.name.toLowerCase().endsWith(".xlsx")) {
+          const buf = await f.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = "";
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          selectedXlsxBase64 = btoa(bin);
+          textInput.value = `[Đã chọn tệp Excel: ${f.name} (${bytes.length} bytes)]`;
+        } else {
+          selectedXlsxBase64 = null;
+          textInput.value = await f.text();
+        }
+      } catch (err) {
+        selectedFileName = "nhap_du_lieu.csv";
+        selectedXlsxBase64 = null;
+        showFormError(form, err?.message || "Không thể đọc tệp đã chọn.");
+      }
+    });
+
+    previewBtn.onclick = async () => {
+      if (isSubmittingImport) return;
+      clearFormErrors(form);
+      isSubmittingImport = true;
+      previewBtn.disabled = true;
+      previewBtn.textContent = "Đang kiểm tra...";
       confirmBtn.disabled = true;
       try {
         const res = await apiRequest("/api/import/preview", {
@@ -1485,32 +1589,30 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             xlsx_base64: selectedXlsxBase64,
           },
         });
-        confirmBtn.disabled = res.valid_count === 0;
-        resBox.innerHTML = `
-          <div class="banner ${res.error_count > 0 ? "banner-warning" : "banner-success"}">
-            Tổng số dòng: <strong>${res.total_rows}</strong> •
-            Hợp lệ: <strong class="text-success">${res.valid_count}</strong> •
-            Dòng lỗi: <strong class="text-danger">${res.error_count}</strong>
-          </div>
-          ${
-            res.errors.length
-              ? `<div class="table-wrap" style="margin-top:8px;">
-                  <table>
-                    <thead><tr><th>Dòng</th><th>Chi tiết lỗi</th></tr></thead>
-                    <tbody>${res.errors.map((er) => `<tr><td class="num">${er.line}</td><td class="text-danger">${escapeHtml(er.error)}</td></tr>`).join("")}</tbody>
-                  </table>
-                </div>`
-              : ""
-          }
-        `;
+        lastImportResult = res;
+        confirmBtn.disabled = Number(res.valid_count || 0) === 0;
+        renderImportResult(res, { phase: "preview" });
       } catch (err) {
         if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
+        if (err.details && Array.isArray(err.details.errors)) {
+          lastImportResult = err.details;
+          renderImportResult(err.details, { phase: "error", message: err.message });
+        }
+      } finally {
+        isSubmittingImport = false;
+        previewBtn.disabled = false;
+        previewBtn.textContent = "1. Kiểm tra & Xem trước";
       }
     };
 
     confirmBtn.onclick = async () => {
+      if (isSubmittingImport || confirmBtn.disabled) return;
       clearFormErrors(form);
+      isSubmittingImport = true;
+      confirmBtn.disabled = true;
+      previewBtn.disabled = true;
+      confirmBtn.textContent = "Đang nhập...";
       try {
         const res = await apiRequest("/api/import/confirm", {
           method: "POST",
@@ -1521,11 +1623,27 @@ export async function renderHouseholdsView(container, { user, navigate }) {
             xlsx_base64: selectedXlsxBase64,
           },
         });
-        showToast(res.message, "success");
+        lastImportResult = res;
+        renderImportResult(res, { phase: "confirmed", message: res.message });
+        showToast(
+          res.message || `Đã nhập thành công ${res.valid_count} bản ghi.`,
+          Number(res.error_count || 0) > 0 ? "warning" : "success"
+        );
         await loadImportHistories();
       } catch (err) {
         if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
+        if (err.details && Array.isArray(err.details.errors)) {
+          lastImportResult = err.details;
+          renderImportResult(err.details, { phase: "error", message: err.message });
+          confirmBtn.disabled = true;
+        } else if (lastImportResult) {
+          confirmBtn.disabled = Number(lastImportResult.valid_count || 0) === 0;
+        }
+      } finally {
+        isSubmittingImport = false;
+        previewBtn.disabled = false;
+        confirmBtn.textContent = "2. Xác nhận nhập dòng hợp lệ";
       }
     };
 
