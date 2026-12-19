@@ -34,6 +34,7 @@ from app.core.security import (
 from app.dao import base_dao, billing_dao, household_dao, ticket_dao
 from app.db.database import db_session, transaction
 from app.services.household_service import (
+    _lock_household_and_apartment,
     create_residence_record_in_tx,
     create_resident_in_tx,
     update_household_in_tx,
@@ -44,6 +45,12 @@ from app.services.system_service import log_action, log_action_safe
 
 VALID_TICKET_TYPES = {"SAI_PHI", "NHAN_KHAU", "HO_CAN_HO", "TAM_TRU_TAM_VANG", "KHAC"}
 VALID_DECISIONS = {"APPROVED", "REJECTED", "NEED_INFO"}
+PROPOSAL_TYPES = {
+    "ADD_RESIDENT": "NHAN_KHAU",
+    "UPDATE_RESIDENT": "NHAN_KHAU",
+    "UPDATE_HOUSEHOLD": "HO_CAN_HO",
+    "REGISTER_RESIDENCE": "TAM_TRU_TAM_VANG",
+}
 
 FIELD_LABELS = {
     "full_name": "Họ và tên",
@@ -85,7 +92,9 @@ def _save_attachment(name: str | None, b64_data: str | None) -> tuple[str | None
     return safe_name, stored_name
 
 
-def _build_comparison(conn: Any, proposed: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
+def _build_comparison(
+    conn: Any, proposed: dict[str, Any] | None, *, current_record: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
     """So sánh dữ liệu cũ (lúc gửi), đề xuất mới và giá trị hiện tại trong CSDL (UC009 luồng 1 & 2b)."""
     if not isinstance(proposed, dict):
         return [], False
@@ -94,13 +103,12 @@ def _build_comparison(conn: Any, proposed: dict[str, Any] | None) -> tuple[list[
     if not isinstance(orig, dict):
         return [], False
 
-    current_record: dict[str, Any] | None = None
     compare_keys: list[str] = []
     if action == "UPDATE_RESIDENT" and proposed.get("resident_id"):
-        current_record = household_dao.find_resident_by_id(conn, int(proposed["resident_id"]))
+        current_record = current_record or household_dao.find_resident_by_id(conn, int(proposed["resident_id"]))
         compare_keys = ["full_name", "date_of_birth", "gender", "id_number", "relationship", "status"]
     elif action == "UPDATE_HOUSEHOLD" and proposed.get("household_id"):
-        current_record = household_dao.find_household_by_id(conn, int(proposed["household_id"]))
+        current_record = current_record or household_dao.find_household_by_id(conn, int(proposed["household_id"]))
         compare_keys = ["phone", "head_resident_id"]
     else:
         return [], False
@@ -238,8 +246,10 @@ def get_ticket_attachment(actor: dict[str, Any] | None, ticket_id: int) -> tuple
         raise ForbiddenError("Bạn không có quyền tải chứng từ này.")
     if not row.get("attachment_path"):
         raise NotFoundError("Yêu cầu này không có chứng từ đính kèm.")
-    fp = get_upload_dir() / row["attachment_path"]
-    if not fp.exists():
+    upload_dir = get_upload_dir()
+    stored_name = row["attachment_path"]
+    fp = upload_dir / stored_name
+    if Path(stored_name).name != stored_name or fp.is_symlink() or fp.resolve().parent != upload_dir or not fp.is_file():
         raise NotFoundError("Tệp chứng từ không còn tồn tại trên máy chủ.")
     return (row.get("attachment_name") or fp.name), fp
 
@@ -261,12 +271,12 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
     if not content:
         raise ValidationError("Vui lòng nhập Nội dung chi tiết.", field="content")
 
-    att_name, att_path = _save_attachment(data.get("attachment_name"), data.get("attachment_data_b64"))
-
     proposed_raw = data.get("proposed_data")
     proposed_str: str | None = None
     if isinstance(proposed_raw, dict) and proposed_raw:
         action = (proposed_raw.get("action") or "").strip().upper()
+        if action in PROPOSAL_TYPES and PROPOSAL_TYPES[action] != ttype:
+            raise ValidationError("Nội dung đề xuất không khớp loại yêu cầu.", field="proposed_data")
         if ttype == "NHAN_KHAU" and action == "ADD_RESIDENT":
             p_name = (proposed_raw.get("full_name") or "").strip()
             if len(p_name) < 2:
@@ -418,6 +428,7 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
             raise ConflictError("Đã tồn tại yêu cầu tương tự đang chờ Ban Quản trị xử lý.", field="title")
 
     with transaction() as conn:
+        att_name, att_path = _save_attachment(data.get("attachment_name"), data.get("attachment_data_b64"))
         tid = ticket_dao.insert_ticket(
             conn,
             ttype=ttype,
@@ -443,6 +454,20 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
     return get_ticket_detail(resident, tid)
 
 
+def _lock_proposal_target(conn: Any, household_id: int, action: str, proposed: dict[str, Any]) -> dict[str, Any] | None:
+    if action == "UPDATE_HOUSEHOLD":
+        return _lock_household_and_apartment(conn, household_id)[0]
+    if action in ("UPDATE_RESIDENT", "REGISTER_RESIDENCE"):
+        if action == "UPDATE_RESIDENT":
+            # Cùng thứ tự khóa hộ rồi nhân khẩu như cập nhật trực tiếp.
+            household_dao.find_household_by_id(conn, household_id, for_update=True)
+        current = household_dao.find_resident_by_id(conn, int(proposed["resident_id"]), for_update=True)
+        if not current or current["household_id"] != household_id:
+            raise ConflictError("Nhân khẩu đề xuất đã thay đổi hộ hoặc không còn tồn tại.")
+        return current
+    return None
+
+
 # --- UC009: BQT xử lý, phê duyệt & áp dụng thay đổi (Checker) ---
 def process_ticket(
     actor: dict[str, Any] | None,
@@ -463,7 +488,7 @@ def process_ticket(
         resp = "Ban Quản trị đã phê duyệt yêu cầu."
 
     with transaction() as conn:
-        ticket = ticket_dao.find_ticket_by_id(conn, ticket_id)
+        ticket = ticket_dao.find_ticket_by_id(conn, ticket_id, for_update=True)
         if not ticket:
             raise NotFoundError(f"Không tìm thấy yêu cầu #{ticket_id}.")
         if ticket["status"] in ("APPROVED", "REJECTED"):
@@ -476,14 +501,17 @@ def process_ticket(
             except Exception:
                 pdata = None
             if isinstance(pdata, dict):
-                _, has_conflict = _build_comparison(conn, pdata)
+                action = (pdata.get("action") or "").strip().upper()
+                if action in PROPOSAL_TYPES and PROPOSAL_TYPES[action] != ticket["type"]:
+                    raise ConflictError("Loại đề xuất không khớp yêu cầu đang được xử lý.")
+                current = _lock_proposal_target(conn, ticket["household_id"], action, pdata)
+                _, has_conflict = _build_comparison(conn, pdata, current_record=current)
                 if has_conflict and not force_overwrite:
                     raise ConflictError(
                         "Hồ sơ gốc đã thay đổi kể từ lúc cư dân gửi yêu cầu (UC009 luồng 2b). "
                         "Vui lòng đối chiếu lại dữ liệu hiện tại trước khi xác nhận ghi đè."
                     )
 
-                action = (pdata.get("action") or "").upper()
                 if action == "ADD_RESIDENT":
                     pdata_copy = dict(pdata)
                     pdata_copy["household_id"] = ticket["household_id"]

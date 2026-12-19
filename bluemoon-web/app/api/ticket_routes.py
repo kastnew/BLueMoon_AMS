@@ -7,6 +7,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
 from app.api.helpers import get_current_user, handle_errors, paginate_params, read_json_body
+from app.core.security import ValidationError
 from app.services import ticket_service
 
 
@@ -37,7 +38,7 @@ async def api_get_ticket_attachment(request: Request) -> FileResponse:
     user = get_current_user(request)
     tid = int(request.path_params["id"])
     filename, fp = ticket_service.get_ticket_attachment(user, tid)
-    return FileResponse(str(fp), filename=filename)
+    return FileResponse(str(fp), filename=filename, headers={"Cache-Control": "private, no-store"})
 
 
 @handle_errors
@@ -53,8 +54,11 @@ async def api_process_ticket(request: Request) -> JSONResponse:
     user = get_current_user(request)
     tid = int(request.path_params["id"])
     data = await read_json_body(request)
-    apply_changes = bool(data.get("apply_changes", True))
-    force_overwrite = bool(data.get("force_overwrite", False))
+    apply_changes = data.get("apply_changes", True)
+    force_overwrite = data.get("force_overwrite", False)
+    for field, value in (("apply_changes", apply_changes), ("force_overwrite", force_overwrite)):
+        if not isinstance(value, bool):
+            raise ValidationError("Giá trị xác nhận phải là true hoặc false.", field=field)
     t = ticket_service.process_ticket(
         user,
         tid,
