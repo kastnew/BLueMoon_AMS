@@ -261,11 +261,19 @@ export function printHtml(htmlContent) {
 }
 
 export function renderReceiptModal(payment) {
+  const isConfirmed = String(payment?.status || "").toUpperCase() === "CONFIRMED";
   const html = `
-    <div class="receipt-box" id="printable-receipt">
+    ${
+      !isConfirmed
+        ? `<div class="banner banner-warning" data-receipt-unconfirmed="true" style="margin-bottom:12px;">
+            Giao dịch đang ở trạng thái <strong>${escapeHtml(payment?.status || "CHƯA XÁC NHẬN")}</strong> — chưa đủ điều kiện cấp/in biên lai chính thức.
+          </div>`
+        : ""
+    }
+    <div class="receipt-box" id="printable-receipt" data-receipt-confirmed="${isConfirmed ? "true" : "false"}">
       <div class="receipt-head">
         <div class="muted" style="font-size:12px;">BAN QUẢN TRỊ CHUNG CƯ BLUEMOON • NGÃ TƯ VĂN PHÚ</div>
-        <h4>Biên lai xác nhận thu tiền</h4>
+        <h4>${isConfirmed ? "Biên lai xác nhận thu tiền" : "Thông tin giao dịch (Chưa cấp biên lai)"}</h4>
         <div class="mono fw-700">${escapeHtml(payment.receipt_code)}</div>
       </div>
       <div class="receipt-rows">
@@ -283,16 +291,19 @@ export function renderReceiptModal(payment) {
     </div>
   `;
   openModal({
-    title: `Biên lai ${payment.receipt_code}`,
+    title: isConfirmed ? `Biên lai ${payment.receipt_code}` : `Giao dịch ${payment.receipt_code}`,
     bodyHtml: html,
     footerHtml: `
-      <button type="button" class="btn btn-outline" id="receipt-print-btn">In biên lai</button>
+      ${isConfirmed ? `<button type="button" class="btn btn-outline" id="receipt-print-btn">In biên lai</button>` : ""}
       <button type="button" class="btn btn-primary" id="receipt-close-btn">Đóng</button>
     `,
   });
   document.getElementById("receipt-close-btn").onclick = closeModal;
-  document.getElementById("receipt-print-btn").onclick = () => {
-    const content = document.getElementById("printable-receipt").outerHTML;
-    printHtml(content);
-  };
+  const printBtn = document.getElementById("receipt-print-btn");
+  if (printBtn) {
+    printBtn.onclick = () => {
+      const content = document.getElementById("printable-receipt").outerHTML;
+      printHtml(content);
+    };
+  }
 }

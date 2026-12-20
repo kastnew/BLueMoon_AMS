@@ -276,6 +276,15 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
   - Tệp tĩnh `/static/js/views/billing.js` phục vụ đầy đủ thành phần UI PL-19 (`openFeePricesModal`, `iss-included-fees-table`, `iss-excluded-fees-box`, `iss-result-banner`, cột `Đơn giá (đ/m²)`).
 - **Giới hạn kiểm thử trình duyệt:** subagent trình duyệt tự động chạm giới hạn quota (HTTP 429) nên chưa chụp/bấm thao tác trực tiếp bằng browser tool; máy chủ thử đang mở tại `http://127.0.0.1:8019` để người dùng kiểm tra giao diện thủ công khi duyệt PR.
 
+#### Kiểm thử luồng thu nhanh và biên lai PL-25 theo TC-15–18 (20/12/2026 · nhánh `work/ngan/ui-billing` trên nền `f3f0484`, SQLite demo)
+
+- **Hồi quy Python (`test_billing_regression` & `test_finance_acceptance`):** chạy **17 ca**: **12 ca đạt** (gồm `TC-11`, `TC-12`, `TC-16`, `TC-17`, `TC-20`, `test_sqlite_collection_atomicity`, `test_sqlite_counter_collection`), **4 ca MySQL bỏ qua**, **1 lỗi dọn tệp tạm Windows `WinError 32`** (`test_restore_sqlite_backup_created_before_price_history`, lỗi nền đã ghi nhận, chạy riêng đạt 1/1).
+- **Kiểm tra hợp đồng API & tệp tĩnh (`verify_pl25_api.py`, SQLite tạm):**
+  - **Chuyển khoản & đối soát:** cư dân gửi `POST /api/payments/transfer` tạo giao dịch `PENDING_RECONCILIATION` (201), gửi trùng mã tham chiếu trả **409**; Thủ quỹ xác nhận đối soát trả **200** (`CONFIRMED`), xác nhận lặp trả **409**.
+  - **Thu nhanh tại quầy:** `POST /api/payments/record` thu đủ trả **201** (`CONFIRMED`), gửi lặp trả **409** kèm `details.remaining_amount=0.00`.
+  - **UI khóa gửi, xử lý 409 & trạng thái biên lai (`billing.js`, `utils.js`):** phục vụ HTTP **200**, đủ các cơ chế khóa nút gửi khi đang xử lý (`quick-pay-form`, `data-rec-ok`/`data-rec-no`, `rej-tr-submit`, `res-tr-submit`), giữ nguyên dữ liệu nhập khi gặp `409`/lỗi, chỉ hiển thị nút xem/in biên lai (`#receipt-print-btn`) cho giao dịch `CONFIRMED`, ẩn nút in và gắn nhãn rõ cho khoản `PENDING_RECONCILIATION`/`REJECTED`, cân bằng ngoặc JS hợp lệ.
+- **Lưu ý phụ thuộc & môi trường:** nhánh `PL-24` (`work/nam/transfer-idempotency`) chưa được push lên GitHub tại thời điểm kiểm thử nên cần Nam kiểm chéo thêm ca trùng mã khác hoa thường/đối soát lặp cùng `PL-24` khi duyệt PR; browser subagent vẫn chạm quota HTTP 429 nên chưa bấm trực tiếp Chrome.
+
 #### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
 
 - **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).
