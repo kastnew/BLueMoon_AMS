@@ -69,6 +69,10 @@ class _MySQLCursorWrapper:
     def lastrowid(self) -> int:
         return int(self._cur.lastrowid or 0)
 
+    @property
+    def rowcount(self) -> int:
+        return int(self._cur.rowcount)
+
     def fetchone(self) -> _MySQLRow | None:
         row = self._cur.fetchone()
         return _MySQLRow(self._columns, row) if row is not None else None
@@ -254,6 +258,33 @@ def backfill_fee_category_prices(conn: Any) -> None:
     )
 
 
+def _apply_mysql_payment_reference_index(conn: MySQLConnectionAdapter) -> None:
+    index = conn.execute(
+        """
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'payments'
+          AND index_name = 'uq_payments_active_reference'
+        """
+    ).fetchone()
+    if index is not None:
+        return
+    try:
+        conn.execute(
+            """
+            ALTER TABLE payments ADD UNIQUE INDEX uq_payments_active_reference ((
+                CASE WHEN status IN ('PENDING_RECONCILIATION', 'CONFIRMED')
+                          AND TRIM(reference_code) <> ''
+                     THEN UPPER(TRIM(reference_code))
+                END
+            ))
+            """
+        )
+    except pymysql.IntegrityError as exc:
+        if exc.args[0] != 1062:
+            raise
+        raise RuntimeError("Cần đối soát dữ liệu chuyển khoản trùng trước khi nâng cấp CSDL.") from None
+
+
 def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
     if db_path is None and get_db_backend() == "mysql":
         schema_sql = SCHEMA_MYSQL_PATH.read_text(encoding="utf-8")
@@ -266,6 +297,7 @@ def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
             for statement in schema_sql.split(";"):
                 if statement.strip():
                     conn.execute(statement)
+            _apply_mysql_payment_reference_index(conn)
             with transaction(conn):
                 backfill_fee_category_prices(conn)
                 if seed_data:
@@ -278,7 +310,12 @@ def init_db(seed_data: bool = True, db_path: Path | None = None) -> None:
 
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     with db_session(db_path) as conn:
-        conn.executescript(schema_sql)
+        try:
+            conn.executescript(schema_sql)
+        except sqlite3.IntegrityError as exc:
+            if "uq_payments_active_reference" not in str(exc):
+                raise
+            raise RuntimeError("Cần đối soát dữ liệu chuyển khoản trùng trước khi nâng cấp CSDL.") from None
         _apply_sqlite_migrations(conn)
         # Bật WAL mode cho hiệu năng đọc/ghi đồng thời (NFR-01)
         conn.execute("PRAGMA journal_mode = WAL;")

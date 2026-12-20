@@ -569,13 +569,16 @@ export async function renderBillingView(container, { user }) {
     `;
 
     async function loadPayments() {
+      const pendingBadge = tabBody.querySelector("#pay-pending-badge");
+      const tbody = tabBody.querySelector("#pay-tbody");
+      if (!pendingBadge || !tbody) return;
       const res = await apiRequest(`/api/payments${buildQuery({ ...state.pay, page_size: 15 })}`);
-      document.getElementById("pay-pending-badge").innerHTML =
+      if (!tbody.isConnected) return;
+      pendingBadge.innerHTML =
         res.pending_reconciliation_count > 0
           ? `<span class="badge badge-warning">Có ${res.pending_reconciliation_count} giao dịch chờ đối soát</span>`
           : `<span class="badge badge-success">Không còn giao dịch tồn đọng</span>`;
 
-      const tbody = document.getElementById("pay-tbody");
       tbody.innerHTML = res.items.length
         ? res.items
             .map(
@@ -594,7 +597,9 @@ export async function renderBillingView(container, { user }) {
                   p.status === "PENDING_RECONCILIATION"
                     ? `<button type="button" class="btn btn-success btn-sm" data-rec-ok="${p.id}">Xác nhận đã nhận</button>
                        <button type="button" class="btn btn-danger btn-sm" data-rec-no="${p.id}">Từ chối</button>`
-                    : `<button type="button" class="btn btn-outline btn-sm" data-rec-view="${p.id}">Biên lai</button>`
+                    : p.status === "CONFIRMED"
+                      ? `<button type="button" class="btn btn-outline btn-sm" data-rec-view="${p.id}">Biên lai</button>`
+                      : ""
                 }
               </div>
             </td>
@@ -605,20 +610,28 @@ export async function renderBillingView(container, { user }) {
 
       tbody.querySelectorAll("[data-rec-ok]").forEach((btn) => {
         btn.onclick = async () => {
-          const ok = await openConfirm({
-            title: "Xác nhận đối soát chuyển khoản",
-            message: "Xác nhận tiền chuyển khoản đã vào tài khoản chung cư và khấu trừ công nợ cho hộ gia đình?",
-          });
-          if (!ok) return;
+          if (btn.disabled) return;
+          btn.disabled = true;
+          const label = btn.textContent;
           try {
+            const ok = await openConfirm({
+              title: "Xác nhận đối soát chuyển khoản",
+              message: "Xác nhận tiền chuyển khoản đã vào tài khoản chung cư và khấu trừ công nợ cho hộ gia đình?",
+            });
+            if (!ok) return;
+            btn.textContent = "Đang đối soát…";
             const out = await apiRequest(`/api/payments/${btn.dataset.recOk}/reconcile`, {
               method: "POST",
               body: { approve: true, note: "Đã đối soát sao kê ngân hàng" },
             });
             showToast(out.message, "success");
-            loadPayments();
+            await loadPayments();
           } catch (err) {
             showToast(err.message, "error");
+            if (err.status === 409) await loadPayments();
+          } finally {
+            btn.disabled = false;
+            btn.textContent = label;
           }
         };
       });
@@ -680,13 +693,17 @@ export async function renderBillingView(container, { user }) {
       `,
       footerHtml: `
         <button type="button" class="btn btn-outline" id="rej-tr-cancel">Hủy</button>
-        <button type="submit" form="rej-tr-form" class="btn btn-danger">Xác nhận từ chối</button>
+        <button type="submit" form="rej-tr-form" class="btn btn-danger" id="rej-tr-submit">Xác nhận từ chối</button>
       `,
     });
     document.getElementById("rej-tr-cancel").onclick = closeModal;
     const form = document.getElementById("rej-tr-form");
+    const submit = document.getElementById("rej-tr-submit");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      submit.textContent = "Đang xử lý…";
       clearFormErrors(form);
       try {
         const res = await apiRequest(`/api/payments/${paymentId}/reconcile`, {
@@ -695,9 +712,18 @@ export async function renderBillingView(container, { user }) {
         });
         closeModal();
         showToast(res.message, "info");
-        onDone();
+        await onDone();
       } catch (err) {
-        showFormError(form, err.message, err.field);
+        if (err.status === 409) {
+          if (form.isConnected) closeModal();
+          showToast(err.message, "error");
+          await onDone();
+        } else {
+          showFormError(form, err.message, err.field);
+        }
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Xác nhận từ chối";
       }
     };
   }
@@ -1541,7 +1567,9 @@ async function renderResidentBillingView(container, user) {
                     <td class="num fw-600">${formatVnd(p.amount)}</td>
                     <td>${formatDateTime(p.paid_at)}</td>
                     <td>${renderBadge(p.status)}</td>
-                    <td style="text-align:right;"><button type="button" class="btn btn-outline btn-sm" data-res-rcp="${p.id}">Xem</button></td>
+                    <td style="text-align:right;">${p.status === "CONFIRMED"
+                      ? `<button type="button" class="btn btn-outline btn-sm" data-res-rcp="${p.id}">Xem biên lai</button>`
+                      : "—"}</td>
                   </tr>`
                     )
                     .join("")
@@ -1603,13 +1631,17 @@ async function renderResidentBillingView(container, user) {
       `,
       footerHtml: `
         <button type="button" class="btn btn-outline" id="res-tr-cancel">Hủy</button>
-        <button type="submit" form="res-tr-form" class="btn btn-primary">Gửi thông tin đối soát</button>
+        <button type="submit" form="res-tr-form" class="btn btn-primary" id="res-tr-submit">Gửi thông tin đối soát</button>
       `,
     });
     document.getElementById("res-tr-cancel").onclick = closeModal;
     const form = document.getElementById("res-tr-form");
+    const submit = document.getElementById("res-tr-submit");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      submit.textContent = "Đang gửi…";
       clearFormErrors(form);
       try {
         const res = await apiRequest("/api/payments/transfer", {
@@ -1626,6 +1658,9 @@ async function renderResidentBillingView(container, user) {
         renderResidentBillingView(container, user);
       } catch (err) {
         showFormError(form, err.message, err.field);
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Gửi thông tin đối soát";
       }
     };
   }
