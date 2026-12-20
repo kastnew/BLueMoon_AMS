@@ -99,6 +99,9 @@ Tình huống đổi giá giữa kỳ ở đây dùng hóa đơn tháng 12 đã 
 ### 2.2 Chuyển khoản và ghi thu
 
 1. **TC-15.** Dùng cư dân H1201 gửi thông tin chuyển khoản 200.000 đ cho hóa đơn DO-02. Ghi mã tham chiếu và ID giao dịch. Gửi lại cùng hóa đơn, số tiền và mã tham chiếu khi yêu cầu đầu đang chờ. Kết quả mong đợi là hệ thống báo trùng, danh sách giữ một giao dịch chờ và số đã nộp vẫn bằng 0. Thủ quỹ xác nhận giao dịch đầu rồi cư dân gửi lại lần nữa. Hệ thống vẫn báo trùng, có một giao dịch đã xác nhận, một biên lai, và công nợ đúng DO-03.
+   - **Hai lượt khai báo đồng thời.** Dùng hai phiên độc lập, gửi cùng mã với khác biệt hoa thường và khoảng trắng hai đầu. Giữ lượt thứ nhất trước commit đến khi lượt thứ hai bắt đầu ghi. Mong đợi một HTTP 201, một HTTP 409 và đúng một giao dịch chờ. Kiểm tra báo cáo giữ nguyên và API biên lai trả 409.
+   - **Hai lượt đối soát đồng thời.** Thử xác nhận hai lần và thử một lượt từ chối cùng một lượt xác nhận. Mong đợi một HTTP 200, một HTTP 409. Đối chiếu trạng thái cuối, số tiền, biên lai, nhật ký và thông báo. Nếu từ chối trước, có thể khai báo lại mã với giao dịch mới.
+   - **Rollback và nâng cấp.** Mô phỏng lỗi sau bước ghi thông báo. Giao dịch phải quay về trạng thái chờ và số dư giữ nguyên. Chạy nâng cấp trên dữ liệu cũ có và không có mã trùng. Trường hợp trùng phải dừng và giữ nguyên các dòng giao dịch.
 2. **TC-17, dữ liệu sai.** Trên hóa đơn DO-03, thử nộp 398.501 đ, số tiền bằng 0 hoặc âm, chọn khoản phí bắt buộc khác, chọn hộ khác hoặc bỏ trống mã hóa đơn. Hệ thống từ chối các yêu cầu sai. Đối chiếu hóa đơn, giao dịch, biên lai, nhật ký, thông báo và báo cáo để xác nhận dữ liệu giữ nguyên.
 3. **TC-17, hai yêu cầu cùng lúc.** Dùng DI-13 với hai kết nối độc lập. Chuẩn bị cả hai yêu cầu ghi thu rồi phát đi từ cùng một mốc đồng bộ. Lưu bằng chứng hai yêu cầu đến máy chủ trước khi yêu cầu đầu tiên hoàn tất. Lặp lại nếu thời gian xử lý không chồng lấn. Khôi phục hóa đơn ban đầu trước mỗi biến thể dưới đây.
 

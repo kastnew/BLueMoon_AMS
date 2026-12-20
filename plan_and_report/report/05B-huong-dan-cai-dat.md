@@ -90,6 +90,12 @@ Tạo một cơ sở dữ liệu thử trống với bộ ký tự `utf8mb4` và
 
 Đặt `BLUEMOON_DB_BACKEND=mysql` cùng các biến `BLUEMOON_MYSQL_HOST`, `BLUEMOON_MYSQL_PORT`, `BLUEMOON_MYSQL_DATABASE`, `BLUEMOON_MYSQL_USER` và `BLUEMOON_MYSQL_PASSWORD`. Khi dùng TLS có xác thực, đặt `BLUEMOON_MYSQL_SSL=1` và trỏ `BLUEMOON_MYSQL_SSL_CA` đến tệp CA. Chạy `run.py` với cấu hình trên. Ứng dụng sẽ tạo bảng trong cơ sở dữ liệu đã chọn và nạp dữ liệu mẫu ở lần khởi động đầu tiên. Dùng tài khoản mẫu ở §4 để kiểm tra đăng nhập sau khi khởi động và sau khi chạy lại ứng dụng.
 
+### 3.4 Nâng cấp cơ sở dữ liệu có giao dịch chuyển khoản
+
+Tạo bản sao dữ liệu trước khi nâng cấp. Khi khởi động, ứng dụng tự cài chỉ mục duy nhất trên mã tham chiếu đã bỏ khoảng trắng ở hai đầu và quy về chữ hoa. Chỉ mục áp dụng cho giao dịch đang chờ đối soát hoặc đã xác nhận trên SQLite và MySQL. Tài khoản khởi tạo MySQL cần quyền thay đổi lược đồ theo cấu hình cài đặt.
+
+Nếu ứng dụng báo có mã chuyển khoản trùng khi nâng cấp, đối chiếu từng giao dịch với sao kê và hồ sơ thu của ban quản trị trước khi sửa dữ liệu. Giữ lại bản sao và nhật ký xử lý. Khởi động lại sau khi mỗi mã chỉ còn một giao dịch đang chờ hoặc đã xác nhận. Ứng dụng giữ nguyên các dòng trùng khi dừng nâng cấp.
+
 ## 4. Truy cập và sử dụng
 
 | Vai trò | Tài khoản mẫu | Thao tác trong demo |
