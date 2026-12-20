@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.dao.base_dao import execute_insert, execute_write, fetch_all, fetch_one, fetch_scalar
+from app.db.database import MySQLConnectionAdapter
 
 
 def list_tickets_paginated(
@@ -66,8 +67,9 @@ def find_ticket_detail(conn: Any, ticket_id: int) -> dict[str, Any] | None:
     )
 
 
-def find_ticket_by_id(conn: Any, ticket_id: int) -> dict[str, Any] | None:
-    return fetch_one(conn, "SELECT * FROM tickets WHERE id = ?", (ticket_id,))
+def find_ticket_by_id(conn: Any, ticket_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
+    lock = " FOR UPDATE" if for_update and isinstance(conn, MySQLConnectionAdapter) else ""
+    return fetch_one(conn, "SELECT * FROM tickets WHERE id = ?" + lock, (ticket_id,))
 
 
 def find_duplicate_open_ticket(conn: Any, household_id: int, ttype: str, title: str) -> dict[str, Any] | None:
