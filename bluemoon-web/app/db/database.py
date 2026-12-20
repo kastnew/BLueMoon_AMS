@@ -148,8 +148,8 @@ def build_mysql_ssl_context(cfg: dict[str, object]) -> ssl.SSLContext | None:
     return ssl_ctx
 
 
-def _open_mysql_connection() -> MySQLConnectionAdapter:
-    cfg = get_mysql_config()
+def open_mysql_connection(cfg: dict[str, object] | None = None) -> MySQLConnectionAdapter:
+    cfg = cfg if cfg is not None else get_mysql_config()
     kwargs: dict[str, Any] = {
         "host": cfg["host"],
         "port": cfg["port"],
@@ -169,7 +169,7 @@ def _open_mysql_connection() -> MySQLConnectionAdapter:
 
 def get_connection(db_path: Path | None = None) -> Any:
     if db_path is None and get_db_backend() == "mysql":
-        return _open_mysql_connection()
+        return open_mysql_connection()
     target = db_path or get_db_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), timeout=15.0, isolation_level=None, check_same_thread=False)

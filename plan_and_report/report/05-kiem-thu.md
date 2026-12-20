@@ -219,6 +219,16 @@ Kiểm thử trên nhánh `work/nam/transfer-idempotency`, nền `f3f0484`, Pyth
 - Khi từ chối và xác nhận đồng thời, phiên xử lý trước quyết định trạng thái. Mã của giao dịch bị từ chối được khai báo lại. Ngoại lệ sau ghi thông báo hoàn tác thay đổi trạng thái, công nợ và thông báo. Migration chạy lại được, dừng khi dữ liệu cũ có mã đang chờ hoặc đã xác nhận bị trùng và giữ nguyên dữ liệu giao dịch.
 - Chrome headless dùng Uvicorn và SQLite mẫu. Đã kiểm nút gửi khóa và có phản hồi chờ, khoản đang chờ không hiện nút biên lai, sau khi thủ quỹ đối soát thì mở được biên lai và số dư là 398.500 đ. Kiểm tra cú pháp JavaScript bằng Node.js 24.14.1 đạt.
 
+#### PL-30 · 20/12/2026
+
+Trên nền `67e5744`, bốn ca `test_backup_regression.py` đạt với SQLite và MySQL 8.4.7 qua TLS cục bộ. Đích MySQL ở lược đồ riêng với tài khoản và kho chứng từ riêng. Ca SQLite dùng dữ liệu thử cô lập và lưu lại CSDL cùng kho chứng từ trước khi chuyển trạng thái. [Kiểm thử PL-30](../../bluemoon-web/tests/test_backup_regression.py)
+
+Bộ hồi quy cấu hình SQLite đạt 47 ca trong 23,207 giây và bỏ qua 11 ca cần cấu hình MySQL riêng. Hai ca MySQL dành cho sao lưu và phục hồi đã được chạy và đạt trong lượt kiểm thử PL-30 ở trên. Ca phục hồi bản sao SQLite trước khi có lịch sử đơn giá đã đóng kết nối chuẩn bị dữ liệu trước khi xóa tệp tạm trên Windows.
+
+- **DO-08, TC-25 và phần phục hồi của TC-27:** Sau B1, thêm một căn và phiếu có tệp B. Sau phục hồi, đăng nhập và đọc được hóa đơn. Phiếu B1 tải được tệp A có cùng SHA-256. Căn, phiếu và tệp sau B1 không xuất hiện ở đích. CSDL MySQL nguồn vẫn phục vụ dữ liệu hiện tại khi đích thử đã phục hồi xong.
+- **Kiểm tra lỗi:** Từ chối checksum sai và đích MySQL đã có dữ liệu. Mô phỏng gián đoạn sau khi nạp MySQL và sau khi chuyển SQLite sang bản sao. Đã kiểm tra đích trở lại trạng thái ban đầu và API từ chối ghi trong lúc phục hồi.
+- **Phạm vi còn lại:** HTTPS và xác minh chứng thư trên môi trường bàn giao, đo RPO/RTO và diễn tập vận hành thuộc các lượt kiểm thử liên quan, gồm PL-42.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

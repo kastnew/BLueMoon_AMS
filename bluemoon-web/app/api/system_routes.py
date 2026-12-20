@@ -50,7 +50,7 @@ async def api_create_backup(request: Request) -> JSONResponse:
     b = await run_in_threadpool(system_service.create_backup, user, data.get("type") or "MANUAL")
     if b["status"] == "FAILED":
         return JSONResponse({
-            "error": "Không tạo được gói sao lưu MySQL. Kiểm tra nhật ký và cấu hình sao lưu.",
+            "error": "Không tạo được gói sao lưu. Kiểm tra nhật ký và cấu hình sao lưu.",
             "code": "BACKUP_FAILED", "backup": b,
         }, status_code=500)
     return JSONResponse({"backup": b, "message": f"Đã tạo bản sao lưu {b['file_name']} ({b['status']})."}, status_code=201)
@@ -68,7 +68,7 @@ async def api_verify_backup(request: Request) -> JSONResponse:
 async def api_restore_backup(request: Request) -> JSONResponse:
     user = get_current_user(request)
     bid = int(request.path_params["id"])
-    res = system_service.restore_backup(user, bid)
+    res = await run_in_threadpool(system_service.restore_backup, user, bid)
     return JSONResponse(res)
 
 

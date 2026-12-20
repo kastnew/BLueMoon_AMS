@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import date
 from pathlib import Path
 from threading import Event
@@ -190,7 +190,7 @@ class FeePriceHistoryTest(BillingTestCase):
     def test_restore_sqlite_backup_created_before_price_history(self) -> None:
         init_db()
         backup_file = self.workdir / "backups" / "bluemoon_init_20261101.db"
-        with sqlite3.connect(backup_file) as conn:
+        with closing(sqlite3.connect(backup_file)) as conn, conn:
             conn.execute("DROP TABLE fee_category_prices")
         with db_session() as conn:
             backup_id = conn.execute("SELECT id FROM backups WHERE file_name = ?", (backup_file.name,)).fetchone()[0]

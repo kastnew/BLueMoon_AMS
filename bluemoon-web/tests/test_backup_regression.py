@@ -9,15 +9,18 @@ import tempfile
 import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from pymysql import OperationalError
 from starlette.testclient import TestClient
 
-from app.db.database import db_session
+from app.core.config import get_mysql_config
+from app.db.database import db_session, open_mysql_connection
 from app.main import app
-from app.services import mysql_backup
+from app.services import backup_restore, mysql_backup, system_service
 
 
 class BackupRegressionTest(unittest.TestCase):
@@ -63,6 +66,150 @@ class BackupRegressionTest(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["ticket"]
+
+    def _take_backup(self, admin):
+        response = admin.post("/api/backups", json={"type": "MANUAL"})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["backup"]
+
+    def _write_after_b1(self, admin, maker):
+        response = admin.post("/api/apartments", json={"apartment_number": "RESTORE-B1-LATE", "floor": 1, "area": "42"})
+        self.assertEqual(response.status_code, 201, response.text)
+        return self._write_ticket_attachment(maker, "PL30-after-B1", b"%PDF-1.4\nAfter backup")
+
+    def _assert_at_b1(self, admin, before, after, evidence):
+        self.assertEqual(admin.get(f"/api/tickets/{before['id']}").status_code, 200)
+        response = admin.get(f"/api/tickets/{before['id']}/attachment")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(hashlib.sha256(response.content).digest(), hashlib.sha256(evidence).digest())
+        self.assertEqual(admin.get(f"/api/tickets/{after['id']}").status_code, 404)
+        self.assertEqual(admin.get("/api/apartments", params={"keyword": "RESTORE-B1-LATE"}).json()["total"], 0)
+        invoices = admin.get("/api/invoices", params={"page_size": 1})
+        self.assertEqual(invoices.status_code, 200, invoices.text)
+        self.assertGreater(invoices.json()["total"], 0)
+
+    def test_sqlite_restores_pair_and_blocks_writes(self):
+        self._setup_backend("sqlite")
+        with TestClient(app) as admin, TestClient(app) as maker:
+            self._login(admin, "admin_bqt")
+            self._login(maker, "cudan1201")
+            evidence = b"%PDF-1.4\nSQLite B1"
+            before = self._write_ticket_attachment(maker, "PL30-before-B1", evidence)
+            backup = self._take_backup(admin)
+            after = self._write_after_b1(admin, maker)
+            path = f"/api/backups/{backup['id']}/restore"
+            database = self.backups / backup["file_name"]
+            companion = mysql_backup.sqlite_attachment_package(database)
+            checksum = companion.with_suffix(companion.suffix + ".sha256")
+            checksum_value = checksum.read_bytes()
+            checksum.write_text("0" * 64, encoding="ascii")
+            failed = admin.post(path)
+            self.assertEqual(failed.status_code, 400, failed.text)
+            self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 200)
+            checksum.write_bytes(checksum_value)
+
+            real_copy = backup_restore._sqlite_copy
+
+            def fail_after_switch(source, destination):
+                real_copy(source, destination)
+                if source.name == "restore.db":
+                    raise OSError("test cutover failure")
+
+            with patch.object(backup_restore, "_sqlite_copy", side_effect=fail_after_switch):
+                failed = admin.post(path)
+            self.assertEqual(failed.status_code, 400, failed.text)
+            self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 200)
+
+            ready, release = Event(), Event()
+            restore = system_service.restore_sqlite_pair
+
+            def pause_restore(*args):
+                ready.set()
+                if not release.wait(10):
+                    raise RuntimeError("test restore did not resume")
+                return restore(*args)
+
+            with patch.object(system_service, "restore_sqlite_pair", side_effect=pause_restore):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(admin.post, path)
+                    try:
+                        self.assertTrue(ready.wait(10))
+                        self.assertEqual(maker.post("/api/tickets", json={}).status_code, 503)
+                        self.assertEqual(maker.post(path).status_code, 409)
+                    finally:
+                        release.set()
+                    response = pending.result(timeout=15)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertTrue((self.backups / response.json()["safety_snapshot"]).is_file())
+            safety = self.uploads.with_name(response.json()["safety_attachments"])
+            self.assertTrue((safety / after["attachment_path"]).is_file())
+            self._assert_at_b1(admin, before, after, evidence)
+            self.assertFalse((self.uploads / after["attachment_path"]).exists())
+
+    def test_mysql_restores_into_empty_target(self):
+        source = os.environ.get("BLUEMOON_TEST_RESTORE_SOURCE_MYSQL_DATABASE")
+        target = os.environ.get("BLUEMOON_TEST_RESTORE_MYSQL_DATABASE")
+        user = os.environ.get("BLUEMOON_TEST_RESTORE_MYSQL_USER")
+        if not source or not target or not user:
+            self.skipTest("Cần hai schema MySQL thử và tài khoản riêng để chạy PL-30.")
+        self.assertTrue(source.startswith("bluemoon_test_") and target.startswith("bluemoon_test_") and source != target)
+        self._setup_backend("mysql", source)
+        password = os.environ.get("BLUEMOON_TEST_RESTORE_MYSQL_PASSWORD", "")
+        target_dir = self.uploads.with_name("restored-uploads")
+        target_dir.mkdir()
+        settings = {"BLUEMOON_MYSQL_RESTORE_DATABASE": target, "BLUEMOON_MYSQL_RESTORE_USER": user,
+                    "BLUEMOON_MYSQL_RESTORE_PASSWORD": password, "BLUEMOON_MYSQL_RESTORE_UPLOAD_DIR": str(target_dir)}
+        target_config = {**get_mysql_config(), "database": target, "user": user, "password": password}
+
+        def assert_empty():
+            with closing(open_mysql_connection(target_config)) as conn:
+                self.assertFalse(conn.execute("SHOW TABLES").fetchall())
+            self.assertEqual(list(target_dir.iterdir()), [])
+
+        with patch.dict(os.environ, settings), TestClient(app) as admin, TestClient(app) as maker:
+            self._login(admin, "admin_bqt")
+            self._login(maker, "cudan1201")
+            evidence = b"%PDF-1.4\nMySQL B1"
+            before = self._write_ticket_attachment(maker, "PL30-before-B1", evidence)
+            backup = self._take_backup(admin)
+            after = self._write_after_b1(admin, maker)
+            path = f"/api/backups/{backup['id']}/restore"
+            assert_empty()
+
+            package = self.backups / backup["file_name"]
+            checksum = package.with_suffix(package.suffix + ".sha256")
+            checksum_value = checksum.read_bytes()
+            checksum.write_text("0" * 64, encoding="ascii")
+            self.assertEqual(admin.post(path).status_code, 400)
+            assert_empty()
+            checksum.write_bytes(checksum_value)
+
+            (target_dir / "existing.pdf").write_bytes(b"pre-existing")
+            rejected = admin.post(path)
+            self.assertEqual(rejected.status_code, 400, rejected.text)
+            self.assertEqual((target_dir / "existing.pdf").read_bytes(), b"pre-existing")
+            (target_dir / "existing.pdf").unlink()
+            load = backup_restore.load_mysql_dump
+
+            def fail_after_import(*args):
+                load(*args)
+                raise mysql_backup.BackupPackageError("test interruption after load")
+
+            with patch.object(backup_restore, "load_mysql_dump", side_effect=fail_after_import):
+                self.assertEqual(admin.post(path).status_code, 400)
+            assert_empty()
+
+            restored = admin.post(path)
+            self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertEqual(restored.json()["target_database"], target)
+            self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 200)
+
+        with patch.dict(os.environ, {"BLUEMOON_MYSQL_DATABASE": target, "BLUEMOON_MYSQL_USER": user,
+                                     "BLUEMOON_MYSQL_PASSWORD": password, "BLUEMOON_UPLOAD_DIR": str(target_dir)}):
+            with TestClient(app) as recovered:
+                self._login(recovered, "admin_bqt")
+                self._assert_at_b1(recovered, before, after, evidence)
+                self.assertFalse((target_dir / after["attachment_path"]).exists())
 
     def _verify_rejects_damage(self, admin, backup, normal_contents, member):
         path = self.backups / backup["file_name"]

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import shutil
 import sqlite3
+from contextlib import closing
 from uuid import uuid4
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -12,12 +12,16 @@ from typing import Any
 
 from pymysql import MySQLError
 
-from app.core.config import ROLE_ADMIN, get_backup_dir, get_db_backend, get_db_path
+from app.core.config import ROLE_ADMIN, get_backup_dir, get_db_backend
 from app.core.formatting import local_now_iso
 from app.core.security import NotFoundError, ValidationError, require_role
 from app.dao import base_dao, system_dao
-from app.db.database import db_session, get_connection, init_db, transaction
-from app.services.mysql_backup import BackupPackageError, create_mysql_package, verify_mysql_package
+from app.db.database import db_session, get_connection, transaction
+from app.services.backup_restore import restore_mysql_pair, restore_sqlite_pair
+from app.services.mysql_backup import (
+    BackupPackageError, attachment_references, create_mysql_package, create_sqlite_attachment_package,
+    read_verified_package, sqlite_attachment_package, verify_mysql_package,
+)
 
 
 def log_action(
@@ -198,13 +202,8 @@ def create_backup(
     if get_db_backend() == "mysql":
         return _create_mysql_backup(backup_dir, prefix, ts, btype, actor_id)
 
-    file_name = f"{prefix}_{ts}.db"
+    file_name = f"{prefix}_{ts}_{uuid4().hex}.db"
     dest_path = backup_dir / file_name
-    counter = 1
-    while dest_path.exists():
-        file_name = f"{prefix}_{ts}_{counter}.db"
-        dest_path = backup_dir / file_name
-        counter += 1
 
     src_conn = get_connection()
     dst_conn = sqlite3.connect(str(dest_path))
@@ -217,11 +216,18 @@ def create_backup(
     ok = _check_sqlite_integrity(dest_path)
     status = "VERIFIED" if ok else "CORRUPTED"
     if ok:
-        (backup_dir / f"{file_name}.sha256").write_text(_sha256_file(dest_path), encoding="utf-8")
+        try:
+            with closing(sqlite3.connect(dest_path)) as snapshot:
+                references = attachment_references(snapshot)
+            create_sqlite_attachment_package(dest_path, references)
+            (backup_dir / f"{file_name}.sha256").write_text(_sha256_file(dest_path), encoding="utf-8")
+        except (BackupPackageError, OSError, sqlite3.Error):
+            status = "FAILED"
 
     with transaction() as conn:
         bid = system_dao.insert_backup(conn, file_name, btype, status, actor_id, local_now_iso())
-        log_action(conn, actor_id, "DB_BACKUP", f"backup:{file_name}", f"{btype}:{status}", is_alert=(not ok))
+        action = "DB_BACKUP_FAIL" if status == "FAILED" else "DB_BACKUP"
+        log_action(conn, actor_id, action, f"backup:{file_name}", f"{btype}:{status}", is_alert=status != "VERIFIED")
         row = system_dao.find_backup_by_id(conn, bid)
     item = dict(row or {})
     item["exists_on_disk"] = dest_path.exists()
@@ -248,6 +254,16 @@ def run_scheduled_backup_if_due(max_age_hours: int = 24) -> dict[str, Any] | Non
         return None
 
 
+def _verified_sqlite_digest(database: Path) -> str:
+    if not _check_sqlite_integrity(database):
+        raise BackupPackageError("Bản sao SQLite không qua kiểm tra toàn vẹn.")
+    actual = _sha256_file(database)
+    sidecar = database.with_suffix(database.suffix + ".sha256")
+    if sidecar.exists() and sidecar.read_text(encoding="utf-8").strip() != actual:
+        raise BackupPackageError("Checksum bản sao SQLite không khớp.")
+    return actual
+
+
 def verify_backup(actor: dict[str, Any] | None, backup_id: int) -> dict[str, Any]:
     admin = require_role(actor, ROLE_ADMIN)
     backup_dir = get_backup_dir()
@@ -261,12 +277,16 @@ def verify_backup(actor: dict[str, Any] | None, backup_id: int) -> dict[str, Any
     if fp.name.endswith(".mysql.zip"):
         ok = verify_mysql_package(fp)
     else:
-        ok = _check_sqlite_integrity(fp)
-        sha_file = backup_dir / f"{row['file_name']}.sha256"
-        if ok and sha_file.exists():
-            expected = sha_file.read_text(encoding="utf-8").strip()
-            if expected and expected != _sha256_file(fp):
-                ok = False
+        try:
+            digest = _verified_sqlite_digest(fp)
+            with closing(sqlite3.connect(f"{fp.resolve().as_uri()}?mode=ro", uri=True)) as snapshot:
+                columns = {row[1] for row in snapshot.execute("PRAGMA table_info(tickets)")}
+                references = attachment_references(snapshot) if "attachment_path" in columns else set()
+            package = sqlite_attachment_package(fp)
+            attachments = read_verified_package(package, "sqlite", database_sha256=digest) if package.exists() else set()
+            ok = attachments == references
+        except (BackupPackageError, OSError, ValueError, sqlite3.Error):
+            ok = False
 
     new_status = "VERIFIED" if ok else "CORRUPTED"
     with transaction() as conn:
@@ -287,51 +307,26 @@ def restore_backup(actor: dict[str, Any] | None, backup_id: int) -> dict[str, An
     if not row:
         raise NotFoundError(f"Không tìm thấy bản sao lưu #{backup_id}.")
 
-    if get_db_backend() == "mysql" or row["file_name"].endswith(".mysql.zip"):
-        raise ValidationError("Chức năng phục hồi hiện chỉ hỗ trợ bản sao SQLite trên môi trường SQLite.")
-
     src_path = backup_dir / row["file_name"]
-    if not _check_sqlite_integrity(src_path):
-        with transaction() as conn:
-            system_dao.update_backup_status(conn, backup_id, "CORRUPTED")
-            log_action(conn, admin["id"], "DB_RESTORE_FAIL", f"backup:{row['file_name']}", "CORRUPTED", is_alert=True)
-        raise ValidationError("Bản sao lưu không tồn tại hoặc bị hỏng, từ chối phục hồi để đảm bảo an toàn dữ liệu.")
-
-    # Tạo bản sao an toàn trước khi ghi đè phục hồi
-    safety_name = f"pre_restore_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db"
-    safety_path = backup_dir / safety_name
-    live_path = get_db_path()
-    live_conn = get_connection()
-    safety_conn = sqlite3.connect(str(safety_path))
+    mysql_package = src_path.name.endswith(".mysql.zip")
+    if row["status"] == "FAILED" or mysql_package != (get_db_backend() == "mysql"):
+        raise ValidationError("Bản sao lưu không phù hợp với môi trường phục hồi.")
+    target = f"backup:{row['file_name']}"
     try:
-        live_conn.backup(safety_conn)
-    finally:
-        safety_conn.close()
-        live_conn.close()
-
-    # Thực hiện phục hồi bằng SQLite online backup API từ bản sao vào CSDL chính
-    src_conn = sqlite3.connect(str(src_path))
-    dst_conn = sqlite3.connect(str(live_path), timeout=15.0)
-    try:
-        src_conn.backup(dst_conn)
-    finally:
-        src_conn.close()
-        dst_conn.close()
-
-    if not _check_sqlite_integrity(live_path):
-        shutil.copy2(safety_path, live_path)
-        raise ValidationError("Kiểm tra toàn vẹn sau phục hồi thất bại; hệ thống đã giữ nguyên dữ liệu trước đó.")
-
-    # Nâng cấp lược đồ khi bản sao lưu được tạo bằng phiên bản cũ.
-    init_db(seed_data=False, db_path=live_path)
-    with transaction() as conn:
-        log_action(conn, admin["id"], "DB_RESTORE", f"backup:{row['file_name']}", "RESTORED_AND_VERIFIED", is_alert=False)
-    return {
-        "restored_from": row["file_name"],
-        "safety_snapshot": safety_name,
-        "status": "RESTORED_AND_VERIFIED",
-        "message": f"Đã phục hồi dữ liệu thành công từ bản sao lưu {row['file_name']} và xác minh toàn vẹn.",
-    }
+        if mysql_package:
+            result = restore_mysql_pair(src_path)
+        else:
+            result = restore_sqlite_pair(src_path, _verified_sqlite_digest(src_path))
+    except (BackupPackageError, OSError, ValueError, sqlite3.Error, MySQLError, ValidationError) as exc:
+        log_action_safe(admin["id"], "DB_RESTORE_FAIL", target, type(exc).__name__, is_alert=True)
+        if isinstance(exc, ValidationError):
+            raise
+        if isinstance(exc, BackupPackageError):
+            raise ValidationError(str(exc)) from exc
+        raise ValidationError("Không thể phục hồi CSDL và chứng từ. Kiểm tra cấu hình và nhật ký.") from exc
+    log_action_safe(admin["id"], "DB_RESTORE", target, "RESTORED_AND_VERIFIED")
+    return {**result, "restored_from": row["file_name"], "status": "RESTORED_AND_VERIFIED",
+            "message": "Đã phục hồi và xác minh CSDL cùng chứng từ."}
 
 
 def get_backup_file_path(actor: dict[str, Any] | None, backup_id: int) -> Path:
