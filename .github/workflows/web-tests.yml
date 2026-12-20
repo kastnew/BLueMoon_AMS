@@ -34,3 +34,81 @@ jobs:
         env:
           BLUEMOON_DB_BACKEND: sqlite
         run: python -m unittest discover -s tests -v
+
+  mysql-integration:
+    name: MySQL 8.4 Integration Suite (Python 3.12)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: bluemoon_ci_root
+          MYSQL_DATABASE: bluemoon_test_bootstrap
+          MYSQL_USER: bluemoon
+          MYSQL_PASSWORD: bluemoon_ci_pass
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ubluemoon -pbluemoon_ci_pass"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+
+    defaults:
+      run:
+        working-directory: bluemoon-web
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: bluemoon-web/requirements.txt
+
+      - name: Install dependencies and MySQL client
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          sudo apt-get update && sudo apt-get install -y default-mysql-client
+
+      - name: Provision isolated MySQL test schemas
+        run: |
+          for db in \
+            bluemoon_test_bootstrap \
+            bluemoon_test_household \
+            bluemoon_test_billing \
+            bluemoon_test_billing_period \
+            bluemoon_test_collection \
+            bluemoon_test_payment_lock \
+            bluemoon_test_transfer \
+            bluemoon_test_ticket \
+            bluemoon_test_backup \
+            bluemoon_test_integration; do
+            mysql -h 127.0.0.1 -P 3306 -uroot -pbluemoon_ci_root -e \
+              "CREATE DATABASE IF NOT EXISTS \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON \`$db\`.* TO 'bluemoon'@'%';"
+          done
+          mysql -h 127.0.0.1 -P 3306 -uroot -pbluemoon_ci_root -e "FLUSH PRIVILEGES;"
+
+      - name: Run MySQL 8 integration suite
+        env:
+          BLUEMOON_APP_PROFILE: dev
+          BLUEMOON_MYSQL_HOST: 127.0.0.1
+          BLUEMOON_MYSQL_PORT: "3306"
+          BLUEMOON_MYSQL_USER: bluemoon
+          BLUEMOON_MYSQL_PASSWORD: bluemoon_ci_pass
+          BLUEMOON_MYSQL_SSL: "0"
+          BLUEMOON_TEST_MYSQL_DATABASE: bluemoon_test_bootstrap
+          BLUEMOON_TEST_HOUSEHOLD_MYSQL_DATABASE: bluemoon_test_household
+          BLUEMOON_TEST_BILLING_MYSQL_DATABASE: bluemoon_test_billing
+          BLUEMOON_TEST_BILLING_PERIOD_MYSQL_DATABASE: bluemoon_test_billing_period
+          BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE: bluemoon_test_collection
+          BLUEMOON_TEST_PAYMENT_LOCK_MYSQL_DATABASE: bluemoon_test_payment_lock
+          BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE: bluemoon_test_transfer
+          BLUEMOON_TEST_TICKET_MYSQL_DATABASE: bluemoon_test_ticket
+          BLUEMOON_TEST_BACKUP_MYSQL_DATABASE: bluemoon_test_backup
+          BLUEMOON_TEST_INTEGRATION_MYSQL_DATABASE: bluemoon_test_integration
+        run: python -m unittest discover -s tests -v
