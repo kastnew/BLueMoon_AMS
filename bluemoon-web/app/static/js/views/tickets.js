@@ -2,7 +2,7 @@
  * Màn hình Quản lý Yêu cầu / Phản ánh Ticket theo cơ chế Maker-Checker, đối chiếu cũ/mới & Chứng từ (UC008 - UC009)
  */
 
-import { apiRequest, buildQuery, downloadFile } from "../api.js";
+import { apiRequest, buildQuery, isNetworkError } from "../api.js";
 import {
   clearFormErrors,
   closeModal,
@@ -20,21 +20,162 @@ import {
   ticketTypeLabel,
 } from "../utils.js";
 
+function parseFilenameFromDisposition(headerValue, fallbackName) {
+  if (!headerValue) return fallbackName;
+  const utf8Match = headerValue.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const plainMatch = headerValue.match(/filename="?([^";]+)"?/i);
+  if (plainMatch && plainMatch[1]) {
+    return plainMatch[1].trim();
+  }
+  return fallbackName;
+}
+
+async function downloadTicketAttachment(url, fallbackName) {
+  let res;
+  try {
+    res = await fetch(url, { credentials: "same-origin" });
+  } catch {
+    throw new Error("Không thể kết nối tới máy chủ để tải chứng từ đính kèm. Vui lòng thử lại.");
+  }
+
+  if (!res.ok) {
+    let errMsg = `Không thể tải chứng từ (Mã ${res.status}).`;
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {
+      try {
+        const data = await res.json();
+        if (data && data.error) errMsg = data.error;
+      } catch {
+        // ignore JSON parse error
+      }
+    }
+    if (res.status === 401) {
+      await apiRequest("/api/auth/me").catch(() => {});
+      const authErr = new Error(errMsg);
+      authErr.status = 401;
+      throw authErr;
+    }
+    const err = new Error(errMsg);
+    err.status = res.status;
+    throw err;
+  }
+
+  const blob = await res.blob();
+  const filename = parseFilenameFromDisposition(res.headers.get("content-disposition"), fallbackName);
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}
+
+function renderTicketProposedHtml(t) {
+  const p = t.proposed_json;
+  const diffs = Array.isArray(t.diff_fields) ? t.diff_fields : [];
+  if (p && p.action === "ADD_RESIDENT") {
+    return `
+      <div class="banner banner-info" style="margin:12px 0;">
+        <strong>Dữ liệu nhân khẩu đề xuất bổ sung (chưa ghi vào CSDL chính thức):</strong>
+        <div style="margin-top:6px;">
+          Họ tên: <strong>${escapeHtml(p.full_name)}</strong> • Ngày sinh: <strong>${formatDate(p.date_of_birth)}</strong> •
+          Giới tính: ${escapeHtml(p.gender)} • CCCD: <span class="mono">${escapeHtml(p.id_number || "—")}</span> •
+          Quan hệ: <strong>${escapeHtml(p.relationship)}</strong>
+        </div>
+      </div>
+    `;
+  }
+  if (p && (p.action === "UPDATE_RESIDENT" || p.action === "UPDATE_HOUSEHOLD") && diffs.length) {
+    return `
+      <div class="banner ${t.has_conflict ? "banner-warning" : "banner-info"}" style="margin:12px 0;" data-ticket-diff data-has-conflict="${t.has_conflict ? "true" : "false"}">
+        <strong>Đối chiếu dữ liệu Cũ → Mới (${p.action === "UPDATE_RESIDENT" ? "Sửa nhân khẩu" : "Cập nhật hộ"}):</strong>
+        ${
+          t.has_conflict
+            ? `<div class="text-danger fw-600" style="margin-top:4px;">CẢNH BÁO (UC009 luồng 2b): Hồ sơ gốc đã bị thay đổi kể từ lúc cư dân gửi yêu cầu! Hãy đối chiếu cột "Hiện tại trong CSDL" trước khi phê duyệt hoặc tải lại dữ liệu mới nhất.</div>`
+            : ""
+        }
+        <div class="table-wrap" style="margin-top:8px;">
+          <table>
+            <thead><tr><th>Trường</th><th>Giá trị cũ (lúc gửi)</th><th>Đề xuất mới</th><th>Hiện tại trong CSDL</th></tr></thead>
+            <tbody>
+              ${diffs
+                .map(
+                  (d) => `<tr data-diff-field="${escapeHtml(d.field)}" data-changed="${d.changed_since_submit ? "true" : "false"}">
+                    <td class="fw-600">${escapeHtml(d.label)}</td>
+                    <td>${escapeHtml(d.old_value || "—")}</td>
+                    <td class="fw-700 text-success">${escapeHtml(d.new_value || "—")}</td>
+                    <td class="${d.changed_since_submit ? "text-danger fw-700" : ""}">${escapeHtml(d.current_value || "—")}${d.changed_since_submit ? " (đã đổi)" : ""}</td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+  if (p && p.action === "REGISTER_RESIDENCE") {
+    return `
+      <div class="banner banner-info" style="margin:12px 0;">
+        <strong>Đề xuất đăng ký Tạm trú / Tạm vắng:</strong>
+        <div style="margin-top:6px;">
+          Nhân khẩu: <strong>${escapeHtml(p.resident_name || "#" + p.resident_id)}</strong> •
+          Loại: ${renderBadge(p.type)} • Từ <strong>${formatDate(p.from_date)}</strong> đến <strong>${formatDate(p.to_date)}</strong>
+          ${p.address ? ` • Địa chỉ: <strong>${escapeHtml(p.address)}</strong>` : ""}
+          • Lý do: ${escapeHtml(p.reason || "—")}
+        </div>
+      </div>
+    `;
+  }
+  if (p && p.action === "DISPUTE_FEE") {
+    return `
+      <div class="banner banner-warning" style="margin:12px 0;">
+        <strong>Khoản thu bị phản ánh sai sót:</strong>
+        <div style="margin-top:6px;">
+          Hóa đơn #${p.invoice_id} — <strong>${escapeHtml(p.fee_name)}</strong> (Kỳ ${formatBillingMonth(p.billing_month)}) •
+          Phải thu: <strong>${formatVnd(p.amount)} đ</strong> • Đã nộp: <strong>${formatVnd(p.paid_amount)} đ</strong>
+        </div>
+      </div>
+    `;
+  }
+  return "";
+}
+
+function renderTicketResponseHtml(t) {
+  if (!t.response) return "";
+  return `
+    <div class="banner ${t.status === "REJECTED" ? "banner-danger" : "banner-success"}" style="margin-top:12px;" data-ticket-response>
+      <strong>Phản hồi của BQT (${escapeHtml(t.handler_name || "BQT")} • ${formatDateTime(t.responded_at)}):</strong>
+      <div style="margin-top:4px;">${escapeHtml(t.response)}</div>
+    </div>
+  `;
+}
+
 export async function renderTicketsView(container, { user }) {
   const isAdmin = user.role === "ADMIN_BQT";
   const isResident = user.role === "CU_DAN";
   const state = { keyword: "", status: "", type: "", page: 1 };
+  let ticketsRequestSeq = 0;
 
   container.innerHTML = `
     <div class="card">
       <div class="toolbar">
         <div class="toolbar-filters">
           <div class="form-group" style="min-width:220px;">
-            <label>Tìm kiếm tiêu đề / nội dung / hộ</label>
+            <label for="tk-search">Tìm kiếm tiêu đề / nội dung / hộ</label>
             <input type="text" id="tk-search" placeholder="Nhập từ khóa..." />
           </div>
           <div class="form-group">
-            <label>Loại yêu cầu</label>
+            <label for="tk-type">Loại yêu cầu</label>
             <select id="tk-type">
               <option value="">Tất cả</option>
               <option value="NHAN_KHAU">Thêm/sửa nhân khẩu</option>
@@ -45,7 +186,7 @@ export async function renderTicketsView(container, { user }) {
             </select>
           </div>
           <div class="form-group">
-            <label>Trạng thái</label>
+            <label for="tk-status">Trạng thái</label>
             <select id="tk-status">
               <option value="">Tất cả</option>
               <option value="PENDING">Chờ duyệt</option>
@@ -59,6 +200,8 @@ export async function renderTicketsView(container, { user }) {
           ${isResident ? `<button type="button" class="btn btn-primary" id="tk-create-btn">+ Gửi yêu cầu / Phản ánh</button>` : ""}
         </div>
       </div>
+
+      <div id="tk-error" class="banner banner-danger" role="alert" style="margin-bottom:12px;" hidden></div>
 
       <div class="table-wrap">
         <table>
@@ -80,149 +223,169 @@ export async function renderTicketsView(container, { user }) {
     </div>
   `;
 
+  const errorEl = document.getElementById("tk-error");
+  const tbody = document.getElementById("tk-tbody");
+  const paginationEl = document.getElementById("tk-pagination");
+
+  function clearListError() {
+    if (!errorEl) return;
+    errorEl.hidden = true;
+    errorEl.innerHTML = "";
+    errorEl.removeAttribute("data-error-type");
+  }
+
+  function showListError(err, onRetry) {
+    if (!errorEl) return;
+    const network = isNetworkError(err);
+    errorEl.hidden = false;
+    errorEl.dataset.errorType = network ? "network" : "request";
+    errorEl.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+        <div>
+          <strong>${escapeHtml(network ? "Mất kết nối tới máy chủ" : "Không thể tải danh sách yêu cầu")}</strong>
+          <div>${escapeHtml(err?.message || "Đã xảy ra lỗi khi tải danh sách yêu cầu / phản ánh.")}</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="tk-retry-btn">Thử lại</button>
+      </div>
+    `;
+    const retryBtn = document.getElementById("tk-retry-btn");
+    if (retryBtn) {
+      retryBtn.onclick = () => {
+        retryBtn.disabled = true;
+        retryBtn.textContent = "Đang thử lại...";
+        onRetry();
+      };
+    }
+  }
+
   async function loadTickets() {
-    const res = await apiRequest(`/api/tickets${buildQuery({ ...state, page_size: 12 })}`);
-    const tbody = document.getElementById("tk-tbody");
-    tbody.innerHTML = res.items.length
-      ? res.items
-          .map(
-            (t) => `
-        <tr>
-          <td class="mono fw-700">#${t.id}</td>
-          <td><span class="badge badge-info">${escapeHtml(ticketTypeLabel(t.type))}</span></td>
-          <td>
-            <div class="fw-600">${escapeHtml(t.title)} ${t.has_attachment ? `<span class="badge badge-neutral">📎 Chứng từ</span>` : ""}</div>
-            <div class="muted" style="font-size:14px;">Hộ ${escapeHtml(t.household_code)} (Căn ${escapeHtml(t.apartment_number)}) • ${escapeHtml(t.author_name || "")}</div>
-          </td>
-          <td>${formatDateTime(t.created_at)}</td>
-          <td>${renderBadge(t.status)}</td>
-          <td>${escapeHtml(t.handler_name || "Chưa phân công")}</td>
-          <td style="text-align:right;">
-            <button type="button" class="btn btn-outline btn-sm" data-tk-view="${t.id}">
-              ${isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO") ? "Xem &amp; Duyệt" : "Chi tiết"}
-            </button>
-          </td>
-        </tr>`
-          )
-          .join("")
-      : `<tr><td colspan="7" class="empty-state">Không có yêu cầu / phản ánh nào phù hợp.</td></tr>`;
+    const reqId = ++ticketsRequestSeq;
+    clearListError();
+    tbody.innerHTML = `<tr data-loading-state="tickets"><td colspan="7" class="empty-state">Đang tải danh sách yêu cầu / phản ánh...</td></tr>`;
+    try {
+      const res = await apiRequest(`/api/tickets${buildQuery({ ...state, page_size: 12 })}`);
+      if (reqId !== ticketsRequestSeq) return;
+      const hasFilters = Boolean(state.keyword.trim() || state.status || state.type);
+      tbody.innerHTML = res.items.length
+        ? res.items
+            .map(
+              (t) => `
+          <tr>
+            <td class="mono fw-700">#${t.id}</td>
+            <td><span class="badge badge-info">${escapeHtml(ticketTypeLabel(t.type))}</span></td>
+            <td>
+              <div class="fw-600">${escapeHtml(t.title)} ${t.has_attachment ? `<span class="badge badge-neutral">📎 Chứng từ</span>` : ""}</div>
+              <div class="muted" style="font-size:14px;">Hộ ${escapeHtml(t.household_code)} (Căn ${escapeHtml(t.apartment_number)}) • ${escapeHtml(t.author_name || "")}</div>
+            </td>
+            <td>${formatDateTime(t.created_at)}</td>
+            <td>${renderBadge(t.status)}</td>
+            <td>${escapeHtml(t.handler_name || "Chưa phân công")}</td>
+            <td style="text-align:right;">
+              <button type="button" class="btn btn-outline btn-sm" data-tk-view="${t.id}">
+                ${isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO") ? "Xem &amp; Duyệt" : "Chi tiết"}
+              </button>
+            </td>
+          </tr>`
+            )
+            .join("")
+        : `<tr data-empty-state="tickets" data-filtered="${hasFilters ? "true" : "false"}">
+            <td colspan="7" class="empty-state">
+              <div>${hasFilters ? "Không có yêu cầu / phản ánh nào khớp bộ lọc hiện tại." : "Chưa có yêu cầu / phản ánh nào."}</div>
+              ${hasFilters ? `<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;" id="tk-clear-filters-btn">Xóa bộ lọc</button>` : ""}
+            </td>
+          </tr>`;
 
-    tbody.querySelectorAll("[data-tk-view]").forEach((btn) => {
-      btn.onclick = () => openTicketDetailModal(Number(btn.dataset.tkView));
-    });
+      const clearBtn = document.getElementById("tk-clear-filters-btn");
+      if (clearBtn) {
+        clearBtn.onclick = () => {
+          state.keyword = "";
+          state.status = "";
+          state.type = "";
+          state.page = 1;
+          document.getElementById("tk-search").value = "";
+          document.getElementById("tk-type").value = "";
+          document.getElementById("tk-status").value = "";
+          loadTickets();
+        };
+      }
 
-    renderPagination(document.getElementById("tk-pagination"), {
-      page: res.page,
-      pageSize: res.page_size,
-      total: res.total,
-      onPageChange: (p) => {
-        state.page = p;
-        loadTickets();
-      },
-    });
+      tbody.querySelectorAll("[data-tk-view]").forEach((btn) => {
+        btn.onclick = () => openTicketDetailModal(Number(btn.dataset.tkView));
+      });
+
+      renderPagination(paginationEl, {
+        page: res.page,
+        pageSize: res.page_size,
+        total: res.total,
+        onPageChange: (p) => {
+          state.page = p;
+          loadTickets();
+        },
+      });
+    } catch (err) {
+      if (reqId !== ticketsRequestSeq) return;
+      if (err && err.status === 401) return;
+      tbody.innerHTML = `<tr data-error-state="tickets"><td colspan="7" class="empty-state">Không thể tải danh sách yêu cầu.</td></tr>`;
+      paginationEl.innerHTML = "";
+      showListError(err, loadTickets);
+    }
   }
 
   async function openTicketDetailModal(ticketId) {
-    const res = await apiRequest(`/api/tickets/${ticketId}`);
-    const t = res.ticket;
-    const canProcess = isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO");
-    const p = t.proposed_json;
-    const diffs = t.diff_fields || [];
+    let res;
+    try {
+      res = await apiRequest(`/api/tickets/${ticketId}`);
+    } catch (err) {
+      if (err && err.status === 401) return;
+      showToast(err?.message || "Không thể tải chi tiết yêu cầu.", "error");
+      return;
+    }
 
-    let proposedHtml = "";
-    if (p && p.action === "ADD_RESIDENT") {
-      proposedHtml = `
-        <div class="banner banner-info" style="margin:12px 0;">
-          <strong>Dữ liệu nhân khẩu đề xuất bổ sung (chưa ghi vào CSDL chính thức):</strong>
-          <div style="margin-top:6px;">
-            Họ tên: <strong>${escapeHtml(p.full_name)}</strong> • Ngày sinh: <strong>${formatDate(p.date_of_birth)}</strong> •
-            Giới tính: ${escapeHtml(p.gender)} • CCCD: <span class="mono">${escapeHtml(p.id_number || "—")}</span> •
-            Quan hệ: <strong>${escapeHtml(p.relationship)}</strong>
-          </div>
-        </div>
-      `;
-    } else if (p && (p.action === "UPDATE_RESIDENT" || p.action === "UPDATE_HOUSEHOLD") && diffs.length) {
-      proposedHtml = `
-        <div class="banner ${t.has_conflict ? "banner-warning" : "banner-info"}" style="margin:12px 0;">
-          <strong>Đối chiếu dữ liệu Cũ → Mới (${p.action === "UPDATE_RESIDENT" ? "Sửa nhân khẩu" : "Cập nhật hộ"}):</strong>
-          ${t.has_conflict ? `<div class="text-danger fw-600" style="margin-top:4px;">CẢNH BÁO (UC009 luồng 2b): Hồ sơ gốc đã bị thay đổi kể từ lúc cư dân gửi yêu cầu!</div>` : ""}
-          <div class="table-wrap" style="margin-top:8px;">
-            <table>
-              <thead><tr><th>Trường</th><th>Giá trị cũ (lúc gửi)</th><th>Đề xuất mới</th><th>Hiện tại trong CSDL</th></tr></thead>
-              <tbody>
-                ${diffs
-                  .map(
-                    (d) => `<tr>
-                      <td class="fw-600">${escapeHtml(d.label)}</td>
-                      <td>${escapeHtml(d.old_value || "—")}</td>
-                      <td class="fw-700 text-success">${escapeHtml(d.new_value || "—")}</td>
-                      <td class="${d.changed_since_submit ? "text-danger fw-700" : ""}">${escapeHtml(d.current_value || "—")}</td>
-                    </tr>`
-                  )
-                  .join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      `;
-    } else if (p && p.action === "REGISTER_RESIDENCE") {
-      proposedHtml = `
-        <div class="banner banner-info" style="margin:12px 0;">
-          <strong>Đề xuất đăng ký Tạm trú / Tạm vắng:</strong>
-          <div style="margin-top:6px;">
-            Nhân khẩu: <strong>${escapeHtml(p.resident_name || "#" + p.resident_id)}</strong> •
-            Loại: ${renderBadge(p.type)} • Từ <strong>${formatDate(p.from_date)}</strong> đến <strong>${formatDate(p.to_date)}</strong>
-            ${p.address ? ` • Địa chỉ: <strong>${escapeHtml(p.address)}</strong>` : ""}
-            • Lý do: ${escapeHtml(p.reason || "—")}
-          </div>
-        </div>
-      `;
-    } else if (p && p.action === "DISPUTE_FEE") {
-      proposedHtml = `
-        <div class="banner banner-warning" style="margin:12px 0;">
-          <strong>Khoản thu bị phản ánh sai sót:</strong>
-          <div style="margin-top:6px;">
-            Hóa đơn #${p.invoice_id} — <strong>${escapeHtml(p.fee_name)}</strong> (Kỳ ${formatBillingMonth(p.billing_month)}) •
-            Phải thu: <strong>${formatVnd(p.amount)} đ</strong> • Đã nộp: <strong>${formatVnd(p.paid_amount)} đ</strong>
-          </div>
-        </div>
+    let currentTicket = res.ticket;
+    const isProcessable = (t) => isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO");
+    const canProcessInitial = isProcessable(currentTicket);
+    const pInitial = currentTicket.proposed_json;
+    const showApplyOptions = Boolean(pInitial && pInitial.action !== "DISPUTE_FEE");
+
+    function renderForceOverwriteControl(t) {
+      if (!isProcessable(t) || !t.has_conflict) return "";
+      return `
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px;color:var(--danger);" data-force-overwrite-label>
+          <input type="checkbox" name="force_overwrite" style="width:auto;" />
+          <span>Tôi đã đối chiếu lại và xác nhận ghi đè hồ sơ đã đổi</span>
+        </label>
       `;
     }
 
-    const attachmentHtml = t.has_attachment
+    const attachmentHtml = currentTicket.has_attachment
       ? `<div style="margin-top:10px;">
-           <button type="button" class="btn btn-outline btn-sm" id="tk-dl-att">📎 Tải chứng từ đính kèm (${escapeHtml(t.attachment_name || "file")})</button>
+           <button type="button" class="btn btn-outline btn-sm" id="tk-dl-att">📎 Tải chứng từ đính kèm (${escapeHtml(currentTicket.attachment_name || "file")})</button>
+           <div id="tk-att-error" class="field-error" style="margin-top:4px;"></div>
          </div>`
       : "";
 
     openModal({
-      title: `Yêu cầu #${t.id} — ${ticketTypeLabel(t.type)}`,
+      title: `Yêu cầu #${currentTicket.id} — ${ticketTypeLabel(currentTicket.type)}`,
       bodyHtml: `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-          <div><strong>${escapeHtml(t.title)}</strong></div>
-          <div>${renderBadge(t.status)}</div>
+          <div><strong>${escapeHtml(currentTicket.title)}</strong></div>
+          <div id="tk-status-badge-wrap">${renderBadge(currentTicket.status)}</div>
         </div>
         <div class="muted" style="font-size:14px;margin-bottom:10px;">
-          Hộ <strong>${escapeHtml(t.household_code)}</strong> (Căn ${escapeHtml(t.apartment_number)}) • Người gửi: ${escapeHtml(t.author_name)} • Lúc: ${formatDateTime(t.created_at)}
+          Hộ <strong>${escapeHtml(currentTicket.household_code)}</strong> (Căn ${escapeHtml(currentTicket.apartment_number)}) • Người gửi: ${escapeHtml(currentTicket.author_name)} • Lúc: ${formatDateTime(currentTicket.created_at)}
         </div>
-        <div style="padding:12px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;white-space:pre-wrap;">${escapeHtml(t.content)}</div>
+        <div style="padding:12px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;white-space:pre-wrap;">${escapeHtml(currentTicket.content)}</div>
         ${attachmentHtml}
-        ${proposedHtml}
+        <div id="tk-proposed-wrap">${renderTicketProposedHtml(currentTicket)}</div>
+        <div id="tk-response-wrap">${renderTicketResponseHtml(currentTicket)}</div>
+        <div id="tk-conflict-alert" class="banner banner-warning" style="margin-top:12px;" hidden></div>
         ${
-          t.response
-            ? `<div class="banner ${t.status === "REJECTED" ? "banner-danger" : "banner-success"}" style="margin-top:12px;">
-                <strong>Phản hồi của BQT (${escapeHtml(t.handler_name || "BQT")} • ${formatDateTime(t.responded_at)}):</strong>
-                <div style="margin-top:4px;">${escapeHtml(t.response)}</div>
-              </div>`
-            : ""
-        }
-        ${
-          canProcess
+          canProcessInitial
             ? `<form id="tk-process-form" class="form-stack" style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;" novalidate>
                 <div class="form-alert" hidden></div>
                 <div class="form-grid-2">
                   <div class="form-group">
-                    <label>Quyết định xử lý <span class="req">*</span></label>
+                    <label for="tk-decision">Quyết định xử lý <span class="req">*</span></label>
                     <select name="decision" id="tk-decision">
                       <option value="APPROVED">Phê duyệt (APPROVED)</option>
                       <option value="NEED_INFO">Yêu cầu bổ sung (NEED_INFO)</option>
@@ -230,75 +393,224 @@ export async function renderTicketsView(container, { user }) {
                     </select>
                   </div>
                   ${
-                    p && p.action !== "DISPUTE_FEE"
+                    showApplyOptions
                       ? `<div class="form-group" style="justify-content:flex-end;">
                           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                            <input type="checkbox" name="apply_changes" checked style="width:auto;" />
+                            <input type="checkbox" name="apply_changes" id="tk-apply-changes" checked style="width:auto;" />
                             <span>Tự động áp dụng thay đổi vào CSDL khi duyệt</span>
                           </label>
-                          ${
-                            t.has_conflict
-                              ? `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px;color:var(--danger);">
-                                   <input type="checkbox" name="force_overwrite" style="width:auto;" />
-                                   <span>Tôi đã đối chiếu lại và xác nhận ghi đè hồ sơ đã đổi</span>
-                                 </label>`
-                              : ""
-                          }
+                          <div id="tk-force-wrap">${renderForceOverwriteControl(currentTicket)}</div>
                         </div>`
                       : ""
                   }
                 </div>
                 <div class="form-group">
-                  <label>Nội dung phản hồi / Lý do (bắt buộc khi Từ chối hoặc Cần bổ sung)</label>
-                  <textarea name="response" rows="3" placeholder="Nhập phản hồi gửi tới cư dân..."></textarea>
+                  <label for="tk-process-response">Nội dung phản hồi / Lý do (bắt buộc khi Từ chối hoặc Cần bổ sung)</label>
+                  <textarea id="tk-process-response" name="response" rows="3" placeholder="Nhập phản hồi gửi tới cư dân..."></textarea>
                   <span class="field-error" data-error-for="response"></span>
                 </div>
               </form>`
             : ""
         }
       `,
-      footerHtml: canProcess
+      footerHtml: canProcessInitial
         ? `<button type="button" class="btn btn-outline" id="tk-det-close">Đóng</button>
-           <button type="submit" form="tk-process-form" class="btn btn-primary">Xác nhận xử lý</button>`
+           <button type="submit" form="tk-process-form" class="btn btn-primary" id="tk-process-submit">Xác nhận xử lý</button>`
         : `<button type="button" class="btn btn-primary" id="tk-det-close">Đóng</button>`,
     });
 
     document.getElementById("tk-det-close").onclick = closeModal;
     const dlAttBtn = document.getElementById("tk-dl-att");
+    const attErrEl = document.getElementById("tk-att-error");
     if (dlAttBtn) {
-      dlAttBtn.onclick = () => downloadFile(`/api/tickets/${t.id}/attachment`);
+      dlAttBtn.onclick = async () => {
+        if (attErrEl) attErrEl.textContent = "";
+        dlAttBtn.disabled = true;
+        const originalText = dlAttBtn.textContent;
+        dlAttBtn.textContent = "Đang tải chứng từ...";
+        try {
+          await downloadTicketAttachment(`/api/tickets/${currentTicket.id}/attachment`, currentTicket.attachment_name || `chung_tu_${currentTicket.id}`);
+        } catch (err) {
+          if (err && err.status === 401) return;
+          const msg = err?.message || "Không thể tải chứng từ đính kèm.";
+          if (attErrEl) attErrEl.textContent = msg;
+          showToast(msg, "error");
+        } finally {
+          dlAttBtn.disabled = false;
+          dlAttBtn.textContent = originalText;
+        }
+      };
     }
+
     const pForm = document.getElementById("tk-process-form");
+    const submitBtn = document.getElementById("tk-process-submit");
+    const statusWrap = document.getElementById("tk-status-badge-wrap");
+    const proposedWrap = document.getElementById("tk-proposed-wrap");
+    const responseWrap = document.getElementById("tk-response-wrap");
+    const conflictAlert = document.getElementById("tk-conflict-alert");
+    const forceWrap = document.getElementById("tk-force-wrap");
+
+    function syncApplyControls() {
+      if (!pForm) return;
+      const approved = pForm.decision.value === "APPROVED";
+      const applyChk = pForm.querySelector('input[name="apply_changes"]');
+      const forceChk = pForm.querySelector('input[name="force_overwrite"]');
+      if (applyChk) {
+        applyChk.disabled = !approved;
+      }
+      if (forceChk) {
+        const allowForce = approved && (!applyChk || applyChk.checked);
+        forceChk.disabled = !allowForce;
+        if (!allowForce) forceChk.checked = false;
+      }
+    }
+
+    function showConflictGuidance(message, { refreshed = false, finalized = false } = {}) {
+      if (!conflictAlert) return;
+      conflictAlert.hidden = false;
+      conflictAlert.className = `banner ${finalized ? "banner-info" : "banner-warning"}`;
+      conflictAlert.dataset.conflictState = finalized ? "finalized" : "conflict";
+      const guideText = finalized
+        ? "Yêu cầu này đã được xử lý bởi một quản trị viên khác. Trạng thái và phản hồi mới nhất từ máy chủ đã được hiển thị bên trên."
+        : refreshed
+          ? "Bảng đối chiếu Cũ / Mới / Hiện tại đã được cập nhật từ máy chủ. Vui lòng kiểm tra lại giá trị hiện tại và đánh dấu xác nhận ghi đè nếu vẫn muốn phê duyệt."
+          : "Bảng đối chiếu Cũ / Mới / Hiện tại được giữ nguyên để bạn kiểm tra. Hãy nhấn \"Tải lại dữ liệu mới nhất\" trước khi thử lại.";
+      conflictAlert.innerHTML = `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+          <div>
+            <strong>${escapeHtml(finalized ? "Yêu cầu đã được xử lý trước đó" : "Xung đột dữ liệu (409)")}:</strong>
+            <div style="margin-top:4px;">${escapeHtml(message)}</div>
+            <div style="margin-top:4px;font-size:13px;">${escapeHtml(guideText)}</div>
+          </div>
+          ${finalized ? "" : `<button type="button" class="btn btn-outline btn-sm" id="tk-reload-detail-btn">Tải lại dữ liệu mới nhất</button>`}
+        </div>
+      `;
+      const reloadBtn = document.getElementById("tk-reload-detail-btn");
+      if (reloadBtn) {
+        reloadBtn.onclick = () => reloadTicketDetail({ fromConflictMessage: message });
+      }
+    }
+
+    async function reloadTicketDetail({ fromConflictMessage = "" } = {}) {
+      const reloadBtn = document.getElementById("tk-reload-detail-btn");
+      if (reloadBtn) {
+        reloadBtn.disabled = true;
+        reloadBtn.textContent = "Đang tải lại...";
+      }
+      try {
+        const latest = await apiRequest(`/api/tickets/${currentTicket.id}`);
+        currentTicket = latest.ticket;
+        if (statusWrap) statusWrap.innerHTML = renderBadge(currentTicket.status);
+        if (proposedWrap) proposedWrap.innerHTML = renderTicketProposedHtml(currentTicket);
+        if (responseWrap) responseWrap.innerHTML = renderTicketResponseHtml(currentTicket);
+        if (forceWrap) {
+          forceWrap.innerHTML = renderForceOverwriteControl(currentTicket);
+        }
+        if (!isProcessable(currentTicket)) {
+          if (pForm) pForm.hidden = true;
+          if (submitBtn) {
+            submitBtn.hidden = true;
+            submitBtn.disabled = true;
+          }
+          showConflictGuidance(
+            fromConflictMessage || `Trạng thái hiện tại từ máy chủ: ${currentTicket.status}.`,
+            { finalized: true }
+          );
+          loadTickets();
+          return;
+        }
+        syncApplyControls();
+        if (fromConflictMessage) {
+          showConflictGuidance(fromConflictMessage, { refreshed: true });
+        } else if (conflictAlert && !currentTicket.has_conflict) {
+          conflictAlert.hidden = true;
+          conflictAlert.innerHTML = "";
+        } else if (conflictAlert) {
+          showConflictGuidance("Hồ sơ gốc đã thay đổi kể từ lúc cư dân gửi yêu cầu.", { refreshed: true });
+        }
+      } catch (err) {
+        if (err && err.status === 401) return;
+        showConflictGuidance(
+          fromConflictMessage || err?.message || "Không thể tải lại dữ liệu mới nhất từ máy chủ.",
+          { refreshed: false }
+        );
+      } finally {
+        const btn = document.getElementById("tk-reload-detail-btn");
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Tải lại dữ liệu mới nhất";
+        }
+      }
+    }
+
     if (pForm) {
+      pForm.decision.addEventListener("change", syncApplyControls);
+      const applyChkInit = pForm.querySelector('input[name="apply_changes"]');
+      if (applyChkInit) {
+        applyChkInit.addEventListener("change", syncApplyControls);
+      }
+      syncApplyControls();
+
       pForm.onsubmit = async (e) => {
         e.preventDefault();
+        if (submitBtn && submitBtn.disabled) return;
         clearFormErrors(pForm);
+        const applyChk = pForm.querySelector('input[name="apply_changes"]');
+        const forceChk = pForm.querySelector('input[name="force_overwrite"]');
+        const applyChanges = Boolean(applyChk ? applyChk.checked : true);
+        const forceOverwrite = Boolean(forceChk ? forceChk.checked : false);
+
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Đang xử lý...";
+        }
         try {
-          const out = await apiRequest(`/api/tickets/${t.id}/process`, {
+          const out = await apiRequest(`/api/tickets/${currentTicket.id}/process`, {
             method: "POST",
             body: {
               decision: pForm.decision.value,
               response: pForm.response.value,
-              apply_changes: pForm.apply_changes ? pForm.apply_changes.checked : true,
-              force_overwrite: pForm.force_overwrite ? pForm.force_overwrite.checked : false,
+              apply_changes: applyChanges,
+              force_overwrite: forceOverwrite,
             },
           });
+          currentTicket = out.ticket || currentTicket;
           closeModal();
-          showToast(out.message, "success");
+          showToast(out.message || "Đã xử lý và phản hồi yêu cầu.", "success");
           loadTickets();
         } catch (err) {
-          showFormError(pForm, err.message, err.field);
+          if (err && err.status === 401) return;
+          if (err && err.status === 409) {
+            clearFormErrors(pForm);
+            await reloadTicketDetail({ fromConflictMessage: err.message });
+          } else {
+            showFormError(pForm, err.message, err.field);
+          }
+        } finally {
+          if (submitBtn && !submitBtn.hidden) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Xác nhận xử lý";
+          }
         }
       };
     }
   }
 
   async function openCreateTicketModal() {
-    const [resList, invList, hhDetail] = await Promise.all([
-      apiRequest("/api/residents?page_size=100"),
-      apiRequest("/api/invoices?page_size=50"),
-      user.household_id ? apiRequest(`/api/households/${user.household_id}`) : Promise.resolve({ household: null }),
-    ]);
+    let resList;
+    let invList;
+    let hhDetail;
+    try {
+      [resList, invList, hhDetail] = await Promise.all([
+        apiRequest("/api/residents?page_size=100"),
+        apiRequest("/api/invoices?page_size=50"),
+        user.household_id ? apiRequest(`/api/households/${user.household_id}`) : Promise.resolve({ household: null }),
+      ]);
+    } catch (err) {
+      if (err && err.status === 401) return;
+      showToast(err?.message || "Không thể tải dữ liệu biểu mẫu gửi yêu cầu.", "error");
+      return;
+    }
     const members = resList.items;
     const invoices = invList.items;
     const hh = hhDetail.household;
@@ -451,12 +763,13 @@ export async function renderTicketsView(container, { user }) {
       `,
       footerHtml: `
         <button type="button" class="btn btn-outline" id="tk-cr-cancel">Hủy</button>
-        <button type="submit" form="tk-create-form" class="btn btn-primary">Gửi yêu cầu</button>
+        <button type="submit" form="tk-create-form" class="btn btn-primary" id="tk-cr-submit">Gửi yêu cầu</button>
       `,
     });
 
     document.getElementById("tk-cr-cancel").onclick = closeModal;
     const form = document.getElementById("tk-create-form");
+    const createSubmitBtn = document.getElementById("tk-cr-submit");
     const typeSel = document.getElementById("tk-create-type");
     const boxRes = document.getElementById("tk-prop-resident");
     const boxRec = document.getElementById("tk-prop-residence");
@@ -475,12 +788,18 @@ export async function renderTicketsView(container, { user }) {
         attB64 = null;
         return;
       }
-      attName = f.name;
-      const buf = await f.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let bin = "";
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      attB64 = btoa(bin);
+      try {
+        attName = f.name;
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        attB64 = btoa(bin);
+      } catch (err) {
+        attName = null;
+        attB64 = null;
+        showFormError(form, err?.message || "Không thể đọc tệp chứng từ đã chọn.", "attachment");
+      }
     });
 
     const prefillMember = () => {
@@ -510,7 +829,12 @@ export async function renderTicketsView(container, { user }) {
 
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (createSubmitBtn && createSubmitBtn.disabled) return;
       clearFormErrors(form);
+      if (createSubmitBtn) {
+        createSubmitBtn.disabled = true;
+        createSubmitBtn.textContent = "Đang gửi...";
+      }
       try {
         const t = form.type.value;
         let proposed_data = null;
@@ -558,10 +882,16 @@ export async function renderTicketsView(container, { user }) {
           },
         });
         closeModal();
-        showToast(out.message, "success");
+        showToast(out.message || "Đã gửi yêu cầu tới Ban Quản trị.", "success");
         loadTickets();
       } catch (err) {
+        if (err && err.status === 401) return;
         showFormError(form, err.message, err.field);
+      } finally {
+        if (createSubmitBtn) {
+          createSubmitBtn.disabled = false;
+          createSubmitBtn.textContent = "Gửi yêu cầu";
+        }
       }
     };
   }
