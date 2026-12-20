@@ -204,6 +204,12 @@ Bộ hồi quy tích hợp PL-17 và PL-18 đạt **34/34 ca** trên Python 3.12
 
 Trên nền `de9eb1b`, ca hồi quy PL-22 chạy trên SQLite và MySQL 8.4.7 qua TLS cục bộ đều đạt. Hai phiên BQT cùng duyệt một phiếu trả một HTTP 200 và một HTTP 409. CSDL ghi đúng một nhân khẩu mới, một thông báo và một mục nhật ký xử lý. Người gửi và BQT tải được chứng từ. Cư dân khác hộ và thủ quỹ nhận HTTP 403. Khi hồ sơ gốc đã đổi, chỉ xác nhận ghi đè bằng giá trị JSON `true` mới cho phép áp dụng. Hai ca Maker–Checker hiện có trên SQLite cũng đạt. [Ca hồi quy PL-22](../../bluemoon-web/tests/test_ticket_regression.py)
 
+#### PL-23 · 19/12/2026
+
+Trên nền `de9eb1b`, chạy `python -m unittest discover -s tests -p test_backup_regression.py -v` với SQLite và MySQL 8.4.7 qua TLS cục bộ, dùng `mysqldump` 8.4.7. Gói B1 chứa dump và chứng từ của phiếu trước B1. Phiếu sau B1 và tệp ngoài danh sách tham chiếu không có trong gói. Phiên thứ hai ghi bảng `tickets` trong lúc tạo B1 hết thời gian chờ khóa. [Ca kiểm thử PL-23](../../bluemoon-web/tests/test_backup_regression.py)
+
+Ca xác minh từ chối gói thiếu chứng từ và gói có checksum thành viên sai. Ca thiếu chứng từ nguồn hoặc thiếu chương trình dump ghi `FAILED`. API SQLite tạo, kiểm tra và tải `.db` như trước. TC-25/27 được kiểm trong phạm vi tạo và xác minh gói. Phục hồi dữ liệu và chứng từ thuộc PL-30.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

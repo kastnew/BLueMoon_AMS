@@ -5,15 +5,19 @@ from __future__ import annotations
 import hashlib
 import shutil
 import sqlite3
+from uuid import uuid4
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from app.core.config import ROLE_ADMIN, get_backup_dir, get_db_path
+from pymysql import MySQLError
+
+from app.core.config import ROLE_ADMIN, get_backup_dir, get_db_backend, get_db_path
 from app.core.formatting import local_now_iso
 from app.core.security import NotFoundError, ValidationError, require_role
 from app.dao import base_dao, system_dao
 from app.db.database import db_session, get_connection, init_db, transaction
+from app.services.mysql_backup import BackupPackageError, create_mysql_package, verify_mysql_package
 
 
 def log_action(
@@ -155,6 +159,25 @@ def list_backups(actor: dict[str, Any] | None) -> list[dict[str, Any]]:
     return result
 
 
+def _create_mysql_backup(backup_dir: Path, prefix: str, ts: str, btype: str, actor_id: int | None) -> dict[str, Any]:
+    file_name = f"{prefix}_{ts}_{uuid4().hex}.mysql.zip"
+    destination = backup_dir / file_name
+    try:
+        create_mysql_package(destination)
+        status = "VERIFIED"
+    except (BackupPackageError, OSError, MySQLError):
+        status = "FAILED"
+    with transaction() as conn:
+        bid = system_dao.insert_backup(conn, file_name, btype, status, actor_id, local_now_iso())
+        action = "DB_BACKUP" if status == "VERIFIED" else "DB_BACKUP_FAIL"
+        log_action(conn, actor_id, action, f"backup:{file_name}", f"{btype}:{status}", is_alert=status == "FAILED")
+        row = system_dao.find_backup_by_id(conn, bid)
+    item = dict(row or {})
+    item["exists_on_disk"] = destination.is_file()
+    item["size_bytes"] = destination.stat().st_size if item["exists_on_disk"] else 0
+    return item
+
+
 def create_backup(
     actor: dict[str, Any] | None,
     backup_type: str = "MANUAL",
@@ -172,6 +195,9 @@ def create_backup(
     backup_dir = get_backup_dir()
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     prefix = "bluemoon_auto" if btype == "AUTO" else "bluemoon_backup"
+    if get_db_backend() == "mysql":
+        return _create_mysql_backup(backup_dir, prefix, ts, btype, actor_id)
+
     file_name = f"{prefix}_{ts}.db"
     dest_path = backup_dir / file_name
     counter = 1
@@ -229,13 +255,18 @@ def verify_backup(actor: dict[str, Any] | None, backup_id: int) -> dict[str, Any
         row = system_dao.find_backup_by_id(conn, backup_id)
     if not row:
         raise NotFoundError(f"Không tìm thấy bản sao lưu #{backup_id}.")
+    if row["status"] == "FAILED":
+        return {**row, "exists_on_disk": False, "size_bytes": 0}
     fp = backup_dir / row["file_name"]
-    ok = _check_sqlite_integrity(fp)
-    sha_file = backup_dir / f"{row['file_name']}.sha256"
-    if ok and sha_file.exists():
-        expected = sha_file.read_text(encoding="utf-8").strip()
-        if expected and expected != _sha256_file(fp):
-            ok = False
+    if fp.name.endswith(".mysql.zip"):
+        ok = verify_mysql_package(fp)
+    else:
+        ok = _check_sqlite_integrity(fp)
+        sha_file = backup_dir / f"{row['file_name']}.sha256"
+        if ok and sha_file.exists():
+            expected = sha_file.read_text(encoding="utf-8").strip()
+            if expected and expected != _sha256_file(fp):
+                ok = False
 
     new_status = "VERIFIED" if ok else "CORRUPTED"
     with transaction() as conn:
@@ -255,6 +286,9 @@ def restore_backup(actor: dict[str, Any] | None, backup_id: int) -> dict[str, An
         row = system_dao.find_backup_by_id(conn, backup_id)
     if not row:
         raise NotFoundError(f"Không tìm thấy bản sao lưu #{backup_id}.")
+
+    if get_db_backend() == "mysql" or row["file_name"].endswith(".mysql.zip"):
+        raise ValidationError("Chức năng phục hồi hiện chỉ hỗ trợ bản sao SQLite trên môi trường SQLite.")
 
     src_path = backup_dir / row["file_name"]
     if not _check_sqlite_integrity(src_path):
@@ -309,4 +343,6 @@ def get_backup_file_path(actor: dict[str, Any] | None, backup_id: int) -> Path:
     fp = get_backup_dir() / row["file_name"]
     if not fp.exists():
         raise NotFoundError("Tệp sao lưu không tồn tại trên đĩa.")
+    if fp.name.endswith(".mysql.zip") and not verify_mysql_package(fp):
+        raise ValidationError("Gói sao lưu MySQL thiếu dữ liệu hoặc sai mã kiểm tra.")
     return fp

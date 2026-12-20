@@ -76,6 +76,10 @@ def get_mysql_config() -> dict[str, object]:
     }
 
 
+def get_mysqldump_command() -> str:
+    return os.environ.get("BLUEMOON_MYSQLDUMP", "mysqldump").strip() or "mysqldump"
+
+
 def get_data_dir() -> Path:
     custom_db = os.environ.get("BLUEMOON_DB_PATH")
     if custom_db:
