@@ -36,16 +36,18 @@ class MySqlEndToEndIntegrationTest(unittest.TestCase):
                 "BLUEMOON_SECRET_KEY",
             )
         }
+        self.addCleanup(self._restore_env)
+        self.addCleanup(shutil.rmtree, self.tmpdir, True)
         os.environ["BLUEMOON_DB_BACKEND"] = "mysql"
         os.environ["BLUEMOON_MYSQL_DATABASE"] = self.database
         os.environ["BLUEMOON_BACKUP_DIR"] = str(self.tmpdir / "backups")
         os.environ["BLUEMOON_UPLOAD_DIR"] = str(self.tmpdir / "uploads")
         os.environ["BLUEMOON_SECRET_KEY"] = "test-secret-mysql-integration"
 
-        from app.db.database import get_connection, init_db
+        from app.db.database import db_session, init_db
         from app.main import app
 
-        with get_connection() as conn:
+        with db_session() as conn:
             conn.execute(f"DROP DATABASE IF EXISTS `{self.database}`")
             conn.execute(
                 f"CREATE DATABASE `{self.database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
@@ -55,13 +57,15 @@ class MySqlEndToEndIntegrationTest(unittest.TestCase):
         init_db(seed_data=True)
         self.app = app
 
-    def tearDown(self) -> None:
+    def _restore_env(self) -> None:
         for k, v in self.prev_env.items():
             if v is None:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def tearDown(self) -> None:
+        pass
 
     def test_mysql_end_to_end_auth_invoices_notifications_and_audit(self) -> None:
         client = TestClient(self.app)
