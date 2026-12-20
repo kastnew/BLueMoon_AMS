@@ -34,3 +34,94 @@ jobs:
         env:
           BLUEMOON_DB_BACKEND: sqlite
         run: python -m unittest discover -s tests -v
+
+  mysql-integration:
+    name: MySQL 8.4 Integration Suite (Python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bluemoon-web
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: bluemoon-web/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Start MySQL 8.4 container and expose Oracle mysqldump
+        run: |
+          docker run -d --name bluemoon-ci-mysql \
+            -e MYSQL_ROOT_PASSWORD=bluemoon_ci_root \
+            -e MYSQL_USER=bluemoon \
+            -e MYSQL_PASSWORD=bluemoon_ci_pass \
+            -v /tmp:/tmp \
+            -p 127.0.0.1:3306:3306 \
+            mysql:8.4
+
+          for i in $(seq 1 30); do
+            if docker exec bluemoon-ci-mysql mysqladmin ping -h 127.0.0.1 -uroot -pbluemoon_ci_root --silent; then
+              break
+            fi
+            sleep 2
+          done
+
+          cat <<'EOF' | sudo tee /usr/local/bin/mysqldump >/dev/null
+          #!/usr/bin/env bash
+          exec docker exec -i bluemoon-ci-mysql mysqldump "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/mysqldump
+
+      - name: Provision isolated MySQL test schemas
+        run: |
+          for db in \
+            bluemoon_test_bootstrap \
+            bluemoon_test_household \
+            bluemoon_test_billing \
+            bluemoon_test_billing_period \
+            bluemoon_test_collection \
+            bluemoon_test_payment_lock \
+            bluemoon_test_transfer \
+            bluemoon_test_ticket \
+            bluemoon_test_backup \
+            bluemoon_test_integration; do
+            docker exec bluemoon-ci-mysql mysql -h 127.0.0.1 -uroot -pbluemoon_ci_root -e \
+              "CREATE DATABASE IF NOT EXISTS \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          done
+          docker exec bluemoon-ci-mysql mysql -h 127.0.0.1 -uroot -pbluemoon_ci_root -e \
+            "GRANT ALL PRIVILEGES ON *.* TO 'bluemoon'@'%'; FLUSH PRIVILEGES;"
+
+      - name: Run MySQL 8 integration suite
+        env:
+          BLUEMOON_APP_PROFILE: dev
+          BLUEMOON_MYSQL_HOST: 127.0.0.1
+          BLUEMOON_MYSQL_PORT: "3306"
+          BLUEMOON_MYSQL_USER: bluemoon
+          BLUEMOON_MYSQL_PASSWORD: bluemoon_ci_pass
+          BLUEMOON_MYSQL_SSL: "1"
+          BLUEMOON_MYSQL_SSL_VERIFY: "0"
+          BLUEMOON_MYSQLDUMP: /usr/local/bin/mysqldump
+          BLUEMOON_TEST_MYSQL_DATABASE: bluemoon_test_bootstrap
+          BLUEMOON_TEST_HOUSEHOLD_MYSQL_DATABASE: bluemoon_test_household
+          BLUEMOON_TEST_BILLING_MYSQL_DATABASE: bluemoon_test_billing
+          BLUEMOON_TEST_BILLING_PERIOD_MYSQL_DATABASE: bluemoon_test_billing_period
+          BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE: bluemoon_test_collection
+          BLUEMOON_TEST_PAYMENT_LOCK_MYSQL_DATABASE: bluemoon_test_payment_lock
+          BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE: bluemoon_test_transfer
+          BLUEMOON_TEST_TICKET_MYSQL_DATABASE: bluemoon_test_ticket
+          BLUEMOON_TEST_BACKUP_MYSQL_DATABASE: bluemoon_test_backup
+          BLUEMOON_TEST_INTEGRATION_MYSQL_DATABASE: bluemoon_test_integration
+        run: python -m unittest discover -s tests -v
+
+      - name: Cleanup MySQL container
+        if: always()
+        run: docker rm -f bluemoon-ci-mysql || true
