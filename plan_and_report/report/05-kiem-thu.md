@@ -210,6 +210,15 @@ Trên nền `de9eb1b`, chạy `python -m unittest discover -s tests -p test_back
 
 Ca xác minh từ chối gói thiếu chứng từ và gói có checksum thành viên sai. Ca thiếu chứng từ nguồn hoặc thiếu chương trình dump ghi `FAILED`. API SQLite tạo, kiểm tra và tải `.db` như trước. TC-25/27 được kiểm trong phạm vi tạo và xác minh gói. Phục hồi dữ liệu và chứng từ thuộc PL-30.
 
+#### PL-24 · 20/12/2026
+
+Kiểm thử trên nhánh `work/nam/transfer-idempotency`, nền `f3f0484`, Python 3.12.9, SQLite và MySQL 8.4.7 qua TLS cục bộ. Chạy `python -m unittest discover -s tests -v` với các schema thử độc lập, gồm `BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE`. Tổng hợp **49 ca đạt**, bỏ qua một ca gói sao lưu MySQL do lượt chạy thiếu cấu hình schema và `mysqldump` thử. [Ca hồi quy PL-24](../../bluemoon-web/tests/test_billing_regression.py)
+
+- Hai phiên cư dân gửi đồng thời cùng mã, khác chữ hoa thường và khoảng trắng. Một HTTP 201, một HTTP 409. Giao dịch chờ không đổi công nợ hoặc báo cáo và endpoint biên lai trả 409. Thu tại quầy bằng mã đang chờ cũng trả 409.
+- Hai phiên thủ quỹ xác nhận cùng giao dịch. Một HTTP 200, một HTTP 409. Hóa đơn 598.500 đ đã nộp đúng 200.000 đ, còn 398.500 đ, có một biên lai, một nhật ký xác nhận và một thông báo thanh toán. Gửi lại mã đã xác nhận bị chặn.
+- Khi từ chối và xác nhận đồng thời, phiên xử lý trước quyết định trạng thái. Mã của giao dịch bị từ chối được khai báo lại. Ngoại lệ sau ghi thông báo hoàn tác thay đổi trạng thái, công nợ và thông báo. Migration chạy lại được, dừng khi dữ liệu cũ có mã đang chờ hoặc đã xác nhận bị trùng và giữ nguyên dữ liệu giao dịch.
+- Chrome headless dùng Uvicorn và SQLite mẫu. Đã kiểm nút gửi khóa và có phản hồi chờ, khoản đang chờ không hiện nút biên lai, sau khi thủ quỹ đối soát thì mở được biên lai và số dư là 398.500 đ. Kiểm tra cú pháp JavaScript bằng Node.js 24.14.1 đạt.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -283,7 +292,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | --- | --- | --- |
 | TC-01–10 | AT-01, AT-02, AT-06, AT-08, AT-09 và SM-01–02 bao phủ các luồng đăng ký, phiên, cư trú, nhập liệu và đề xuất | Các biến thể CRUD và bộ lọc chưa có phép đối chiếu đầy đủ ở từng bước |
 | TC-11–14 | AT-03 xác nhận chặn sửa hồi tố đơn giá, số tiền xem trước và chặn phát hành lại. AT-05 xác nhận lọc khoảng kỳ. SM-03–04 xác nhận màn hình xem trước và mở biên lai | TC-11 đã đạt ở PL-10. PL-17 kiểm tra khoản hết hiệu lực, khoản bắt đầu ở kỳ sau và chọn giá khi điều chỉnh giữa kỳ |
-| TC-15–18 | AT-03 xác nhận khoản chuyển chờ chưa giảm nợ, kết quả sau đối soát, chặn thu vượt dư và ghi quỹ tự nguyện. SM-04 xác nhận thu tại quầy | Gửi trùng chuyển khoản trước và sau xác nhận, kiểm tra loại phí không khớp và hai cặp yêu cầu thu đồng thời |
+| TC-15–18 | AT-03 và SM-04 kiểm tra ghi thu. PL-11 và PL-18 có hồi quy loại phí, số dư và thu đồng thời. PL-24 có hồi quy trùng mã và đối soát lặp trên SQLite/MySQL | Chạy lại trên ứng viên staging khi nghiệm thu |
 | TC-19 | AT-03 xác nhận chặn chốt lại. AT-05 xác nhận chặn khi còn giao dịch chờ và nhánh xác nhận tiếp tục | Thu bù sau chốt và đối chiếu riêng bản chốt lịch sử với dư nợ hiện hành |
 | TC-20–22 | SM-06 ghi nhận lỗi tổng quỹ trên hai bộ lọc. AT-04, AT-05 và SM-07 kiểm tra quyền, báo cáo cử tri, cấu trúc CSV và BOM theo từng phép thử | Đối chiếu tổng quỹ giữa hai màn hình, hai CSV và dữ liệu chuẩn theo TC-20 |
 | TC-23–25 | AT-04 và AT-05 kiểm tra thông báo, nhật ký, tạo bản sao và khôi phục cơ sở dữ liệu SQLite. AT-06 kiểm tra quyền tải chứng từ khi ứng dụng đang chạy | Phục hồi vào đích riêng và xác minh nội dung chứng từ từ cùng điểm sao lưu |

@@ -2,10 +2,52 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
+import pymysql
+
+from app.core.security import ConflictError
 from app.dao.base_dao import execute_insert, execute_write, fetch_all, fetch_one, fetch_scalar
 from app.db.database import MySQLConnectionAdapter
+
+
+def ensure_reference_available(conn: Any, reference_code: str | None) -> None:
+    if reference_code and conn.execute(
+        """
+        SELECT id FROM payments WHERE UPPER(TRIM(reference_code)) = UPPER(?)
+          AND status IN ('PENDING_RECONCILIATION', 'CONFIRMED')
+        """,
+        (reference_code,),
+    ).fetchone():
+        raise ConflictError(
+            "Mã tham chiếu đang chờ đối soát hoặc đã được xác nhận.", field="reference_code",
+        )
+
+
+def insert_payment(
+    conn: Any, *, receipt_code: str, household_id: int, invoice_id: int | None,
+    fee_category_id: int, amount: str, method: str, reference_code: str | None,
+    paid_at: str, collector_id: int | None, status: str,
+) -> int:
+    try:
+        return execute_insert(
+            conn,
+            """
+            INSERT INTO payments (receipt_code, household_id, invoice_id, fee_category_id,
+                                  amount, method, reference_code, paid_at, collector_id, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (receipt_code, household_id, invoice_id, fee_category_id, amount, method,
+             reference_code, paid_at, collector_id, status),
+        )
+    except (sqlite3.IntegrityError, pymysql.IntegrityError) as exc:
+        if "uq_payments_active_reference" not in str(exc):
+            raise
+        raise ConflictError(
+            "Mã tham chiếu đang chờ đối soát hoặc đã được xác nhận.",
+            field="reference_code",
+        ) from exc
 
 
 def list_fee_categories(conn: Any, where_sql: str, params: list[Any]) -> list[dict[str, Any]]:

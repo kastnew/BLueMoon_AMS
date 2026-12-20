@@ -669,7 +669,7 @@ def list_payments(
     }
 
 
-def get_payment_receipt(actor: dict[str, Any] | None, payment_id: int) -> dict[str, Any]:
+def _get_payment_details(actor: dict[str, Any] | None, payment_id: int) -> dict[str, Any]:
     user = require_active_user(actor)
     with db_session() as conn:
         row = conn.execute(
@@ -702,6 +702,13 @@ def get_payment_receipt(actor: dict[str, Any] | None, payment_id: int) -> dict[s
     return d
 
 
+def get_payment_receipt(actor: dict[str, Any] | None, payment_id: int) -> dict[str, Any]:
+    payment = _get_payment_details(actor, payment_id)
+    if payment["status"] != "CONFIRMED":
+        raise ConflictError("Chỉ giao dịch đã xác nhận mới có biên lai.")
+    return payment
+
+
 # ============================================================================
 # 4. NỘP PHÍ CHUYỂN KHOẢN (UC013) & THU PHÍ / ĐỐI SOÁT (UC014)
 # ============================================================================
@@ -727,6 +734,7 @@ def submit_bank_transfer(actor: dict[str, Any] | None, data: dict[str, Any]) -> 
             inv = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
             if not inv or int(inv["household_id"]) != int(hh_id):
                 raise ForbiddenError("Khoản phải thu không thuộc hộ gia đình của bạn.")
+            billing_dao.ensure_reference_available(conn, ref)
             fee_category_id = int(inv["fee_category_id"])
             remaining = to_decimal(inv["amount"]) - to_decimal(inv["paid_amount"])
             if remaining <= Decimal("0.00"):
@@ -746,23 +754,16 @@ def submit_bank_transfer(actor: dict[str, Any] | None, data: dict[str, Any]) -> 
                 raise ValidationError("Đợt đóng góp không tồn tại hoặc đã đóng.", field="fee_category_id")
             if fc["type"] != "TU_NGUYEN":
                 raise ValidationError("Khoản thu bắt buộc phải thanh toán theo hóa đơn kỳ cụ thể.", field="invoice_id")
-
-        if conn.execute(
-            "SELECT id FROM payments WHERE UPPER(reference_code) = UPPER(?) AND status IN ('CONFIRMED', 'PENDING_RECONCILIATION')",
-            (ref,),
-        ).fetchone():
-            raise ConflictError("Mã tham chiếu giao dịch ngân hàng đã tồn tại trong hệ thống.", field="reference_code")
+            billing_dao.ensure_reference_available(conn, ref)
 
     receipt_code = f"CK-{uuid.uuid4().hex[:8].upper()}"
     with transaction() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO payments (receipt_code, household_id, invoice_id, fee_category_id, amount, method, reference_code, paid_at, collector_id, status)
-            VALUES (?, ?, ?, ?, ?, 'BANK_TRANSFER', ?, ?, NULL, 'PENDING_RECONCILIATION')
-            """,
-            (receipt_code, hh_id, invoice_id, fee_category_id, dec_str(amount), ref, local_now_iso()),
+        pid = billing_dao.insert_payment(
+            conn, receipt_code=receipt_code, household_id=hh_id, invoice_id=invoice_id,
+            fee_category_id=fee_category_id, amount=dec_str(amount), method="BANK_TRANSFER",
+            reference_code=ref, paid_at=local_now_iso(), collector_id=None,
+            status="PENDING_RECONCILIATION",
         )
-        pid = int(cur.lastrowid)
         log_action(conn, resident["id"], "TRANSFER_SUBMIT", f"receipt:{receipt_code}", f"PENDING:{dec_str(amount)}", is_alert=False)
         publish_event_notification(
             conn,
@@ -773,7 +774,7 @@ def submit_bank_transfer(actor: dict[str, Any] | None, data: dict[str, Any]) -> 
             related_entity_id=pid,
             publisher_id=resident["id"],
         )
-    return get_payment_receipt(resident, pid)
+    return _get_payment_details(resident, pid)
 
 
 def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[str, Any]:
@@ -809,10 +810,7 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
         if not fc or fc["status"] != "ACTIVE":
             raise ValidationError("Khoản thu hoặc đợt đóng góp chưa mở hoặc đã đóng.", field="fee_category_id")
 
-        if ref and conn.execute(
-            "SELECT id FROM payments WHERE UPPER(reference_code) = UPPER(?) AND status = 'CONFIRMED'", (ref,)
-        ).fetchone():
-            raise ConflictError("Trùng mã tham chiếu giao dịch đã được xác nhận trước đó.", field="reference_code")
+        billing_dao.ensure_reference_available(conn, ref)
 
         if fc["type"] == "BAT_BUOC_DIEN_TICH":
             if invoice_id is None:
@@ -842,14 +840,12 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
 
         receipt_code = f"BL-{uuid.uuid4().hex[:8].upper()}"
         paid_at = local_now_iso()
-        cur = conn.execute(
-            """
-            INSERT INTO payments (receipt_code, household_id, invoice_id, fee_category_id, amount, method, reference_code, paid_at, collector_id, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED')
-            """,
-            (receipt_code, hh_id, invoice_id, fee_category_id, dec_str(amount), method, ref, paid_at, collector["id"]),
+        pid = billing_dao.insert_payment(
+            conn, receipt_code=receipt_code, household_id=hh_id, invoice_id=invoice_id,
+            fee_category_id=fee_category_id, amount=dec_str(amount), method=method,
+            reference_code=ref, paid_at=paid_at, collector_id=collector["id"],
+            status="CONFIRMED",
         )
-        pid = int(cur.lastrowid)
         log_action(
             conn,
             collector["id"],
@@ -881,19 +877,23 @@ def reconcile_bank_transfer(
         p = conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone()
         if not p:
             raise NotFoundError(f"Không tìm thấy giao dịch #{payment_id}.")
-        if p["status"] != "PENDING_RECONCILIATION":
+        reject_note = (note or "").strip()
+        if not approve and not reject_note:
+            raise ValidationError("Vui lòng nhập lý do từ chối đối soát giao dịch.", field="note")
+        # Nhận quyền xử lý đúng một lần trước khi cập nhật hóa đơn hoặc ghi sự kiện.
+        changed = conn.execute(
+            """
+            UPDATE payments SET status = ?, collector_id = ?
+            WHERE id = ? AND status = 'PENDING_RECONCILIATION'
+            """,
+            ("CONFIRMED" if approve else "REJECTED", collector["id"], payment_id),
+        )
+        if changed.rowcount != 1:
             raise ConflictError("Giao dịch này không ở trạng thái chờ đối soát.")
-
         fc = conn.execute("SELECT * FROM fee_categories WHERE id = ?", (p["fee_category_id"],)).fetchone()
         amt = to_decimal(p["amount"])
 
         if approve:
-            if p["reference_code"] and conn.execute(
-                "SELECT id FROM payments WHERE UPPER(reference_code) = UPPER(?) AND status = 'CONFIRMED' AND id != ?",
-                (p["reference_code"], payment_id),
-            ).fetchone():
-                raise ConflictError("Mã tham chiếu này đã được xác nhận ở một giao dịch khác.")
-
             if p["invoice_id"] is not None:
                 inv = billing_dao.find_invoice_by_id(conn, p["invoice_id"], for_update=True)
                 if not inv:
@@ -905,10 +905,6 @@ def reconcile_bank_transfer(
                 new_status = "PAID" if new_paid >= to_decimal(inv["amount"]) else "PARTIAL"
                 billing_dao.update_invoice_paid(conn, inv["id"], dec_str(new_paid), new_status)
 
-            conn.execute(
-                "UPDATE payments SET status = 'CONFIRMED', collector_id = ? WHERE id = ?",
-                (collector["id"], payment_id),
-            )
             log_action(
                 conn,
                 collector["id"],
@@ -927,13 +923,6 @@ def reconcile_bank_transfer(
                 publisher_id=collector["id"],
             )
         else:
-            reject_note = (note or "").strip()
-            if not reject_note:
-                raise ValidationError("Vui lòng nhập lý do từ chối đối soát giao dịch.", field="note")
-            conn.execute(
-                "UPDATE payments SET status = 'REJECTED', collector_id = ? WHERE id = ?",
-                (collector["id"], payment_id),
-            )
             log_action(
                 conn,
                 collector["id"],
@@ -951,7 +940,7 @@ def reconcile_bank_transfer(
                 related_entity_id=payment_id,
                 publisher_id=collector["id"],
             )
-    return get_payment_receipt(collector, payment_id)
+    return _get_payment_details(collector, payment_id)
 
 
 # ============================================================================

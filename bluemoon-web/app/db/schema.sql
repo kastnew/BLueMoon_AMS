@@ -228,5 +228,9 @@ CREATE INDEX IF NOT EXISTS idx_res_id_hash ON residents(id_number_hash);
 CREATE INDEX IF NOT EXISTS idx_res_dob ON residents(date_of_birth);
 CREATE INDEX IF NOT EXISTS idx_inv_month_status ON invoices(billing_month, status);
 CREATE INDEX IF NOT EXISTS idx_pay_ref ON payments(reference_code);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_active_reference
+    ON payments(UPPER(TRIM(reference_code)))
+    WHERE reference_code IS NOT NULL AND TRIM(reference_code) <> ''
+      AND status IN ('PENDING_RECONCILIATION', 'CONFIRMED');
 CREATE INDEX IF NOT EXISTS idx_noti_target ON notifications(target_group, status);
 CREATE INDEX IF NOT EXISTS idx_audit_time_alert ON audit_logs(created_at, is_alert);

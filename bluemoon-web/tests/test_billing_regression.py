@@ -16,7 +16,7 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 from app.core.security import ConflictError
-from app.db.database import db_session, init_db
+from app.db.database import MySQLConnectionAdapter, db_session, init_db
 from app.main import app
 from app.services import billing_service
 
@@ -577,3 +577,193 @@ class CounterCollectionTest(BillingTestCase):
         self._use_mysql_test_schema("BLUEMOON_TEST_PAYMENT_LOCK_MYSQL_DATABASE")
         init_db()
         self._assert_collection_atomicity(mysql=True)
+
+
+class TransferIdempotencyTest(BillingTestCase):
+    def _overlap(self, first_request, second_request, *, mysql: bool, write: str):
+        first_uncommitted = Event()
+        release_first = Event()
+        second_entered = Event()
+        second_writing = Event()
+        publish = billing_service.publish_event_notification
+        transaction = billing_service.transaction
+        execute = MySQLConnectionAdapter.execute
+
+        def hold_before_commit(*args, **kwargs):
+            if not first_uncommitted.is_set():
+                first_uncommitted.set()
+                if not release_first.wait(10):
+                    raise RuntimeError("Hết thời gian chờ lượt chuyển khoản thứ hai.")
+            return publish(*args, **kwargs)
+
+        @contextmanager
+        def observe_transaction(*args, **kwargs):
+            if first_uncommitted.is_set():
+                second_entered.set()
+            with transaction(*args, **kwargs) as conn:
+                yield conn
+
+        def observe_write(conn, sql, params=()):
+            if first_uncommitted.is_set() and sql.strip().startswith(write):
+                second_writing.set()
+            return execute(conn, sql, params)
+
+        with (
+            patch.object(billing_service, "publish_event_notification", side_effect=hold_before_commit),
+            patch.object(billing_service, "transaction", observe_transaction),
+            patch.object(MySQLConnectionAdapter, "execute", observe_write),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(first_request)
+            try:
+                self.assertTrue(first_uncommitted.wait(5))
+                second = pool.submit(second_request)
+                self.assertTrue(second_entered.wait(5))
+                if mysql:
+                    self.assertTrue(second_writing.wait(5), "Lượt hai chưa gửi lệnh ghi tới MySQL.")
+                self.assertFalse(second.done())
+            finally:
+                release_first.set()
+            return first.result(timeout=10), second.result(timeout=10)
+
+    def _assert_idempotency(self, *, mysql: bool) -> None:
+        admin, _ = self._login()
+        resident, _ = self._login("cudan1201")
+        resident_other, _ = self._login("cudan1201")
+        collector, _ = self._login("thuquy")
+        collector_other, _ = self._login("thuquy")
+        month = "2026-12"
+        fees = admin.get("/api/fee-categories").json()["items"]
+        management = next(fee for fee in fees if fee["name"] == "Phí quản lý chung cư")["id"]
+        issued = admin.post("/api/billing/issue", json={"billing_month": month, "fee_category_id": management})
+        self.assertEqual(issued.status_code, 201, issued.text)
+
+        def invoice():
+            return resident.get("/api/invoices", params={"billing_month": month}).json()["items"][0]
+
+        invoice_id = invoice()["id"]
+        transfer = "/api/payments/transfer"
+        payload = {"invoice_id": invoice_id, "amount": "200000", "reference_code": "PL24-REF"}
+        report = "/api/reports/financial"
+        before = collector.get(report, params={"billing_month": month})
+        self.assertEqual(before.status_code, 200, before.text)
+        left, right = self._overlap(
+            lambda: resident.post(transfer, json=payload),
+            lambda: resident_other.post(transfer, json={**payload, "reference_code": "  pl24-ref  "}),
+            mysql=mysql, write="INSERT INTO payments",
+        )
+        self.assertEqual(left.status_code, 201, left.text)
+        self.assertEqual(right.status_code, 409, right.text)
+        self.assertEqual(right.json()["field"], "reference_code")
+        payment_id = left.json()["payment"]["id"]
+        receipt = f"/api/payments/{payment_id}/receipt"
+        reconcile = f"/api/payments/{payment_id}/reconcile"
+        self.assertEqual(resident.get(receipt).status_code, 409)
+        self.assertEqual(invoice()["paid_amount"], "0.00")
+        self.assertEqual(collector.get(report, params={"billing_month": month}).json(), before.json())
+
+        manual = collector.post("/api/payments/record", json={
+            **payload, "household_id": invoice()["household_id"], "fee_category_id": management,
+            "method": "BANK_TRANSFER", "reference_code": "pl24-ref",
+        })
+        self.assertEqual(manual.status_code, 409, manual.text)
+
+        first, second = self._overlap(
+            lambda: collector.post(reconcile, json={"approve": True}),
+            lambda: collector_other.post(reconcile, json={"approve": True}),
+            mysql=mysql, write="UPDATE payments SET status",
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(second.status_code, 409, second.text)
+        receipt_response = resident.get(receipt)
+        self.assertEqual(receipt_response.status_code, 200, receipt_response.text)
+        self.assertEqual(receipt_response.json()["payment"]["status"], "CONFIRMED")
+        self.assertEqual(invoice()["paid_amount"], "200000.00")
+        self.assertEqual(invoice()["remaining_amount"], "398500.00")
+        self.assertEqual(resident.post(transfer, json=payload).status_code, 409)
+        with db_session() as conn:
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM payments WHERE UPPER(TRIM(reference_code)) = 'PL24-REF'"
+            ).fetchone()[0], 1)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM audit_logs WHERE action = 'TRANSFER_APPROVE'"
+            ).fetchone()[0], 1)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE type = 'XAC_NHAN_THANH_TOAN' AND related_entity_id = ?",
+                (payment_id,),
+            ).fetchone()[0], 1)
+
+        another = {**payload, "reference_code": "PL24-RETRY", "amount": "50000"}
+        pending = resident.post(transfer, json=another)
+        self.assertEqual(pending.status_code, 201, pending.text)
+        rejected_id = pending.json()["payment"]["id"]
+        reconcile = f"/api/payments/{rejected_id}/reconcile"
+        first, second = self._overlap(
+            lambda: collector.post(reconcile, json={"approve": False, "note": "Sai mã sao kê"}),
+            lambda: collector_other.post(reconcile, json={"approve": True}),
+            mysql=mysql, write="UPDATE payments SET status",
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()["payment"]["status"], "REJECTED")
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertEqual(invoice()["paid_amount"], "200000.00")
+        self.assertEqual(resident.get(f"/api/payments/{rejected_id}/receipt").status_code, 409)
+        retry = resident.post(transfer, json=another)
+        self.assertEqual(retry.status_code, 201, retry.text)
+
+        retry_id = retry.json()["payment"]["id"]
+        publish = billing_service.publish_event_notification
+
+        def fail_after_notification(*args, **kwargs):
+            publish(*args, **kwargs)
+            raise RuntimeError("Mô phỏng lỗi sau khi ghi thông báo đối soát.")
+
+        with patch.object(billing_service, "publish_event_notification", side_effect=fail_after_notification):
+            failed = collector.post(f"/api/payments/{retry_id}/reconcile", json={"approve": True})
+        self.assertEqual(failed.status_code, 500, failed.text)
+        self.assertEqual(invoice()["paid_amount"], "200000.00")
+        with db_session() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM payments WHERE id = ?", (retry_id,)).fetchone()[0],
+                             "PENDING_RECONCILIATION")
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE type = 'XAC_NHAN_THANH_TOAN' AND related_entity_id = ?",
+                (retry_id,),
+            ).fetchone()[0], 0)
+
+        # Nâng cấp DB cũ có dữ liệu và chạy lại migration.
+        with db_session() as conn:
+            conn.execute("DROP INDEX uq_payments_active_reference" + (" ON payments" if mysql else ""))
+        init_db(seed_data=False)
+        init_db(seed_data=False)
+        self.assertEqual(resident.post(transfer, json=another).status_code, 409)
+
+        with db_session() as conn:
+            conn.execute("DROP INDEX uq_payments_active_reference" + (" ON payments" if mysql else ""))
+            conn.execute(
+                """
+                INSERT INTO payments (receipt_code, household_id, invoice_id, fee_category_id,
+                                      amount, method, reference_code, status)
+                SELECT 'PL24-LEGACY-DUPLICATE', household_id, invoice_id, fee_category_id,
+                       amount, method, LOWER(reference_code), status
+                FROM payments WHERE id = ?
+                """,
+                (retry_id,),
+            )
+        with self.assertRaisesRegex(RuntimeError, "đối soát dữ liệu chuyển khoản trùng"):
+            init_db(seed_data=False)
+        with db_session() as conn:
+            self.assertEqual(conn.execute(
+                """
+                SELECT COUNT(*) FROM payments
+                WHERE UPPER(reference_code) = 'PL24-RETRY' AND status = 'PENDING_RECONCILIATION'
+                """
+            ).fetchone()[0], 2)
+
+    def test_sqlite_transfer_idempotency(self) -> None:
+        init_db()
+        self._assert_idempotency(mysql=False)
+
+    def test_mysql_transfer_idempotency(self) -> None:
+        self._use_mysql_test_schema("BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE")
+        init_db()
+        self._assert_idempotency(mysql=True)
