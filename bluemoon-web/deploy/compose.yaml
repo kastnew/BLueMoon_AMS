@@ -1,0 +1,55 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: bluemoon-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-root-password}
+      MYSQL_DATABASE: ${BLUEMOON_MYSQL_DATABASE:-bluemoon_ams}
+      MYSQL_USER: ${BLUEMOON_MYSQL_USER:-bluemoon_app}
+      MYSQL_PASSWORD: ${BLUEMOON_MYSQL_PASSWORD:-change-app-password}
+    command:
+      - --require_secure_transport=ON
+      - --ssl-ca=/etc/mysql/certs/mysql-ca.pem
+      - --ssl-cert=/etc/mysql/certs/mysql-server-cert.pem
+      - --ssl-key=/etc/mysql/certs/mysql-server-key.pem
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./certs:/etc/mysql/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    image: python:3.12-slim
+    container_name: bluemoon-web
+    working_dir: /app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    environment:
+      BLUEMOON_APP_PROFILE: staging
+      BLUEMOON_HOST: 0.0.0.0
+      BLUEMOON_PORT: 8443
+      BLUEMOON_DB_BACKEND: mysql
+      BLUEMOON_MYSQL_HOST: mysql
+      BLUEMOON_MYSQL_SSL: "1"
+      BLUEMOON_MYSQL_SSL_VERIFY: "1"
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ..:/app
+    command: >
+      sh -c "pip install --no-cache-dir -r requirements.txt && python run.py"
+
+volumes:
+  mysql_data:

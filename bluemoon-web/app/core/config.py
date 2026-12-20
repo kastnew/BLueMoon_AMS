@@ -28,6 +28,19 @@ MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # 5 MB
 ALLOWED_ATTACHMENT_EXTS = {".jpg", ".jpeg", ".png", ".pdf"}
 
 
+def get_app_profile() -> str:
+    """Trả về hồ sơ vận hành: 'dev' (mặc định), 'staging' hoặc 'production'."""
+    return (os.environ.get("BLUEMOON_APP_PROFILE") or "dev").strip().lower()
+
+
+def get_https_config() -> dict[str, str | None]:
+    """Đọc đường dẫn chứng thư HTTPS (mkcert / CA nội bộ) cho máy chủ Web."""
+    return {
+        "certfile": os.environ.get("BLUEMOON_SSL_CERTFILE", "").strip() or None,
+        "keyfile": os.environ.get("BLUEMOON_SSL_KEYFILE", "").strip() or None,
+    }
+
+
 def get_db_backend() -> str:
     """Trả về 'sqlite' (mặc định không cần cài đặt) hoặc 'mysql' (MySQL Server + TLS)."""
     return (os.environ.get("BLUEMOON_DB_BACKEND") or "sqlite").strip().lower()
@@ -35,14 +48,31 @@ def get_db_backend() -> str:
 
 def get_mysql_config() -> dict[str, object]:
     """Đọc cấu hình kết nối MySQL Server tập trung kèm TLS (NFR-005)."""
+    profile = get_app_profile()
+    ssl_ca = os.environ.get("BLUEMOON_MYSQL_SSL_CA", "").strip() or None
+    ssl_enabled = os.environ.get("BLUEMOON_MYSQL_SSL", "1").strip() not in ("0", "false", "FALSE")
+    verify_env = os.environ.get("BLUEMOON_MYSQL_SSL_VERIFY", "").strip().lower()
+    if profile in ("staging", "production"):
+        # Hồ sơ bàn giao bắt buộc xác minh chứng thư CA & hostname
+        ssl_verify = True
+    elif verify_env in ("0", "false"):
+        ssl_verify = False
+    elif verify_env in ("1", "true"):
+        ssl_verify = True
+    else:
+        ssl_verify = bool(ssl_ca)
+
     return {
         "host": os.environ.get("BLUEMOON_MYSQL_HOST", "127.0.0.1"),
         "port": int(os.environ.get("BLUEMOON_MYSQL_PORT", "3306")),
         "user": os.environ.get("BLUEMOON_MYSQL_USER", "bluemoon"),
         "password": os.environ.get("BLUEMOON_MYSQL_PASSWORD", ""),
         "database": os.environ.get("BLUEMOON_MYSQL_DATABASE", "bluemoon_ams"),
-        "ssl_ca": os.environ.get("BLUEMOON_MYSQL_SSL_CA", "").strip() or None,
-        "ssl_enabled": os.environ.get("BLUEMOON_MYSQL_SSL", "1").strip() not in ("0", "false", "FALSE"),
+        "ssl_ca": ssl_ca,
+        "ssl_enabled": ssl_enabled,
+        "ssl_verify": ssl_verify,
+        "ssl_check_hostname": os.environ.get("BLUEMOON_MYSQL_SSL_CHECK_HOSTNAME", "1").strip()
+        not in ("0", "false", "FALSE"),
     }
 
 

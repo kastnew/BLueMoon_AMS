@@ -16,6 +16,7 @@ import pymysql
 from app.core.config import (
     SCHEMA_MYSQL_PATH,
     SCHEMA_PATH,
+    get_app_profile,
     get_db_backend,
     get_db_path,
     get_mysql_config,
@@ -110,6 +111,39 @@ class MySQLConnectionAdapter:
         self._conn.close()
 
 
+def build_mysql_ssl_context(cfg: dict[str, object]) -> ssl.SSLContext | None:
+    """Tạo SSLContext cho kết nối MySQL; hồ sơ staging/production bắt buộc xác minh CA/hostname."""
+    profile = get_app_profile()
+    if not cfg.get("ssl_enabled"):
+        if profile in ("staging", "production"):
+            raise RuntimeError(
+                "Hồ sơ staging/production bắt buộc bật TLS cho kết nối MySQL (BLUEMOON_MYSQL_SSL=1)."
+            )
+        return None
+
+    ssl_ca = cfg.get("ssl_ca")
+    if ssl_ca:
+        ca_path = Path(str(ssl_ca))
+        if not ca_path.is_file():
+            raise FileNotFoundError(f"Không tìm thấy tệp chứng thư CA MySQL: {ca_path}")
+
+    if cfg.get("ssl_verify", True):
+        if profile in ("staging", "production") and not ssl_ca:
+            raise RuntimeError(
+                "Hồ sơ staging/production bắt buộc cung cấp BLUEMOON_MYSQL_SSL_CA để xác minh máy chủ MySQL."
+            )
+        ssl_ctx = ssl.create_default_context(cafile=str(ssl_ca) if ssl_ca else None)
+        ssl_ctx.verify_mode = ssl.CERT_REQUIRED
+        ssl_ctx.check_hostname = bool(cfg.get("ssl_check_hostname", True))
+        ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        return ssl_ctx
+
+    ssl_ctx = ssl.create_default_context()
+    ssl_ctx.check_hostname = False
+    ssl_ctx.verify_mode = ssl.CERT_NONE
+    return ssl_ctx
+
+
 def _open_mysql_connection() -> MySQLConnectionAdapter:
     cfg = get_mysql_config()
     kwargs: dict[str, Any] = {
@@ -122,11 +156,8 @@ def _open_mysql_connection() -> MySQLConnectionAdapter:
         "autocommit": True,
         "connect_timeout": 10,
     }
-    if cfg["ssl_enabled"]:
-        ssl_ctx = ssl.create_default_context(cafile=cfg["ssl_ca"] if cfg["ssl_ca"] else None)
-        if not cfg["ssl_ca"]:
-            ssl_ctx.check_hostname = False
-            ssl_ctx.verify_mode = ssl.CERT_NONE
+    ssl_ctx = build_mysql_ssl_context(cfg)
+    if ssl_ctx is not None:
         kwargs["ssl"] = ssl_ctx
 
     return MySQLConnectionAdapter(pymysql.connect(**kwargs))

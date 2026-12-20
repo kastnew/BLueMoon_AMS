@@ -23,6 +23,8 @@ Thumbs.db
 
 # Local environment / DB credentials
 .env
+bluemoon-web/.env
+bluemoon-web/deploy/certs/
 config/local.properties
 
 # Python & Web App runtime (bluemoon-web)
