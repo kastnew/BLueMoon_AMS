@@ -1112,7 +1112,7 @@ export async function renderBillingView(container, { user }) {
             </div>
             <div class="toolbar-actions">
               <button type="button" class="btn btn-outline" id="cls-preview-btn">Kiểm tra số liệu</button>
-              <button type="button" class="btn btn-outline" id="cls-export-btn">Xuất CSV nợ tồn</button>
+              <button type="button" class="btn btn-outline" id="cls-export-btn">Xuất CSV nợ hiện hành</button>
               <button type="button" class="btn btn-warning" id="cls-confirm-btn" disabled>Chốt sổ &amp; Gửi nhắc nợ</button>
             </div>
           </div>
@@ -1123,7 +1123,7 @@ export async function renderBillingView(container, { user }) {
           <div class="card-header">
             <div>
               <h3 class="card-title">Lịch sử các kỳ đã chốt sổ</h3>
-              <p class="card-subtitle">Số liệu lưu trữ đối chiếu theo từng tháng</p>
+              <p class="card-subtitle">Tổng số tại thời điểm chốt của từng tháng</p>
             </div>
           </div>
           <div class="table-wrap">
@@ -1154,21 +1154,34 @@ export async function renderBillingView(container, { user }) {
 
     const previewBox = document.getElementById("cls-preview-box");
     const confirmBtn = document.getElementById("cls-confirm-btn");
+    const monthInput = document.getElementById("cls-month");
     let lastClosingPreview = null;
+    let previewVersion = 0;
+
+    monthInput.addEventListener("input", () => {
+      previewVersion += 1;
+      lastClosingPreview = null;
+      confirmBtn.disabled = true;
+      previewBox.textContent = "Vui lòng kiểm tra số liệu của kỳ vừa chọn.";
+    });
 
     async function loadPreview() {
-      const month = document.getElementById("cls-month").value;
+      const month = monthInput.value;
+      const version = ++previewVersion;
+      lastClosingPreview = null;
       confirmBtn.disabled = true;
       try {
         const res = await apiRequest("/api/debt-closings/preview", {
           method: "POST",
           body: { billing_month: month },
         });
+        if (version !== previewVersion) return;
         lastClosingPreview = res;
         confirmBtn.disabled = res.already_closed || res.invoice_count === 0;
         previewBox.innerHTML = `
           ${res.already_closed ? `<div class="banner banner-info" style="margin-bottom:10px;">Kỳ <strong>${formatBillingMonth(month)}</strong> đã chốt sổ trước đó.</div>` : ""}
           ${res.pending_reconciliation_count > 0 ? `<div class="banner banner-warning" style="margin-bottom:10px;">Cảnh báo (UC015 luồng 2a): Kỳ ${formatBillingMonth(month)} còn <strong>${res.pending_reconciliation_count}</strong> giao dịch chuyển khoản đang chờ đối soát! Nên đối soát xong trước khi chốt sổ.</div>` : ""}
+          <h4>Số liệu công nợ hiện hành</h4>
           <div class="kpi-grid" style="margin-bottom:12px;">
             <div class="kpi-card"><div class="kpi-label">Phải thu kỳ</div><div class="kpi-value">${formatVnd(res.total_receivable)} đ</div></div>
             <div class="kpi-card"><div class="kpi-label">Thực thu</div><div class="kpi-value text-success">${formatVnd(res.total_collected)} đ</div></div>
@@ -1197,35 +1210,44 @@ export async function renderBillingView(container, { user }) {
           </div>
         `;
       } catch (err) {
+        if (version !== previewVersion) return;
         previewBox.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
       }
     }
 
     document.getElementById("cls-preview-btn").onclick = loadPreview;
     document.getElementById("cls-export-btn").onclick = () => {
-      const m = document.getElementById("cls-month").value;
+      const m = monthInput.value;
       downloadFile(`/api/debt-closings/${m}/export`);
     };
     confirmBtn.onclick = async () => {
-      const month = document.getElementById("cls-month").value;
-      const hasPending = lastClosingPreview && lastClosingPreview.pending_reconciliation_count > 0;
+      const preview = lastClosingPreview;
+      const month = monthInput.value;
+      if (!preview || preview.billing_month !== month || confirmBtn.disabled) return;
+      const hasPending = preview.pending_reconciliation_count > 0;
+      confirmBtn.disabled = true;
       const ok = await openConfirm({
         title: `Xác nhận chốt sổ kỳ ${formatBillingMonth(month)}`,
         message: hasPending
-          ? `CẢNH BÁO: Kỳ <strong>${formatBillingMonth(month)}</strong> vẫn còn <strong>${lastClosingPreview.pending_reconciliation_count}</strong> giao dịch chuyển khoản chưa đối soát. Bạn có chắc chắn muốn chốt sổ và bảo lưu các giao dịch chờ này không?`
+          ? `CẢNH BÁO: Kỳ <strong>${formatBillingMonth(month)}</strong> vẫn còn <strong>${preview.pending_reconciliation_count}</strong> giao dịch chuyển khoản chưa đối soát. Bạn có chắc chắn muốn chốt sổ và bảo lưu các giao dịch chờ này không?`
           : `Hệ thống sẽ lưu số liệu chốt sổ kỳ <strong>${formatBillingMonth(month)}</strong> và tự động gửi thông báo nhắc nợ tới các hộ còn dư nợ. Tiếp tục?`,
         danger: hasPending,
       });
-      if (!ok) return;
+      if (lastClosingPreview !== preview) return;
+      if (!ok) {
+        confirmBtn.disabled = false;
+        return;
+      }
       try {
         const res = await apiRequest("/api/debt-closings/close", {
           method: "POST",
           body: { billing_month: month, force_close: hasPending },
         });
         showToast(res.message, "success");
-        renderClosingTab();
+        await renderClosingTab();
       } catch (err) {
         showToast(err.message, "error");
+        if (lastClosingPreview === preview) await loadPreview();
       }
     };
 

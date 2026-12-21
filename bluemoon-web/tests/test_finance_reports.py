@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
+from app.core.formatting import format_date_vn, format_month_vn
 from app.db.database import transaction
 from app.main import app
 
@@ -83,6 +84,7 @@ class FinanceReportTestCase(unittest.TestCase):
                         rows = csv.reader(io.StringIO(exported.content.decode("utf-8-sig")))
                         rows_by_label = {row[0]: row[1:] for row in rows if row}
                         self.assertEqual(report["voluntary_total"], expected)
+                        self._assert_csv_sections(report, exported.content)
                         self.assertEqual(rows_by_label["TỔNG THU QUỸ TỰ NGUYỆN"][0], expected)
                         for fund in report["voluntary_summary"]:
                             self.assertEqual(
@@ -96,3 +98,122 @@ class FinanceReportTestCase(unittest.TestCase):
                     "mandatory_remaining", "category_summary", "debtors",
                 ):
                     self.assertEqual(single[field], same_range[field], field)
+
+                self._assert_current_and_closed_reports(client)
+                self._assert_charity_export(client)
+
+    def _assert_csv_sections(self, report, content):
+        rows = [row for row in csv.reader(io.StringIO(content.decode("utf-8-sig"))) if row]
+        mandatory = next(i for i, row in enumerate(rows) if row[0].startswith("I. "))
+        voluntary = next(i for i, row in enumerate(rows) if row[0].startswith("II. "))
+        debtors = next(i for i, row in enumerate(rows) if row[0].startswith("III. "))
+        self.assertEqual(rows[mandatory][1:], [f"Kỳ: {report['period_label']}", report["current_balance_label"]])
+        self.assertEqual(rows[debtors][1:], [report["current_balance_label"]])
+        categories = [
+            [category[key] for key in ("fee_name", "receivable", "collected", "remaining")]
+            + [str(category["paid_count"]), str(category["unpaid_count"])]
+            for category in report["category_summary"]
+        ]
+        mandatory_total = mandatory + 2 + len(categories)
+        self.assertEqual(rows[mandatory + 2:mandatory_total], categories)
+        self.assertEqual(rows[mandatory_total][1:4], [
+            report[key] for key in ("mandatory_receivable", "mandatory_collected", "mandatory_remaining")
+        ])
+        snapshots = report["closed_snapshots"]
+        if snapshots:
+            self.assertEqual(rows[mandatory_total + 1], [report["closing_snapshot_label"]])
+            self.assertEqual(rows[mandatory_total + 3:voluntary], [
+                [format_month_vn(snapshot["billing_month"]), snapshot["total_receivable"], snapshot["total_collected"],
+                 snapshot["total_remaining"], snapshot["closed_at"]]
+                for snapshot in snapshots
+            ])
+        else:
+            self.assertEqual(mandatory_total + 1, voluntary)
+        self.assertEqual(rows[voluntary][1], report["expense_note"])
+        self.assertEqual(rows[voluntary + 2:debtors - 1], [
+            [fund["fund_name"], fund["collected"], str(fund["donor_count"]), "Chưa có nguồn chi xác minh"]
+            for fund in report["voluntary_summary"]
+        ])
+        self.assertEqual(rows[debtors - 1], ["TỔNG THU QUỸ TỰ NGUYỆN", report["voluntary_total"], "", ""])
+        if report["debtors"]:
+            self.assertEqual(rows[debtors + 2:], [
+                [format_month_vn(item["billing_month"]), item["household_code"], item["apartment_number"],
+                 item["head_name"], item["fee_name"], item["amount"], item["paid_amount"],
+                 item["remaining_amount"], format_date_vn(item["due_date"])]
+                for item in report["debtors"]
+            ])
+        else:
+            self.assertEqual(len(rows[debtors + 2:]), 1)
+            self.assertEqual(rows[debtors + 2][7], "0.00")
+
+    def _assert_current_and_closed_reports(self, client):
+        with transaction() as conn:
+            conn.execute("UPDATE households SET status = 'INACTIVE' WHERE household_code <> 'H1201'")
+        fees = client.get("/api/fee-categories").json()["items"]
+        management = next(fee for fee in fees if fee["name"] == "Phí quản lý chung cư")["id"]
+        month = {"billing_month": "2026-12"}
+        issued = client.post("/api/billing/issue", json={**month, "fee_category_id": management})
+        self.assertEqual(issued.status_code, 201, issued.text)
+        self.assertEqual(issued.json()["issued_count"], 1)
+        invoice = client.get("/api/invoices", params=month).json()["items"][0]
+
+        def collect(amount):
+            response = client.post("/api/payments/record", json={
+                "invoice_id": invoice["id"], "household_id": invoice["household_id"],
+                "fee_category_id": management, "amount": amount, "method": "CASH",
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+
+        def report_and_export(params):
+            response = client.get("/api/reports/financial", params=params)
+            exported = client.get("/api/reports/export", params={"kind": "FINANCIAL", **params})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(exported.status_code, 200, exported.text)
+            self._assert_csv_sections(response.json(), exported.content)
+            return response.json()
+
+        collect("200000")
+        before = report_and_export(month)
+        self.assertEqual(before["closed_snapshots"], [])
+        close = client.post("/api/debt-closings/close", json=month)
+        self.assertEqual(close.status_code, 201, close.text)
+        at_close = report_and_export(month)
+        collect("100000")
+        after = report_and_export(month)
+        self.assertEqual(after["closed_snapshots"], at_close["closed_snapshots"])
+        self.assertEqual(len(after["closed_snapshots"]), 1)
+        snapshot = after["closed_snapshots"][0]
+        self.assertEqual(
+            (snapshot["total_receivable"], snapshot["total_collected"], snapshot["total_remaining"]),
+            ("598500.00", "200000.00", "398500.00"),
+        )
+        self.assertEqual((after["mandatory_collected"], after["mandatory_remaining"]), ("300000.00", "298500.00"))
+        self.assertEqual(after["debtors"][0]["remaining_amount"], "298500.00")
+        self.assertEqual(after["voluntary_total"], before["voluntary_total"])
+        same_range = report_and_export({"from_month": "2026-12", "to_month": "2026-12"})
+        self.assertEqual(same_range["closed_snapshots"], after["closed_snapshots"])
+        multi_month = report_and_export({"from_month": "2026-11", "to_month": "2026-12"})
+        self.assertEqual(multi_month["closed_snapshots"][-1], snapshot)
+        self.assertEqual(multi_month["voluntary_total"], "2570000.00")
+        reverse_range = {"from_month": "2026-12", "to_month": "2026-11"}
+        self.assertEqual(client.get("/api/reports/financial", params=reverse_range).status_code, 400)
+        self.assertEqual(client.get("/api/reports/export", params={"kind": "FINANCIAL", **reverse_range}).status_code, 400)
+
+    def _assert_charity_export(self, treasurer):
+        params = {"report_type": "QUY_TU_THIEN"}
+        self.assertEqual(treasurer.get("/api/reports/admin", params=params).status_code, 403)
+        with TestClient(app) as admin:
+            login = admin.post("/api/auth/login", json={"username": "admin_bqt", "password": "BlueMoon@2026"})
+            self.assertEqual(login.status_code, 200, login.text)
+            response = admin.get("/api/reports/admin", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            report = response.json()
+            self.assertEqual(report["collected_total"], "3370000.00")
+            self.assertIsNone(report["verified_expense"])
+            self.assertNotIn("TC20-PENDING", {row["receipt_code"] for row in report["items"]})
+            exported = admin.get("/api/reports/export", params={"kind": "ADMIN", **params})
+            self.assertEqual(exported.status_code, 200, exported.text)
+            rows = list(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
+            self.assertEqual(rows[-2:], [
+                ["TỔNG THU ĐÃ XÁC NHẬN (VND)", "3370000.00"], ["Nguồn chi", report["expense_note"]],
+            ])

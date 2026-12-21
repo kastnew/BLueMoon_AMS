@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import date
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -767,3 +767,184 @@ class TransferIdempotencyTest(BillingTestCase):
         self._use_mysql_test_schema("BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE")
         init_db()
         self._assert_idempotency(mysql=True)
+
+
+class DebtClosingTest(BillingTestCase):
+    def _assert_debt_closing(self, *, mysql: bool) -> None:
+        admin, _ = self._login()
+        cashier, _ = self._login("thuquy")
+        resident, _ = self._login("cudan1201")
+        with db_session() as conn:
+            conn.execute("UPDATE households SET status = 'INACTIVE' WHERE household_code <> 'H1201'")
+        fees = admin.get("/api/fee-categories").json()["items"]
+        management = next(fee for fee in fees if fee["name"] == "Phí quản lý chung cư")["id"]
+        month = {"billing_month": "2026-12"}
+        issued = admin.post("/api/billing/issue", json={**month, "fee_category_id": management})
+        self.assertEqual(issued.status_code, 201, issued.text)
+        invoice = resident.get("/api/invoices", params=month).json()["items"][0]
+        close_url = "/api/debt-closings/close"
+        preview_url = "/api/debt-closings/preview"
+        record = {
+            "household_id": invoice["household_id"], "invoice_id": invoice["id"],
+            "fee_category_id": management, "method": "CASH",
+        }
+
+        def start_transfer(reference_code):
+            response = resident.post("/api/payments/transfer", json={
+                "invoice_id": invoice["id"], "amount": "50000", "reference_code": reference_code,
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()["payment"]["id"]
+
+        def collect(amount):
+            response = cashier.post("/api/payments/record", json={**record, "amount": amount})
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()["payment"]["id"]
+
+        preview = admin.post(preview_url, json=month).json()
+        self.assertEqual(preview["total_receivable"], "598500.00")
+        self.assertEqual(preview["pending_reconciliation_count"], 0)
+        transaction = billing_service.transaction
+        pending = None
+
+        @contextmanager
+        def transfer_before_begin(*args, **kwargs):
+            nonlocal pending
+            if pending is None:
+                with patch.object(billing_service, "transaction", transaction):
+                    pending = start_transfer("PL31-PENDING")
+            with transaction(*args, **kwargs) as conn:
+                yield conn
+
+        with patch.object(billing_service, "transaction", transfer_before_begin):
+            rejected = admin.post(close_url, json=month)
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        self.assertIn("chờ đối soát", rejected.json()["error"])
+        self.assertEqual(admin.post(close_url, json={**month, "force_close": "false"}).status_code, 400)
+        self.assertFalse(admin.post(preview_url, json=month).json()["already_closed"])
+        self.assertEqual(cashier.post(
+            f"/api/payments/{pending}/reconcile", json={"approve": False, "note": "Đối chiếu ca thử"},
+        ).status_code, 200)
+
+        collected = False
+
+        @contextmanager
+        def collect_before_begin(*args, **kwargs):
+            nonlocal collected
+            if not collected:
+                collected = True
+                with patch.object(billing_service, "transaction", transaction):
+                    collect("200000")
+            with transaction(*args, **kwargs) as conn:
+                yield conn
+
+        log_action = billing_service.log_action
+        close_log_attempts = []
+
+        def fail_close_log(conn, user_id, action, target, result, **kwargs):
+            if action == "DEBT_CLOSE":
+                close_log_attempts.append(result)
+                raise RuntimeError("Mô phỏng lỗi khi ghi nhật ký chốt.")
+            return log_action(conn, user_id, action, target, result, **kwargs)
+
+        # Lưu bản chốt, nhắc nợ và audit phải cùng commit.
+        with (
+            patch.object(billing_service, "transaction", collect_before_begin),
+            patch.object(billing_service, "log_action", side_effect=fail_close_log),
+        ):
+            failed = admin.post(close_url, json=month)
+        self.assertEqual(failed.status_code, 500, failed.text)
+        self.assertEqual(len(close_log_attempts), 1)
+        self.assertIn("REMAINING=398500.00", close_log_attempts[0])
+        with db_session() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM debt_closings WHERE billing_month = ?", ("2026-12",)).fetchone()[0], 0)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE type = 'NHAC_NO' AND related_entity_id = ?", (invoice["id"],),
+            ).fetchone()[0], 0)
+
+        gate = Barrier(2)
+
+        @contextmanager
+        def concurrent_close(*args, **kwargs):
+            gate.wait(timeout=8)
+            with transaction(*args, **kwargs) as conn:
+                yield conn
+
+        with patch.object(billing_service, "transaction", concurrent_close), ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(admin.post, close_url, json=month)
+            second = pool.submit(cashier.post, close_url, json=month)
+            results = [first.result(timeout=15), second.result(timeout=15)]
+        self.assertEqual(sorted(result.status_code for result in results), [201, 409])
+        response = next(result.json() for result in results if result.status_code == 201)
+        snapshot = response["closed_snapshot"]
+        self.assertEqual(
+            tuple(snapshot[key] for key in ("total_receivable", "total_collected", "total_remaining")),
+            ("598500.00", "200000.00", "398500.00"),
+        )
+
+        late_payment = collect("100000")
+        self.assertEqual(resident.get(f"/api/payments/{late_payment}/receipt").status_code, 200)
+        current = admin.post(preview_url, json=month).json()
+        self.assertEqual(current["closed_snapshot"], snapshot)
+        self.assertEqual((current["total_collected"], current["total_remaining"]), ("300000.00", "298500.00"))
+
+        report = admin.get("/api/reports/financial", params=month)
+        self.assertEqual(report.status_code, 200, report.text)
+        finance = report.json()
+        self.assertEqual((finance["mandatory_collected"], finance["mandatory_remaining"]), ("300000.00", "298500.00"))
+        self.assertEqual(finance["closed_snapshots"][0]["total_collected"], "200000.00")
+        self.assertEqual(finance["closed_snapshots"][0]["total_remaining"], "398500.00")
+        exported = admin.get("/api/reports/export", params={**month, "kind": "FINANCIAL"})
+        self.assertEqual(exported.status_code, 200, exported.text)
+        self.assertIn("TỔNG CỘNG PHÍ BẮT BUỘC,598500.00,300000.00,298500.00", exported.text)
+        self.assertIn("Số liệu tại lúc chốt", exported.text)
+        self.assertIn("598500.00,200000.00,398500.00", exported.text)
+
+        with db_session() as conn:
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM audit_logs WHERE action = 'DEBT_CLOSE' AND target = 'month:2026-12'",
+            ).fetchone()[0], 1)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE type = 'NHAC_NO' AND related_entity_id = ?", (invoice["id"],),
+            ).fetchone()[0], 1)
+
+        if mysql:
+            self._assert_mysql_closing_read_snapshot(admin, cashier, resident, management)
+
+    def _assert_mysql_closing_read_snapshot(self, admin, cashier, resident, management):
+        month = {"billing_month": "2027-01"}
+        issued = admin.post("/api/billing/issue", json={**month, "fee_category_id": management})
+        self.assertEqual(issued.status_code, 201, issued.text)
+        invoice = resident.get("/api/invoices", params=month).json()["items"][0]
+        count_pending = billing_service.billing_dao.count_pending_reconciliation_for_month
+
+        def pay_between_reads(conn, period):
+            transfer = resident.post("/api/payments/transfer", json={
+                "invoice_id": invoice["id"], "amount": "50000", "reference_code": "PL31-AFTER-SNAPSHOT",
+            })
+            self.assertEqual(transfer.status_code, 201, transfer.text)
+            payment = cashier.post("/api/payments/record", json={
+                "household_id": invoice["household_id"], "invoice_id": invoice["id"],
+                "fee_category_id": management, "amount": "100000", "method": "CASH",
+            })
+            self.assertEqual(payment.status_code, 201, payment.text)
+            return count_pending(conn, period)
+
+        with patch.object(billing_service.billing_dao, "count_pending_reconciliation_for_month", pay_between_reads):
+            response = admin.post("/api/debt-closings/close", json=month)
+        self.assertEqual(response.status_code, 201, response.text)
+        result = response.json()
+        self.assertEqual(result["pending_reconciliation_count"], 0)
+        self.assertEqual(result["closed_snapshot"]["total_collected"], "0.00")
+        current = admin.post("/api/debt-closings/preview", json=month).json()
+        self.assertEqual(current["pending_reconciliation_count"], 1)
+        self.assertEqual(current["total_collected"], "100000.00")
+
+    def test_sqlite_debt_closing_snapshot(self) -> None:
+        init_db()
+        self._assert_debt_closing(mysql=False)
+
+    def test_mysql_debt_closing_snapshot(self) -> None:
+        self._use_mysql_test_schema("BLUEMOON_TEST_CLOSING_MYSQL_DATABASE")
+        init_db()
+        self._assert_debt_closing(mysql=True)

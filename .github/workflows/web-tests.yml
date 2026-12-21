@@ -91,6 +91,7 @@ jobs:
             bluemoon_test_collection \
             bluemoon_test_payment_lock \
             bluemoon_test_transfer \
+            bluemoon_test_closing \
             bluemoon_test_ticket \
             bluemoon_test_backup \
             bluemoon_test_integration; do
@@ -117,6 +118,7 @@ jobs:
           BLUEMOON_TEST_COLLECTION_MYSQL_DATABASE: bluemoon_test_collection
           BLUEMOON_TEST_PAYMENT_LOCK_MYSQL_DATABASE: bluemoon_test_payment_lock
           BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE: bluemoon_test_transfer
+          BLUEMOON_TEST_CLOSING_MYSQL_DATABASE: bluemoon_test_closing
           BLUEMOON_TEST_TICKET_MYSQL_DATABASE: bluemoon_test_ticket
           BLUEMOON_TEST_BACKUP_MYSQL_DATABASE: bluemoon_test_backup
           BLUEMOON_TEST_INTEGRATION_MYSQL_DATABASE: bluemoon_test_integration
