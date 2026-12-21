@@ -59,3 +59,19 @@ docker compose -f deploy/compose.yaml up -d
    ```powershell
    .\.venv\Scripts\python.exe scripts\availability_probe.py --base-url https://localhost:8443 --ca-bundle "<CAROOT>\rootCA.pem" --count 3 --interval 2 --strict
    ```
+
+---
+
+## 5. Lịch sao lưu định kỳ một đầu mối & Theo dõi RPO (`PL-35`)
+
+- **Cơ chế khóa một đầu mối:** `system_service.run_scheduled_backup_if_due(24)` sử dụng khóa luồng + tệp khóa nguyên tử (`data/backups/.scheduled_backup.lock`) để chỉ một tiến trình thực hiện sao lưu tới hạn tại mỗi thời điểm, tránh tạo trùng gói khi chạy nhiều worker.
+- **Chạy qua Windows Task Scheduler / cron (khuyên dùng cho staging nhiều worker):**
+  1. Đặt `BLUEMOON_DISABLE_SCHEDULER=1` trong `.env` để tắt vòng lặp nền bên trong từng worker Uvicorn.
+  2. Tạo tác vụ chạy hằng ngày (hoặc mỗi 6 giờ):
+     ```powershell
+     .\.venv\Scripts\python.exe -c "from app.services.system_service import run_scheduled_backup_if_due; print(run_scheduled_backup_if_due(24))"
+     ```
+- **Giám sát lỗi & RPO:** Mọi lỗi sao lưu tự động đều ghi log theo giờ **UTC** (`bluemoon.backup` / `bluemoon.scheduler`) và tạo cảnh báo `DB_BACKUP_FAIL` (`is_alert=1`) trong `audit_logs`. Kiểm tra nhanh RPO hiện tại bằng:
+  ```powershell
+  .\.venv\Scripts\python.exe -c "from app.services.system_service import get_backup_rpo_status; print(get_backup_rpo_status(24))"
+  ```
