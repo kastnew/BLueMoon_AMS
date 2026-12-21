@@ -183,9 +183,8 @@ async def api_preview_debt_closing(request: Request) -> JSONResponse:
 async def api_close_debt_period(request: Request) -> JSONResponse:
     user = get_current_user(request)
     data = await read_json_body(request)
-    force_close = bool(data.get("force_close", False))
     return JSONResponse(
-        billing_service.close_debt_period(user, data.get("billing_month"), force_close=force_close),
+        billing_service.close_debt_period(user, data.get("billing_month"), force_close=data.get("force_close", False)),
         status_code=201,
     )
 
@@ -197,7 +196,7 @@ async def api_export_debt_closing(request: Request) -> Response:
     preview = billing_service.preview_debt_closing(user, month)
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["Kỳ thu", "Mã hộ", "Căn hộ", "Chủ hộ", "Khoản thu", "Phải thu (VND)", "Đã thu (VND)", "Còn nợ (VND)", "Hạn nộp"])
+    writer.writerow(["Kỳ thu", "Mã hộ", "Căn hộ", "Chủ hộ", "Khoản thu", "Phải thu (VND)", "Đã thu (VND)", "Còn nợ (VND)", "Hạn nộp", "Loại số liệu"])
     for item in preview["unpaid_items"]:
         writer.writerow([
             month,
@@ -209,6 +208,7 @@ async def api_export_debt_closing(request: Request) -> Response:
             item["paid_amount"],
             item["remaining_amount"],
             item["due_date"],
+            "Công nợ hiện hành",
         ])
     if user:
         log_action_safe(user["id"], "DEBT_EXPORT", f"month:{month}", f"ROWS:{len(preview['unpaid_items'])}", is_alert=False)

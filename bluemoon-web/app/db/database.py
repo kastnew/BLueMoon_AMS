@@ -190,8 +190,10 @@ def db_session(db_path: Path | None = None) -> Iterator[Any]:
 
 
 @contextmanager
-def transaction(conn: Any = None) -> Iterator[Any]:
-    """Giao dịch nguyên tử (NFR-03): rollback tự động khi có ngoại lệ."""
+def transaction(
+    conn: Any = None, *, read_only: bool = False, consistent_snapshot: bool = False,
+) -> Iterator[Any]:
+    """Rollback khi có lỗi và dùng cùng ảnh chụp cho các lượt đọc khi được yêu cầu."""
     own_conn = conn is None
     active = conn if conn is not None else get_connection()
     is_mysql = isinstance(active, MySQLConnectionAdapter)
@@ -199,9 +201,11 @@ def transaction(conn: Any = None) -> Iterator[Any]:
     try:
         if not in_nested:
             if is_mysql:
+                if read_only or consistent_snapshot:
+                    active.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 active.begin()
             else:
-                active.execute("BEGIN IMMEDIATE;")
+                active.execute("BEGIN;" if read_only else "BEGIN IMMEDIATE;")
         yield active
         if not in_nested:
             if is_mysql:

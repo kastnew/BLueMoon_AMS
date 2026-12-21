@@ -950,25 +950,29 @@ def reconcile_bank_transfer(
 def preview_debt_closing(actor: dict[str, Any] | None, billing_month: str | None) -> dict[str, Any]:
     require_role(actor, ROLE_TREASURER, ROLE_ADMIN)
     month_str = validate_billing_month(billing_month)
-    with db_session() as conn:
-        already_closed = billing_dao.find_debt_closing_by_month(conn, month_str)
-        rows = conn.execute(
-            """
-            SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name, fc.name AS fee_name
-            FROM invoices i
-            JOIN households h ON h.id = i.household_id
-            JOIN apartments a ON a.id = h.apartment_id
-            LEFT JOIN residents r ON r.id = h.head_resident_id
-            JOIN fee_categories fc ON fc.id = i.fee_category_id
-            WHERE i.billing_month = ?
-            ORDER BY a.apartment_number ASC, fc.id ASC
-            """,
-            (month_str,),
-        ).fetchall()
-        pending_recon_month = billing_dao.count_pending_reconciliation_for_month(conn, month_str)
-        pending_recon_all = int(
-            base_dao.fetch_scalar(conn, "SELECT COUNT(*) FROM payments WHERE status = 'PENDING_RECONCILIATION'", (), 0)
-        )
+    with transaction(read_only=True) as conn:
+        return _read_debt_closing(conn, month_str)
+
+
+def _read_debt_closing(conn: Any, month_str: str) -> dict[str, Any]:
+    already_closed = billing_dao.find_debt_closing_by_month(conn, month_str)
+    rows = conn.execute(
+        """
+        SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name, fc.name AS fee_name
+        FROM invoices i
+        JOIN households h ON h.id = i.household_id
+        JOIN apartments a ON a.id = h.apartment_id
+        LEFT JOIN residents r ON r.id = h.head_resident_id
+        JOIN fee_categories fc ON fc.id = i.fee_category_id
+        WHERE i.billing_month = ?
+        ORDER BY a.apartment_number ASC, fc.id ASC
+        """,
+        (month_str,),
+    ).fetchall()
+    pending_recon_month = billing_dao.count_pending_reconciliation_for_month(conn, month_str)
+    pending_recon_all = int(
+        base_dao.fetch_scalar(conn, "SELECT COUNT(*) FROM payments WHERE status = 'PENDING_RECONCILIATION'", (), 0)
+    )
 
     receivable = Decimal("0.00")
     collected = Decimal("0.00")
@@ -1005,19 +1009,21 @@ def close_debt_period(
     force_close: bool = False,
 ) -> dict[str, Any]:
     closer = require_role(actor, ROLE_TREASURER, ROLE_ADMIN)
-    preview = preview_debt_closing(closer, billing_month)
-    month_str = preview["billing_month"]
-    if preview["already_closed"]:
-        raise ConflictError(f"Kỳ thu {format_month_vn(month_str)} đã được chốt sổ công nợ trước đó.")
-    if preview["invoice_count"] == 0:
-        raise ValidationError(f"Kỳ {format_month_vn(month_str)} chưa có khoản phải thu nào để chốt sổ.")
-    if preview["pending_reconciliation_count"] > 0 and not force_close:
-        raise ConflictError(
-            f"Kỳ {format_month_vn(month_str)} còn {preview['pending_reconciliation_count']} giao dịch chuyển khoản chờ đối soát (UC015 luồng 2a). "
-            "Vui lòng đối soát xong hoặc xác nhận chốt sổ kèm bảo lưu giao dịch chờ."
-        )
-
-    with transaction() as conn:
+    if not isinstance(force_close, bool):
+        raise ValidationError("Xác nhận chốt khi còn giao dịch chờ phải là true hoặc false.", field="force_close")
+    month_str = validate_billing_month(billing_month)
+    with transaction(consistent_snapshot=True) as conn:
+        closed_at = local_now_iso()
+        preview = _read_debt_closing(conn, month_str)
+        if preview["already_closed"]:
+            raise ConflictError(f"Kỳ thu {format_month_vn(month_str)} đã được chốt sổ công nợ trước đó.")
+        if preview["invoice_count"] == 0:
+            raise ValidationError(f"Kỳ {format_month_vn(month_str)} chưa có khoản phải thu nào để chốt sổ.")
+        if preview["pending_reconciliation_count"] > 0 and not force_close:
+            raise ConflictError(
+                f"Kỳ {format_month_vn(month_str)} còn {preview['pending_reconciliation_count']} giao dịch chuyển khoản chờ đối soát. "
+                "Vui lòng đối soát xong hoặc xác nhận chốt sổ kèm bảo lưu giao dịch chờ."
+            )
         billing_dao.insert_debt_closing(
             conn,
             billing_month=month_str,
@@ -1025,8 +1031,9 @@ def close_debt_period(
             total_collected=preview["total_collected"],
             total_remaining=preview["total_remaining"],
             closed_by=int(closer["id"]),
-            closed_at=local_now_iso(),
+            closed_at=closed_at,
         )
+        closed_snapshot = billing_dao.find_debt_closing_by_month(conn, month_str)
         # Gửi thông báo nhắc nợ tới từng hộ còn dư nợ (UC015); hóa đơn giữ nguyên trạng thái UNPAID/PARTIAL/PAID
         # để vẫn cho phép thu bổ sung sau chốt mà bảo toàn số liệu lịch sử trong bảng debt_closings (UC015 4a).
         for inv in preview["unpaid_items"]:
@@ -1054,7 +1061,7 @@ def close_debt_period(
         if preview["unpaid_count"] == 0
         else f"Đã chốt sổ kỳ {format_month_vn(month_str)} và gửi thông báo nhắc nợ tới {preview['unpaid_count']} khoản chưa hoàn thành."
     )
-    return {**preview, "already_closed": True, "message": msg}
+    return {**preview, "already_closed": True, "closed_snapshot": closed_snapshot, "message": msg}
 
 
 def list_debt_closings(actor: dict[str, Any] | None) -> list[dict[str, Any]]:
