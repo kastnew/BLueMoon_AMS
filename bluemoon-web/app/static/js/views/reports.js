@@ -248,6 +248,7 @@ export async function renderReportsView(container, { user }) {
               Kỳ báo cáo đang hiển thị: <strong>${escapeHtml(periodText)}</strong>
               (${filter.mode === "range" ? "Lọc theo khoảng tháng" : "Lọc theo một tháng"})
             </div>
+            <h4>${escapeHtml(rep.current_balance_label)}</h4>
             <div class="kpi-grid" style="margin-bottom:16px;">
               <div class="kpi-card"><div class="kpi-label">Tổng phải thu bắt buộc (${escapeHtml(periodText)})</div><div class="kpi-value" id="fin-kpi-receivable">${formatVnd(rep.mandatory_receivable)} đ</div></div>
               <div class="kpi-card"><div class="kpi-label">Đã thu bắt buộc</div><div class="kpi-value text-success" id="fin-kpi-collected">${formatVnd(rep.mandatory_collected)} đ</div></div>
@@ -301,6 +302,26 @@ export async function renderReportsView(container, { user }) {
               </table>
             </div>
 
+            ${rep.closed_snapshots.length ? `
+              <h4>${escapeHtml(rep.closing_snapshot_label)}</h4>
+              <div class="table-wrap" style="margin-bottom:16px;">
+                <table id="fin-closing-table">
+                  <thead><tr><th>Kỳ thu</th><th class="num">Phải thu (đ)</th><th class="num">Đã thu (đ)</th><th class="num">Còn nợ (đ)</th><th>Thời điểm chốt</th></tr></thead>
+                  <tbody>
+                    ${rep.closed_snapshots.map((snapshot) => `
+                      <tr>
+                        <td>${formatBillingMonth(snapshot.billing_month)}</td>
+                        <td class="num">${formatVnd(snapshot.total_receivable)}</td>
+                        <td class="num">${formatVnd(snapshot.total_collected)}</td>
+                        <td class="num">${formatVnd(snapshot.total_remaining)}</td>
+                        <td>${formatDateTime(snapshot.closed_at)}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : ""}
+
             <h4 style="margin:0 0 8px;">Chi tiết Quỹ đóng góp tự nguyện (${escapeHtml(periodText)})</h4>
             <div class="table-wrap" style="margin-bottom:12px;">
               <table id="fin-voluntary-table">
@@ -336,7 +357,7 @@ export async function renderReportsView(container, { user }) {
               <strong>Ghi chú báo cáo quỹ (UC016):</strong> ${escapeHtml(rep.expense_note)}
             </div>
 
-            <h4 style="margin:0 0 8px;">Danh sách hộ còn dư nợ trong kỳ (${rep.debtors.length})</h4>
+            <h4 style="margin:0 0 8px;">Hộ còn nợ theo số hiện hành (${rep.debtors.length} khoản)</h4>
             <div class="table-wrap">
               <table>
                 <thead><tr><th>Kỳ thu</th><th>Mã hộ</th><th>Căn hộ</th><th>Chủ hộ</th><th>Khoản thu</th><th class="num">Phải thu (đ)</th><th class="num">Đã nộp (đ)</th><th class="num">Còn nợ (đ)</th><th>Hạn nộp</th></tr></thead>
@@ -594,10 +615,13 @@ export async function renderReportsView(container, { user }) {
         const res = await apiRequest(`/api/reports/admin${buildQuery(filter.params)}`);
         if (res.report_type === "QUY_TU_THIEN") {
           contentEl.innerHTML = `
-            <div class="banner banner-info" style="margin-bottom:10px;">
-              Tìm thấy <strong>${res.count}</strong> khoản đóng góp • ${escapeHtml(res.privacy_note)}
-            </div>
-            <div class="table-wrap" id="adm-printable">
+            <div id="adm-printable">
+              <div class="banner banner-info" style="margin-bottom:10px;">
+                Tổng thu đã xác nhận <strong>${formatVnd(res.collected_total)} đ</strong>
+                từ <strong>${res.count}</strong> khoản đóng góp.
+                ${escapeHtml(res.expense_note)} ${escapeHtml(res.privacy_note)}
+              </div>
+              <div class="table-wrap">
               <table>
                 <thead><tr><th>Mã BL</th><th>Quỹ vận động</th><th>Hộ / Căn hộ</th><th>Đại diện</th><th>CCCD (ẩn)</th><th>SĐT (ẩn)</th><th class="num">Số tiền (đ)</th><th>Thời điểm</th></tr></thead>
                 <tbody>
@@ -621,6 +645,7 @@ export async function renderReportsView(container, { user }) {
                   }
                 </tbody>
               </table>
+              </div>
             </div>
           `;
         } else {

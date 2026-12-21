@@ -225,9 +225,15 @@ Kiểm thử trên nhánh `work/nam/transfer-idempotency`, nền `f3f0484`, Pyth
 
 #### PL-31 · 21/12/2026
 
-Nhánh `work/nam/finance-ledger`, nền `67e5744`. Hai ca TC-19 trong `DebtClosingTest` đạt trên SQLite và MySQL 8.4.7 qua TLS cục bộ. Khoản chuyển phát sinh trước khi mở giao dịch chốt được phát hiện và trả 409. Hai phiên chốt cùng kỳ chỉ lưu một bản, ghi một audit và một nhắc nợ. Lỗi tại bước ghi audit hoàn tác bản chốt và nhắc nợ. MySQL giữ cùng một ảnh chụp khi một phiên khác ghi thu và gửi chuyển khoản giữa các truy vấn.
+Nhánh `work/nam/finance-ledger`, commit `212d2f7`, nền `67e5744`. Hai ca TC-19 trong `DebtClosingTest` đạt trên SQLite và MySQL 8.4.7 qua TLS cục bộ. Khoản chuyển phát sinh trước khi mở giao dịch chốt được phát hiện và trả 409. Hai phiên chốt cùng kỳ chỉ lưu một bản, ghi một audit và một nhắc nợ. Lỗi tại bước ghi audit hoàn tác bản chốt và nhắc nợ. MySQL giữ cùng một ảnh chụp khi một phiên khác ghi thu và gửi chuyển khoản giữa các truy vấn.
 
 Với hóa đơn 598.500 đ, bản chốt giữ số đã thu **200.000 đ** và dư **398.500 đ**. Thu bù **100.000 đ** tạo biên lai và đưa số hiện hành về **300.000 đ đã thu**, **298.500 đ còn nợ**. Chrome/Uvicorn trên SQLite xác nhận đổi kỳ khóa nút chốt đến khi xem trước lại, sau đó chốt và thu bù thành công. [Ca kiểm thử](../../bluemoon-web/tests/test_billing_regression.py)
+
+#### PL-32 · 21/12/2026
+
+Kiểm đối chiếu ba phần CSV UTF-8 BOM với API theo TC-19–21. Đã so sánh nhãn kỳ, từng dòng phí bắt buộc, từng quỹ và từng dòng nợ hiện hành. Tháng 11 và khoảng 11–11 cùng cho tổng quỹ **2.450.000 đ**. Khoản ở đầu tháng 12 và khoản chờ trong tháng 11 được loại đúng theo bộ lọc. Kiểm báo cáo quỹ từ thiện hiển thị tổng thu đã xác nhận và ghi rõ nguồn chi chưa xác minh. API hành chính trả 403 cho thủ quỹ.
+
+Sau thu bù, Chrome/Uvicorn trên SQLite cho thấy bản chốt còn **398.500 đ**, còn số hiện hành là **298.500 đ**. Tải CSV từ giao diện và đối chiếu cả hai bộ số. Ca TC-19 qua API/CSV được chạy lại trên SQLite và MySQL 8.4.7 qua TLS. Bộ hồi quy chạy **58 ca**, đạt **57 ca** và bỏ qua ca gói sao lưu MySQL vì máy thử thiếu `mysqldump`. [Kiểm thử báo cáo](../../bluemoon-web/tests/test_finance_reports.py)
 
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 

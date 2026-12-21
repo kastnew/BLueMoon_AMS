@@ -887,6 +887,19 @@ class DebtClosingTest(BillingTestCase):
         current = admin.post(preview_url, json=month).json()
         self.assertEqual(current["closed_snapshot"], snapshot)
         self.assertEqual((current["total_collected"], current["total_remaining"]), ("300000.00", "298500.00"))
+
+        report = admin.get("/api/reports/financial", params=month)
+        self.assertEqual(report.status_code, 200, report.text)
+        finance = report.json()
+        self.assertEqual((finance["mandatory_collected"], finance["mandatory_remaining"]), ("300000.00", "298500.00"))
+        self.assertEqual(finance["closed_snapshots"][0]["total_collected"], "200000.00")
+        self.assertEqual(finance["closed_snapshots"][0]["total_remaining"], "398500.00")
+        exported = admin.get("/api/reports/export", params={**month, "kind": "FINANCIAL"})
+        self.assertEqual(exported.status_code, 200, exported.text)
+        self.assertIn("TỔNG CỘNG PHÍ BẮT BUỘC,598500.00,300000.00,298500.00", exported.text)
+        self.assertIn("Số liệu tại lúc chốt", exported.text)
+        self.assertIn("598500.00,200000.00,398500.00", exported.text)
+
         with db_session() as conn:
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM audit_logs WHERE action = 'DEBT_CLOSE' AND target = 'month:2026-12'",

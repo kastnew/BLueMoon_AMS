@@ -23,8 +23,10 @@ from app.core.formatting import (
     validate_billing_month,
 )
 from app.core.security import ForbiddenError, ValidationError, require_active_user, require_role
-from app.db.database import db_session
+from app.db.database import db_session, transaction
 from app.services.system_service import log_action_safe
+
+UNVERIFIED_EXPENSE_NOTE = "Chưa có dữ liệu chi được xác minh từ BQT hoặc thủ quỹ."
 
 
 def get_dashboard_summary(actor: dict[str, Any] | None) -> dict[str, Any]:
@@ -273,7 +275,7 @@ def generate_financial_report(
     )
     vol_params = (fm, tm)
 
-    with db_session() as conn:
+    with transaction(read_only=True) as conn:
         inv_rows = conn.execute(
             f"""
             SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name, fc.name AS fee_name
@@ -299,6 +301,15 @@ def generate_financial_report(
             WHERE {vol_where}
             """,
             vol_params,
+        ).fetchall()
+        closing_rows = conn.execute(
+            """
+            SELECT billing_month, total_receivable, total_collected, total_remaining, closed_at
+            FROM debt_closings
+            WHERE billing_month BETWEEN ? AND ?
+            ORDER BY billing_month
+            """,
+            (fm, tm),
         ).fetchall()
 
     mandatory_receivable = Decimal("0.00")
@@ -380,6 +391,18 @@ def generate_financial_report(
         "from_month": fm,
         "to_month": tm,
         "period_label": period_label,
+        "current_balance_label": "Công nợ hiện hành",
+        "closing_snapshot_label": "Số liệu tại lúc chốt",
+        "closed_snapshots": [
+            {
+                "billing_month": row["billing_month"],
+                "closed_at": row["closed_at"],
+                "total_receivable": dec_str(to_decimal(row["total_receivable"])),
+                "total_collected": dec_str(to_decimal(row["total_collected"])),
+                "total_remaining": dec_str(to_decimal(row["total_remaining"])),
+            }
+            for row in closing_rows
+        ],
         "mandatory_receivable": dec_str(mandatory_receivable),
         "mandatory_collected": dec_str(mandatory_collected),
         "mandatory_remaining": dec_str(mandatory_remaining),
@@ -387,7 +410,7 @@ def generate_financial_report(
         "category_summary": category_summary,
         "debtors": debtor_rows,
         "voluntary_summary": voluntary_summary,
-        "expense_note": "Thiếu dữ liệu nguồn chi được xác minh từ BQT/Thủ quỹ (không mặc định chi bằng 0 theo UC016).",
+        "expense_note": UNVERIFIED_EXPENSE_NOTE,
     }
 
 
@@ -588,13 +611,20 @@ def generate_admin_report(
         else:
             raise ValidationError("Loại báo cáo hành chính không hợp lệ.", field="report_type")
 
-    return {
+    report = {
         "report_type": rtype,
         "reference_date": ref_date.isoformat(),
         "count": len(rows),
         "items": rows,
         "privacy_note": "Đã áp dụng giới hạn hiển thị dữ liệu cá nhân nhạy cảm (ẩn CCCD/SĐT) theo Nghị định 13/2023/NĐ-CP.",
     }
+    if rtype == "QUY_TU_THIEN":
+        report.update(
+            collected_total=dec_str(sum((to_decimal(item["amount"]) for item in rows), Decimal("0.00"))),
+            verified_expense=None,
+            expense_note=UNVERIFIED_EXPENSE_NOTE,
+        )
+    return report
 
 
 def export_report_csv(
@@ -618,12 +648,21 @@ def export_report_csv(
     if report_kind == "FINANCIAL":
         rep = generate_financial_report(user, billing_month=billing_month, from_month=from_month, to_month=to_month)
         filename = f"bao_cao_tai_chinh_{rep['billing_month']}.csv"
-        writer.writerow(["I. TỔNG HỢP PHÍ BẮT BUỘC THEO LOẠI", f"Kỳ: {rep['period_label']}"])
+        writer.writerow(["I. TỔNG HỢP PHÍ BẮT BUỘC THEO LOẠI", f"Kỳ: {rep['period_label']}", rep["current_balance_label"]])
         writer.writerow(["Loại khoản thu", "Phải thu (VND)", "Đã thu (VND)", "Còn nợ (VND)", "Số khoản đã đóng đủ", "Số khoản còn nợ"])
         for cat in rep["category_summary"]:
             writer.writerow([cat["fee_name"], cat["receivable"], cat["collected"], cat["remaining"], cat["paid_count"], cat["unpaid_count"]])
         writer.writerow(["TỔNG CỘNG PHÍ BẮT BUỘC", rep["mandatory_receivable"], rep["mandatory_collected"], rep["mandatory_remaining"], "", ""])
         writer.writerow([])
+        if rep["closed_snapshots"]:
+            writer.writerow([rep["closing_snapshot_label"]])
+            writer.writerow(["Kỳ thu", "Phải thu (VND)", "Đã thu (VND)", "Còn nợ (VND)", "Thời điểm chốt"])
+            for snapshot in rep["closed_snapshots"]:
+                writer.writerow([
+                    format_month_vn(snapshot["billing_month"]), snapshot["total_receivable"],
+                    snapshot["total_collected"], snapshot["total_remaining"], snapshot["closed_at"],
+                ])
+            writer.writerow([])
 
         writer.writerow(["II. TỔNG HỢP QUỸ ĐÓNG GÓP TỰ NGUYỆN", rep["expense_note"]])
         writer.writerow(["Tên quỹ vận động", "Tổng thu (VND)", "Số lượt đóng góp", "Số chi xác minh"])
@@ -632,7 +671,7 @@ def export_report_csv(
         writer.writerow(["TỔNG THU QUỸ TỰ NGUYỆN", rep["voluntary_total"], "", ""])
         writer.writerow([])
 
-        writer.writerow(["III. DANH SÁCH HỘ CÒN NỢ PHÍ BẮT BUỘC"])
+        writer.writerow(["III. DANH SÁCH HỘ CÒN NỢ PHÍ BẮT BUỘC", rep["current_balance_label"]])
         writer.writerow(["Kỳ thu", "Mã hộ", "Căn hộ", "Chủ hộ", "Khoản thu", "Phải thu (VND)", "Đã nộp (VND)", "Còn nợ (VND)", "Hạn nộp"])
         for d in rep["debtors"]:
             writer.writerow([format_month_vn(d["billing_month"]), d["household_code"], d["apartment_number"], d["head_name"], d["fee_name"], d["amount"], d["paid_amount"], d["remaining_amount"], format_date_vn(d["due_date"])])
@@ -648,6 +687,9 @@ def export_report_csv(
             writer.writerow(["Mã biên lai", "Quỹ vận động", "Mã hộ", "Căn hộ", "Đại diện", "CCCD (ẩn)", "SĐT (ẩn)", "Số tiền (VND)", "Phương thức", "Thời điểm"])
             for it in rep["items"]:
                 writer.writerow([it["receipt_code"], it["fund_name"], it["household_code"], it["apartment_number"], it["head_name"], it["masked_id"], it["masked_phone"], it["amount"], it["method"], it["paid_at"]])
+            writer.writerow([])
+            writer.writerow(["TỔNG THU ĐÃ XÁC NHẬN (VND)", rep["collected_total"]])
+            writer.writerow(["Nguồn chi", rep["expense_note"]])
         else:
             writer.writerow(["Mã NK", "Họ và tên", "Căn hộ", "Mã hộ", "Ngày sinh", "Giới tính", "Trạng thái", "Ghi chú"])
             for it in rep["items"]:
