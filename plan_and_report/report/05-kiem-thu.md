@@ -247,6 +247,12 @@ Sau thu bù, Chrome/Uvicorn trên SQLite cho thấy bản chốt còn **398.500 
 
 Sau khi tích hợp PL-31 và PL-32 tại `main@c0eed58`, chạy lại 58 ca trên SQLite và MySQL 8.4.7 qua TLS cục bộ. 57 ca đạt, một ca sao lưu MySQL được bỏ qua vì máy thử thiếu `mysqldump`. Kiểm cú pháp JavaScript cho hai màn hình đạt.
 
+#### Kiểm thử bản tích hợp PL-28 đến PL-33 · 21/12/2026
+
+Trên `main@9fcaa1d`, chạy 63 ca SQLite và MySQL 8.4.7 qua TLS cục bộ. **61 ca đạt**, gồm ba ca audit của PL-28 và phục hồi cặp dữ liệu SQLite của PL-30. Hai ca gói sao lưu và phục hồi MySQL được bỏ qua tại máy chạy tích hợp vì thiếu công cụ dòng lệnh MySQL và cấu hình đích thử. Minh chứng MySQL đã chạy trên nhánh PL-30 được lưu ở mục tương ứng phía trên.
+
+Kiểm Chrome/Uvicorn ở 1100×760 cho PL-33. Dashboard hiển thị đúng cho BQT, thủ quỹ và cư dân. Biểu đồ có trạng thái rỗng và trang tải lại được sau khi kết nối trở lại. Kiểm cú pháp `charts.js`, `dashboard.js`, `billing.js` và `reports.js` đạt.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
