@@ -294,6 +294,15 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
   - **Tệp tĩnh & cân bằng cú pháp JS:** `/static/js/views/households.js` và `/static/js/views/tickets.js` phục vụ HTTP **200** đủ các thành phần UI mới (`data-import-state`, `data-import-errors`, `resetImportPreview`, `err.details`, `downloadTicketAttachment`, `renderTicketProposedHtml`, `data-ticket-diff`, `tk-reload-detail-btn`, `tk-force-wrap`, `Tải lại dữ liệu mới nhất`, `ticketsRequestSeq`, `tk-retry-btn`, `showConflictGuidance`, `reloadTicketDetail`), cân bằng ngoặc hợp lệ.
 - **Giới hạn môi trường:** máy cục bộ không có `node` nên chưa chạy `node --check`; subagent trình duyệt tự động vẫn chạm giới hạn quota (HTTP 429) nên chưa kiểm thao tác bấm trực tiếp trên Chrome — cần kiểm tra trực quan khi duyệt PR.
 
+#### Kiểm thử Dashboard và Biểu đồ PL-33 theo TC-14, TC-21 (21/12/2026 · nhánh `work/ngan/ui-reports` trên nền `67e5744`, SQLite demo)
+
+- **Hồi quy Python:** đã chạy `python -m unittest discover -s tests -v` trước đó trên nền `f3f0484` (**39/48 ca đạt**, 8 ca MySQL bỏ qua, 1 lỗi dọn tệp tạm Windows `WinError 32` ở `test_restore_sqlite_backup_created_before_price_history` chạy riêng đạt `1/1`); sau khi đồng bộ lên `origin/main@67e5744`, `charts.js` và `dashboard.js` không có xung đột và kiểm tra hợp đồng API/tệp tĩnh đạt toàn bộ.
+- **Kiểm tra hợp đồng API, dữ liệu rỗng & tệp tĩnh (`verify_pl33_api.py`, SQLite tạm):**
+  - **3 vai trò trên dữ liệu mẫu:** `/api/reports/dashboard` trả HTTP **200** đúng phạm vi cho `admin_bqt`, `thuquy`, `cudan1201` (`H1201`).
+  - **Dữ liệu rỗng (xóa toàn bộ `payments`, `invoices`, `tickets`, `notifications`):** tổng KPI về `"0.00"` / `0` / `0.0%`, `monthly_trend=[]`, `invoice_status={PAID:0, PARTIAL:0, UNPAID:0}`, `recent_payments=[]`, không phát sinh `NaN` hay ngoại lệ.
+  - **Phân vai & biểu đồ (`dashboard.js`, `charts.js`):** phục vụ HTTP **200**, đủ hàm bảo vệ `NaN` (`safeNumber`, `safePercentText`, `toSafeNumber`), tên kỳ rõ (`formatPeriodLabel`, `data-period-label`, `formatAxisVnd`), tách phạm vi KPI & biểu đồ giữa BQT (`admin-queue`, `admin-demographics`) và Thủ quỹ (`treasurer-queue`, `treasurer-summary`, ẩn số `Ticket`/`TK chờ`/`Cảnh báo` ngoài quyền), giữ bộ lọc khoảng kỳ/trạng thái giao dịch (`dash-trend-window`, `dash-payment-status`, `dash-clear-pay-filter`), trạng thái rỗng/lỗi mạng/thử lại (`data-chart-empty`, `data-chart-zero`, `dash-retry-btn`), cân bằng ngoặc JS hợp lệ.
+- **Giới hạn môi trường:** máy cục bộ không có `node`; browser subagent vẫn chạm giới hạn quota (HTTP 429) nên cần kiểm tra hiển thị trực tiếp ở chiều rộng demo trên Chrome khi duyệt PR.
+
 #### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
 
 - **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).
