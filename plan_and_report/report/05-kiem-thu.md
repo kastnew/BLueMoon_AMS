@@ -223,6 +223,16 @@ Kiểm thử trên nhánh `work/nam/transfer-idempotency`, nền `f3f0484`, Pyth
 
 **Ca biên mở · OBS-09.** Trong một chuỗi gửi theo thứ tự, `PL24-é`, `pl24-É`, `PL24-E` trả 201/201/201 trên SQLite và 201/409/409 trên MySQL với collation mặc định. Mã 101 ký tự trả 201 trên SQLite và 500 trên MySQL. API chưa giới hạn độ dài theo cột MySQL `VARCHAR(100)`. Cần thống nhất tập ký tự và quy tắc chuẩn hóa mã trước khi chạy lại các biến thể này.
 
+#### PL-30 · 20/12/2026
+
+Trên nền `67e5744`, bốn ca `test_backup_regression.py` đạt với SQLite và MySQL 8.4.7 qua TLS cục bộ. Đích MySQL ở lược đồ riêng với tài khoản và kho chứng từ riêng. Ca SQLite dùng dữ liệu thử cô lập và lưu lại CSDL cùng kho chứng từ trước khi chuyển trạng thái. [Kiểm thử PL-30](../../bluemoon-web/tests/test_backup_regression.py)
+
+Bộ hồi quy cấu hình SQLite đạt 47 ca trong 23,207 giây và bỏ qua 11 ca cần cấu hình MySQL riêng. Hai ca MySQL dành cho sao lưu và phục hồi đã được chạy và đạt trong lượt kiểm thử PL-30 ở trên. Ca phục hồi bản sao SQLite trước khi có lịch sử đơn giá đã đóng kết nối chuẩn bị dữ liệu trước khi xóa tệp tạm trên Windows.
+
+- **DO-08, TC-25 và phần phục hồi của TC-27:** Sau B1, thêm một căn và phiếu có tệp B. Sau phục hồi, đăng nhập và đọc được hóa đơn. Phiếu B1 tải được tệp A có cùng SHA-256. Căn, phiếu và tệp sau B1 không xuất hiện ở đích. CSDL MySQL nguồn vẫn phục vụ dữ liệu hiện tại khi đích thử đã phục hồi xong.
+- **Kiểm tra lỗi:** Từ chối checksum sai và đích MySQL đã có dữ liệu. Mô phỏng gián đoạn sau khi nạp MySQL và sau khi chuyển SQLite sang bản sao. Đã kiểm tra đích trở lại trạng thái ban đầu và API từ chối ghi trong lúc phục hồi.
+- **Phạm vi còn lại:** HTTPS và xác minh chứng thư trên môi trường bàn giao, đo RPO/RTO và diễn tập vận hành thuộc các lượt kiểm thử liên quan, gồm PL-42.
+
 #### PL-31 · 21/12/2026
 
 Nhánh `work/nam/finance-ledger`, commit `212d2f7`, nền `67e5744`. Hai ca TC-19 trong `DebtClosingTest` đạt trên SQLite và MySQL 8.4.7 qua TLS cục bộ. Khoản chuyển phát sinh trước khi mở giao dịch chốt được phát hiện và trả 409. Hai phiên chốt cùng kỳ chỉ lưu một bản, ghi một audit và một nhắc nợ. Lỗi tại bước ghi audit hoàn tác bản chốt và nhắc nợ. MySQL giữ cùng một ảnh chụp khi một phiên khác ghi thu và gửi chuyển khoản giữa các truy vấn.
@@ -234,6 +244,8 @@ Với hóa đơn 598.500 đ, bản chốt giữ số đã thu **200.000 đ** và
 Kiểm đối chiếu ba phần CSV UTF-8 BOM với API theo TC-19–21. Đã so sánh nhãn kỳ, từng dòng phí bắt buộc, từng quỹ và từng dòng nợ hiện hành. Tháng 11 và khoảng 11–11 cùng cho tổng quỹ **2.450.000 đ**. Khoản ở đầu tháng 12 và khoản chờ trong tháng 11 được loại đúng theo bộ lọc. Kiểm báo cáo quỹ từ thiện hiển thị tổng thu đã xác nhận và ghi rõ nguồn chi chưa xác minh. API hành chính trả 403 cho thủ quỹ.
 
 Sau thu bù, Chrome/Uvicorn trên SQLite cho thấy bản chốt còn **398.500 đ**, còn số hiện hành là **298.500 đ**. Tải CSV từ giao diện và đối chiếu cả hai bộ số. Ca TC-19 qua API/CSV được chạy lại trên SQLite và MySQL 8.4.7 qua TLS. Bộ hồi quy chạy **58 ca**, đạt **57 ca** và bỏ qua ca gói sao lưu MySQL vì máy thử thiếu `mysqldump`. [Kiểm thử báo cáo](../../bluemoon-web/tests/test_finance_reports.py)
+
+Sau khi tích hợp PL-31 và PL-32 tại `main@c0eed58`, chạy lại 58 ca trên SQLite và MySQL 8.4.7 qua TLS cục bộ. 57 ca đạt, một ca sao lưu MySQL được bỏ qua vì máy thử thiếu `mysqldump`. Kiểm cú pháp JavaScript cho hai màn hình đạt.
 
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 

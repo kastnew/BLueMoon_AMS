@@ -80,6 +80,23 @@ def get_mysqldump_command() -> str:
     return os.environ.get("BLUEMOON_MYSQLDUMP", "mysqldump").strip() or "mysqldump"
 
 
+def get_mysql_restore_settings() -> tuple[dict[str, object], Path]:
+    config = get_mysql_config()
+    database = os.environ.get("BLUEMOON_MYSQL_RESTORE_DATABASE", "").strip()
+    user = os.environ.get("BLUEMOON_MYSQL_RESTORE_USER", "").strip()
+    upload_dir = os.environ.get("BLUEMOON_MYSQL_RESTORE_UPLOAD_DIR", "").strip()
+    if not database or not user or not upload_dir:
+        raise ValueError("Cần cấu hình lược đồ, tài khoản và kho chứng từ phục hồi MySQL riêng.")
+    if database.casefold() == str(config["database"]).casefold() or user == config["user"]:
+        raise ValueError("Lược đồ và tài khoản phục hồi phải khác cấu hình đang phục vụ.")
+    config.update(database=database, user=user, password=os.environ.get("BLUEMOON_MYSQL_RESTORE_PASSWORD", ""))
+    return config, Path(upload_dir).resolve()
+
+
+def get_mysql_client_command() -> str:
+    return os.environ.get("BLUEMOON_MYSQL_CLIENT", "mysql").strip() or "mysql"
+
+
 def get_data_dir() -> Path:
     custom_db = os.environ.get("BLUEMOON_DB_PATH")
     if custom_db:

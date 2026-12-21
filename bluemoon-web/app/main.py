@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
@@ -24,16 +25,25 @@ from app.api import (
     ticket_routes,
 )
 from app.core.config import STATIC_DIR
+from app.core.restore_gate import RestoreGateMiddleware, restore_gate
 from app.db.database import init_db
 from app.services.system_service import run_scheduled_backup_if_due
 
 BACKUP_CHECK_INTERVAL_SECONDS = 6 * 60 * 60  # Kiểm tra mỗi 6 giờ để đảm bảo RPO <= 24 giờ
 
 
+def _run_scheduled_backup() -> None:
+    if restore_gate.enter():
+        try:
+            run_scheduled_backup_if_due(24)
+        finally:
+            restore_gate.leave()
+
+
 async def _daily_backup_loop() -> None:
     while True:
         try:
-            await asyncio.to_thread(run_scheduled_backup_if_due, 24)
+            await asyncio.to_thread(_run_scheduled_backup)
         except Exception:
             pass
         await asyncio.sleep(BACKUP_CHECK_INTERVAL_SECONDS)
@@ -93,4 +103,4 @@ routes = [
     Route("/", serve_spa, methods=["GET"]),
 ]
 
-app = Starlette(debug=False, routes=routes, lifespan=lifespan)
+app = Starlette(debug=False, routes=routes, lifespan=lifespan, middleware=[Middleware(RestoreGateMiddleware)])

@@ -136,7 +136,12 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 
 Khi tạo gói, hệ thống giữ khóa đọc bảng `tickets` trong lúc xuất snapshot InnoDB và chép chứng từ đã tham chiếu. Gói `.mysql.zip` chứa `database.sql`, `manifest.json` và chứng từ trong `attachments/`. Tệp `.sha256` bên cạnh gói dùng để xác minh trên máy chủ. Dùng nút **Kiểm tra** trước khi tải gói. Nếu dump lỗi hoặc thiếu chứng từ, nhật ký và danh sách sao lưu ghi trạng thái `FAILED`. [Khóa đọc MySQL](https://dev.mysql.com/doc/refman/8.4/en/lock-tables.html)
 
-Chức năng phục hồi gói MySQL cùng kho chứng từ được nghiệm thu ở PL-30. Trong PL-23, nút phục hồi chỉ dùng cho bản sao và môi trường SQLite.
+### 5.2 Phục hồi CSDL và chứng từ
+
+- **SQLite.** Giữ bản `.db`, cùng tệp kiểm tra và gói `.db.attachments.zip` đã tạo với nó, trong thư mục sao lưu. Bản cũ chỉ có `.db` vẫn phục hồi được nếu bảng phiếu trong bản sao không tham chiếu chứng từ. Khi chọn **Phục hồi**, ứng dụng giữ CSDL hiện tại dưới `pre_restore_*.db` và kho chứng từ hiện tại dưới thư mục `*.pre_restore_*` cạnh kho đang dùng.
+- **MySQL.** Chuẩn bị lược đồ trống trên cùng MySQL Server và một đường dẫn đích trống bên ngoài kho đang phục vụ. Đặt `BLUEMOON_MYSQL_RESTORE_DATABASE`, `BLUEMOON_MYSQL_RESTORE_USER`, `BLUEMOON_MYSQL_RESTORE_PASSWORD` và `BLUEMOON_MYSQL_RESTORE_UPLOAD_DIR`. Chỉ cấp tài khoản phục hồi quyền cần thiết trên lược đồ đích. Đặt `BLUEMOON_MYSQL_CLIENT` nếu chương trình `mysql` không nằm trên `PATH`. Sau khi ứng dụng báo thành công, mở một phiên bản thử trỏ đến lược đồ và đường dẫn đã phục hồi. Dùng cùng `BLUEMOON_SECRET_KEY` với bản nguồn để đọc các trường đã mã hóa. [Nạp bản sao bằng MySQL Client](https://dev.mysql.com/doc/refman/8.4/en/reloading-sql-format-dumps.html)
+
+Chạy một tiến trình Web trong lúc phục hồi. Ứng dụng chỉ bắt đầu khi không còn yêu cầu API hoặc sao lưu định kỳ đang chạy, rồi tạm chặn truy cập API đến khi CSDL và chứng từ khớp nhau. Giữ đích MySQL chưa được phục vụ cho đến khi phục hồi thành công.
 
 ## 6. Chạy lại bộ kiểm thử
 
@@ -152,6 +157,8 @@ Mỗi đợt ghi phiên bản mã, cấu hình, bộ dữ liệu và kết quả
 Để chạy thêm ca PL-02/PL-03 trên MySQL, thiết lập kết nối như §3.3 và đặt `BLUEMOON_TEST_MYSQL_DATABASE` thành tên một cơ sở dữ liệu **trống và dành riêng cho kiểm thử**, có tiền tố `bluemoon_test_`. Chạy cùng lệnh `unittest discover` ở trên, giữ `BLUEMOON_DB_BACKEND=sqlite` cho các ca SQLite. Ca MySQL chọn cơ sở dữ liệu thử riêng và để lại dữ liệu mẫu sau khi chạy.
 
 Với ca PL-23, cấu hình `mysqldump` như §5.1 và đặt `BLUEMOON_TEST_BACKUP_MYSQL_DATABASE` thành một schema thử trống riêng có tiền tố `bluemoon_test_`. Chạy `python -m unittest discover -s tests -p test_backup_regression.py -v`.
+
+Để chạy thêm ca PL-30 trên MySQL, đặt `BLUEMOON_TEST_RESTORE_SOURCE_MYSQL_DATABASE` và `BLUEMOON_TEST_RESTORE_MYSQL_DATABASE` thành hai lược đồ thử trống khác nhau có tiền tố `bluemoon_test_`. Đặt thêm `BLUEMOON_TEST_RESTORE_MYSQL_USER` và `BLUEMOON_TEST_RESTORE_MYSQL_PASSWORD` cho tài khoản chỉ dùng trên đích. Chạy cùng lệnh kiểm thử ở trên.
 
 ## 7. Tài liệu tham khảo
 
