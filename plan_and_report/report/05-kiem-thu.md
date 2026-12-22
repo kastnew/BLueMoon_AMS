@@ -253,6 +253,14 @@ Trên `main@9fcaa1d`, chạy 63 ca SQLite và MySQL 8.4.7 qua TLS cục bộ. **
 
 Kiểm Chrome/Uvicorn ở 1100×760 cho PL-33. Dashboard hiển thị đúng cho BQT, thủ quỹ và cư dân. Biểu đồ có trạng thái rỗng và trang tải lại được sau khi kết nối trở lại. Kiểm cú pháp `charts.js`, `dashboard.js`, `billing.js` và `reports.js` đạt.
 
+#### PL-36 · 22/12/2026
+
+**TC-22 đạt** trên nhánh `work/ducanh/residence-reports`, nền `main@8f18bea`. Trên Windows với Python 3.14, chạy [hồi quy hộ và cư trú](../../bluemoon-web/tests/test_household_regression.py) với SQLite tạm và schema MySQL 8.4.7 riêng qua TLS. Cả 3 bài đều đạt. Lượt chạy toàn bộ `python -m unittest discover -s tests` ở cấu hình mặc định đạt 51/63 bài, bỏ qua 12 bài.
+
+- Ngày 15/06/2026, danh sách cử tri có người vừa tròn 18 tuổi. Người sinh ngày 16/06/2008 chỉ xuất hiện khi chuyển mốc sang 16/06/2026. Báo cáo tiêm phòng nhận cả hai biên 17 và 18 tuổi, loại tuổi 16 và 19. Cả hai báo cáo loại người đã chuyển đi và ghi cần xác minh nếu thiếu ngày sinh.
+- Khoảng 01–30/06 lấy cả hồ sơ tạm trú kết thúc ngày 01/06 và tạm vắng bắt đầu ngày 30/06. Khoảng 02–29/06 loại cả hai. Lọc riêng ngày 01/07 chỉ còn hồ sơ tạm vắng của hộ thử.
+- Với cả ba báo cáo, BQT tải CSV UTF-8 BOM có tên tệp đúng loại và ngày. Tám cột khớp từng dòng API, kể cả tên có dấu phẩy và ghi chú. Không có cột CCCD, điện thoại hay địa chỉ riêng. Ngày không tồn tại hoặc khoảng ngày, tuổi đảo ngược trả 400. Thủ quỹ nhận 403 khi xem và khi xuất.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
