@@ -15,6 +15,7 @@ import {
   formatVnd,
   openConfirm,
   openModal,
+  printHtml,
   renderBadge,
   renderPagination,
   renderReceiptModal,
@@ -1092,7 +1093,26 @@ export async function renderBillingView(container, { user }) {
 
   // --- TAB 5: CHỐT SỔ CÔNG NỢ & NHẮC NỢ (UC015) ---
   async function renderClosingTab() {
-    const closingsRes = await apiRequest("/api/debt-closings");
+    tabBody.innerHTML = `<div class="card"><div class="empty-state">Đang tải lịch sử chốt sổ công nợ...</div></div>`;
+    let closingsRes;
+    try {
+      closingsRes = await apiRequest("/api/debt-closings");
+    } catch (err) {
+      if (err && err.status === 401) return;
+      tabBody.innerHTML = `
+        <div class="banner banner-danger" role="alert" data-error-type="${isNetworkError(err) ? "network" : "request"}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">
+            <span>${escapeHtml(err?.message || "Không thể tải dữ liệu chốt sổ công nợ.")}</span>
+            <button type="button" class="btn btn-outline btn-sm" id="cls-init-retry-btn">Thử lại</button>
+          </div>
+        </div>
+      `;
+      const retryBtn = document.getElementById("cls-init-retry-btn");
+      if (retryBtn) retryBtn.onclick = renderClosingTab;
+      return;
+    }
+
+    const closingByMonth = new Map((closingsRes.items || []).map((c) => [c.billing_month, c]));
     const defaultMonth = "2026-11";
     tabBody.innerHTML = `
       <div class="grid-2" style="grid-template-columns: 1.3fr 1fr;">
@@ -1100,19 +1120,20 @@ export async function renderBillingView(container, { user }) {
           <div class="card-header">
             <div>
               <h3 class="card-title">Chốt sổ công nợ cuối kỳ &amp; Gửi nhắc nợ</h3>
-              <p class="card-subtitle">Tổng hợp số phải thu, thực thu, còn nợ bắt buộc (không tính quỹ tự nguyện)</p>
+              <p class="card-subtitle">Tổng hợp số phải thu, thực thu, còn nợ bắt buộc (không tính quỹ tự nguyện). Tách rõ số liệu tại lúc chốt và công nợ hiện hành.</p>
             </div>
           </div>
           <div class="toolbar">
             <div class="toolbar-filters">
               <div class="form-group">
-                <label>Chọn kỳ chốt sổ</label>
+                <label for="cls-month">Chọn kỳ chốt sổ</label>
                 <input type="month" id="cls-month" value="${defaultMonth}" />
               </div>
             </div>
             <div class="toolbar-actions">
               <button type="button" class="btn btn-outline" id="cls-preview-btn">Kiểm tra số liệu</button>
               <button type="button" class="btn btn-outline" id="cls-export-btn">Xuất CSV nợ hiện hành</button>
+              <button type="button" class="btn btn-outline" id="cls-print-btn">In báo cáo chốt kỳ</button>
               <button type="button" class="btn btn-warning" id="cls-confirm-btn" disabled>Chốt sổ &amp; Gửi nhắc nợ</button>
             </div>
           </div>
@@ -1123,7 +1144,7 @@ export async function renderBillingView(container, { user }) {
           <div class="card-header">
             <div>
               <h3 class="card-title">Lịch sử các kỳ đã chốt sổ</h3>
-              <p class="card-subtitle">Tổng số tại thời điểm chốt của từng tháng</p>
+              <p class="card-subtitle">Tổng số tại thời điểm chốt của từng tháng (bảo toàn lịch sử)</p>
             </div>
           </div>
           <div class="table-wrap">
@@ -1154,6 +1175,7 @@ export async function renderBillingView(container, { user }) {
 
     const previewBox = document.getElementById("cls-preview-box");
     const confirmBtn = document.getElementById("cls-confirm-btn");
+    const printBtn = document.getElementById("cls-print-btn");
     const monthInput = document.getElementById("cls-month");
     let lastClosingPreview = null;
     let previewVersion = 0;
@@ -1162,7 +1184,7 @@ export async function renderBillingView(container, { user }) {
       previewVersion += 1;
       lastClosingPreview = null;
       confirmBtn.disabled = true;
-      previewBox.textContent = "Vui lòng kiểm tra số liệu của kỳ vừa chọn.";
+      previewBox.innerHTML = `<div class="banner banner-info">Kỳ vừa đổi sang <strong>${escapeHtml(formatBillingMonth(monthInput.value))}</strong>. Vui lòng nhấn <strong>Kiểm tra số liệu</strong> để cập nhật.</div>`;
     });
 
     async function loadPreview() {
@@ -1170,55 +1192,109 @@ export async function renderBillingView(container, { user }) {
       const version = ++previewVersion;
       lastClosingPreview = null;
       confirmBtn.disabled = true;
+      previewBox.innerHTML = `<div class="empty-state">Đang kiểm tra số liệu kỳ ${escapeHtml(formatBillingMonth(month))}...</div>`;
       try {
         const res = await apiRequest("/api/debt-closings/preview", {
           method: "POST",
           body: { billing_month: month },
         });
-        if (version !== previewVersion) return;
+        if (version !== previewVersion) return false;
         lastClosingPreview = res;
         confirmBtn.disabled = res.already_closed || res.invoice_count === 0;
+        const snapshot = res.already_closed ? closingByMonth.get(month) || null : null;
+        const hasPostCloseCollection =
+          snapshot && Number(snapshot.total_remaining) !== Number(res.total_remaining);
+        const periodText = formatBillingMonth(month);
+        const snapshotHtml = snapshot
+          ? `
+            <div data-closing-snapshot="true" style="margin-bottom:14px;">
+              <h4 class="print-section-title" style="margin:0 0 8px;">Số liệu tại lúc chốt — Kỳ ${escapeHtml(periodText)}</h4>
+              <div class="kpi-grid" style="margin-bottom:6px;">
+                <div class="kpi-card"><div class="kpi-label">Phải thu lúc chốt</div><div class="kpi-value">${formatVnd(snapshot.total_receivable)} đ</div></div>
+                <div class="kpi-card"><div class="kpi-label">Đã thu lúc chốt</div><div class="kpi-value text-success">${formatVnd(snapshot.total_collected)} đ</div></div>
+                <div class="kpi-card"><div class="kpi-label">Còn nợ lúc chốt</div><div class="kpi-value text-danger">${formatVnd(snapshot.total_remaining)} đ</div></div>
+              </div>
+              <div class="muted" style="font-size:12.5px;">
+                Người chốt: <strong>${escapeHtml(snapshot.closed_by_name || "—")}</strong> •
+                Thời điểm chốt: <strong>${formatDateTime(snapshot.closed_at)}</strong>
+                ${hasPostCloseCollection ? " • Đã có khoản thu bù sau chốt làm thay đổi Công nợ hiện hành bên dưới." : ""}
+              </div>
+            </div>
+          `
+          : "";
+
         previewBox.innerHTML = `
-          ${res.already_closed ? `<div class="banner banner-info" style="margin-bottom:10px;">Kỳ <strong>${formatBillingMonth(month)}</strong> đã chốt sổ trước đó.</div>` : ""}
-          ${res.pending_reconciliation_count > 0 ? `<div class="banner banner-warning" style="margin-bottom:10px;">Cảnh báo (UC015 luồng 2a): Kỳ ${formatBillingMonth(month)} còn <strong>${res.pending_reconciliation_count}</strong> giao dịch chuyển khoản đang chờ đối soát! Nên đối soát xong trước khi chốt sổ.</div>` : ""}
-          <h4>Số liệu công nợ hiện hành</h4>
-          <div class="kpi-grid" style="margin-bottom:12px;">
-            <div class="kpi-card"><div class="kpi-label">Phải thu kỳ</div><div class="kpi-value">${formatVnd(res.total_receivable)} đ</div></div>
-            <div class="kpi-card"><div class="kpi-label">Thực thu</div><div class="kpi-value text-success">${formatVnd(res.total_collected)} đ</div></div>
-            <div class="kpi-card"><div class="kpi-label">Còn dư nợ (${res.unpaid_count} khoản)</div><div class="kpi-value text-danger">${formatVnd(res.total_remaining)} đ</div></div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Hộ / Căn hộ</th><th>Khoản thu</th><th class="num">Còn nợ (đ)</th><th>Hạn nộp</th></tr></thead>
-              <tbody>
-                ${
-                  res.unpaid_items.length
-                    ? res.unpaid_items
-                        .map(
-                          (u) => `<tr>
-                            <td><strong>${escapeHtml(u.household_code)}</strong> (Căn ${escapeHtml(u.apartment_number)})</td>
-                            <td>${escapeHtml(u.fee_name)}</td>
-                            <td class="num text-danger fw-700">${formatVnd(u.remaining_amount)}</td>
-                            <td>${formatDate(u.due_date)}</td>
-                          </tr>`
-                        )
-                        .join("")
-                    : `<tr><td colspan="4" class="empty-state text-success">100% các hộ đã hoàn thành nghĩa vụ nộp phí trong kỳ!</td></tr>`
-                }
-              </tbody>
-            </table>
+          <div id="cls-printable" data-closing-month="${escapeHtml(month)}">
+            <div class="print-meta">
+              <div><strong>Kỳ chốt sổ:</strong> ${escapeHtml(periodText)} (${res.already_closed ? "Đã chốt sổ" : "Chưa chốt sổ"})</div>
+              <div><strong>Thời điểm xuất:</strong> ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
+            </div>
+            ${res.already_closed ? `<div class="banner banner-info" style="margin-bottom:10px;">Kỳ <strong>${escapeHtml(periodText)}</strong> đã chốt sổ trước đó. Số liệu chốt lịch sử được giữ nguyên và tách riêng với công nợ hiện hành.</div>` : ""}
+            ${res.pending_reconciliation_count > 0 ? `<div class="banner banner-warning" style="margin-bottom:10px;">Cảnh báo (UC015 luồng 2a): Kỳ ${escapeHtml(periodText)} còn <strong>${res.pending_reconciliation_count}</strong> giao dịch chuyển khoản đang chờ đối soát! Nên đối soát xong trước khi chốt sổ.</div>` : ""}
+            ${snapshotHtml}
+            <h4 class="print-section-title" data-closing-live="true" style="margin:0 0 8px;">Số liệu công nợ hiện hành — Kỳ ${escapeHtml(periodText)}</h4>
+            <div class="kpi-grid" style="margin-bottom:12px;">
+              <div class="kpi-card"><div class="kpi-label">Phải thu kỳ (hiện hành)</div><div class="kpi-value">${formatVnd(res.total_receivable)} đ</div></div>
+              <div class="kpi-card"><div class="kpi-label">Thực thu (hiện hành)</div><div class="kpi-value text-success">${formatVnd(res.total_collected)} đ</div></div>
+              <div class="kpi-card"><div class="kpi-label">Còn dư nợ hiện hành (${res.unpaid_count} khoản)</div><div class="kpi-value text-danger">${formatVnd(res.total_remaining)} đ</div></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Hộ / Căn hộ</th><th>Khoản thu</th><th class="num">Còn nợ hiện hành (đ)</th><th>Hạn nộp</th></tr></thead>
+                <tbody>
+                  ${
+                    res.unpaid_items.length
+                      ? res.unpaid_items
+                          .map(
+                            (u) => `<tr>
+                              <td><strong>${escapeHtml(u.household_code)}</strong> (Căn ${escapeHtml(u.apartment_number)})</td>
+                              <td>${escapeHtml(u.fee_name)}</td>
+                              <td class="num text-danger fw-700">${formatVnd(u.remaining_amount)}</td>
+                              <td>${formatDate(u.due_date)}</td>
+                            </tr>`
+                          )
+                          .join("")
+                      : `<tr><td colspan="4" class="empty-state text-success">100% các hộ đã hoàn thành nghĩa vụ nộp phí trong kỳ!</td></tr>`
+                  }
+                </tbody>
+              </table>
+            </div>
           </div>
         `;
+        return true;
       } catch (err) {
-        if (version !== previewVersion) return;
+        if (version !== previewVersion) return false;
+        if (err && err.status === 401) return false;
         previewBox.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+        return false;
       }
     }
 
     document.getElementById("cls-preview-btn").onclick = loadPreview;
     document.getElementById("cls-export-btn").onclick = () => {
       const m = monthInput.value;
+      if (!m) {
+        showToast("Vui lòng chọn kỳ chốt sổ trước khi xuất CSV.", "warning");
+        return;
+      }
       downloadFile(`/api/debt-closings/${m}/export`);
+    };
+    printBtn.onclick = async () => {
+      const m = monthInput.value;
+      if (!m) {
+        showToast("Vui lòng chọn kỳ chốt sổ trước khi in.", "warning");
+        return;
+      }
+      if (!lastClosingPreview || lastClosingPreview.billing_month !== m) {
+        const ok = await loadPreview();
+        if (!ok) return;
+      }
+      const printable = document.getElementById("cls-printable");
+      if (!printable) {
+        showToast("Chưa có số liệu chốt kỳ để in.", "warning");
+        return;
+      }
+      printHtml(`<h2>BÁO CÁO CHỐT SỔ CÔNG NỢ KỲ ${escapeHtml(formatBillingMonth(m))}</h2>${printable.innerHTML}`);
     };
     confirmBtn.onclick = async () => {
       const preview = lastClosingPreview;
