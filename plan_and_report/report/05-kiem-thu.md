@@ -271,6 +271,18 @@ Mốc code `1c8b80d`. Trên Windows với Python 3.12, chạy `python -m unittes
 | PL-35 · TC-25 | Hai lời gọi lịch đồng thời tạo đúng một bản tự động `VERIFIED`. Lỗi tạo gói ghi log UTC và cảnh báo. Nếu thư mục sao lưu không thể mở hoặc ghi tệp khóa lỗi, lịch giải phóng khóa và tạo được bản sao ở lượt gọi sau khi lỗi đã hết. | Pass ba ca scheduler trên SQLite. [Ca hồi quy](../../bluemoon-web/tests/test_backup_regression.py) |
 | PL-36 · TC-22 | Chạy lại báo cáo cử tri, tiêm phòng, tạm trú/tạm vắng và xuất CSV trên hai backend. Kiểm tuổi biên, ngày sinh thiếu, khoảng ngày giao biên, tham số sai và quyền thủ quỹ. | Pass SQLite và MySQL 8.4.7. [Ca hồi quy](../../bluemoon-web/tests/test_household_regression.py) |
 
+#### PL-37 · 22/12/2026
+
+Nhánh `work/nam/finance-scale`, nền `main@1821150`. Windows, Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS trên loopback. Lượt `python -m unittest discover -s tests -v` có **65 ca đạt, 2 ca bỏ qua trong 67 ca**, 105,450 giây. Hai ca bỏ qua cần schema/tài khoản riêng cho đóng gói và phục hồi MySQL.
+
+- Bổ sung `test_pl37_multi_period_demo_matches_independent_totals` trong `test_finance_reports.py`. Giữ 15 hộ demo, tạo khoản phí riêng 7.000 đ/m² và phát hành hai kỳ 12/2026, 01/2027, mỗi kỳ đúng 15 hóa đơn. Tổng diện tích mẫu 1.394,50 m² cho **9.761.500 đ/kỳ**, tổng hai kỳ **19.523.000 đ**. Các số chuẩn được định trước và đối chiếu với API cùng ba phần CSV.
+- H1201 có hóa đơn **598.500 đ**, nộp **200.000 đ** còn **398.500 đ**. Sau khi chốt tháng 12 và thu bù **100.000 đ**, dòng H1201 còn **298.500 đ**. Tổng tháng 12 là **9.761.500 / 300.000 / 9.461.500 đ**. Bản chốt giữ **9.761.500 / 200.000 / 9.561.500 đ**. Báo cáo hai kỳ có **19.523.000 / 300.000 / 19.223.000 đ**, 30 dòng nợ. Tháng 1 vẫn chưa thu. Báo cáo tháng 11 giữ số chuẩn cũ.
+- Chạy lại TC-17 trên SQLite và MySQL. Hai khoản **150.000 + 200.000 đ** từ dư nợ **398.500 đ** tạo hai biên lai, còn **48.500 đ**. Hai khoản **300.000 + 300.000 đ** chỉ ghi một khoản, còn **98.500 đ**. Các ca hoàn tác, thanh toán đủ từ phiên khác, đối soát lặp và chốt kỳ đều đạt.
+- Chrome/Uvicorn với SQLite riêng xác nhận bản chốt một hộ còn **398.500 đ**, số hiện hành **298.500 đ** và CSV tải từ giao diện khớp hai bộ số. Bộ lọc tháng 11 và khoảng 11–11 cùng cho **2.450.000 đ** trên màn hình và CSV. Kiểm bấm trình duyệt dùng bộ một hộ để tách rõ số chốt và số hiện hành, bộ tự động mới giữ đầy đủ 15 hộ.
+- Giữ yêu cầu ghi thu trên Chrome rồi thu ở phiên thứ hai. Hộp thoại hiện “Đang xử lý khoản thu”, khóa gửi, cập nhật dư nợ **98.500 đ** khi yêu cầu không còn phù hợp, cho nhập lại và mở biên lai sau khi thu đủ. Nếu phiên khác đã trả hết, hộp thoại hiển thị dư nợ **0 đ** và khóa xác nhận.
+
+Phép đối chiếu hai kỳ mới chạy trên SQLite. Hành vi tranh chấp và bản chốt trên MySQL được xác minh bằng các ca hồi quy hiện có. Kết quả không phát hiện sai lệch cần sửa ở service hoặc giao diện trong phạm vi PL-37.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

@@ -18,6 +18,97 @@ from app.main import app
 
 
 class FinanceReportTestCase(unittest.TestCase):
+    def test_pl37_multi_period_demo_matches_independent_totals(self) -> None:
+        """Đối chiếu bộ demo 15 hộ qua hai kỳ, số chốt và thu bù."""
+        with tempfile.TemporaryDirectory(prefix="bluemoon_pl37_") as temporary_dir:
+            data_dir = Path(temporary_dir)
+            settings = {
+                "BLUEMOON_DB_BACKEND": "sqlite",
+                "BLUEMOON_DB_PATH": str(data_dir / "test.db"),
+                "BLUEMOON_UPLOAD_DIR": str(data_dir / "uploads"),
+                "BLUEMOON_BACKUP_DIR": str(data_dir / "backups"),
+                "BLUEMOON_DISABLE_SCHEDULER": "1",
+                "BLUEMOON_SECRET_KEY": "test-secret-for-pl37",
+            }
+            with patch.dict(os.environ, settings), TestClient(app) as client:
+                login = client.post("/api/auth/login", json={
+                    "username": "admin_bqt", "password": "BlueMoon@2026",
+                })
+                self.assertEqual(login.status_code, 200, login.text)
+                created = client.post("/api/fee-categories", json={
+                    "name": "Phí đối chiếu PL-37", "type": "BAT_BUOC_DIEN_TICH",
+                    "unit_price": "7000.00", "start_date": "2026-12-01",
+                })
+                self.assertEqual(created.status_code, 201, created.text)
+                fee = created.json()["fee_category"]["id"]
+                invoices = {}
+                for month in ("2026-12", "2027-01"):
+                    issued = client.post("/api/billing/issue", json={
+                        "billing_month": month, "fee_category_id": fee,
+                    })
+                    self.assertEqual(issued.status_code, 201, issued.text)
+                    self.assertEqual(issued.json()["issued_count"], 15)
+                    response = client.get("/api/invoices", params={
+                        "billing_month": month, "page_size": 200,
+                    })
+                    self.assertEqual(response.status_code, 200, response.text)
+                    invoices[month] = next(item for item in response.json()["items"]
+                                           if item["household_code"] == "H1201")
+                    self.assertEqual(invoices[month]["amount"], "598500.00")
+
+                invoice = invoices["2026-12"]
+
+                def collect(amount):
+                    response = client.post("/api/payments/record", json={
+                        "invoice_id": invoice["id"], "household_id": invoice["household_id"],
+                        "fee_category_id": fee, "amount": amount, "method": "CASH",
+                    })
+                    self.assertEqual(response.status_code, 201, response.text)
+                    payment = response.json()["payment"]
+                    receipt = client.get(f"/api/payments/{payment['id']}/receipt")
+                    self.assertEqual(receipt.status_code, 200, receipt.text)
+                    self.assertEqual(receipt.json()["payment"]["amount"], amount)
+
+                def report(params, expected):
+                    response = client.get("/api/reports/financial", params=params)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    result = response.json()
+                    self.assertEqual(tuple(result[key] for key in (
+                        "mandatory_receivable", "mandatory_collected", "mandatory_remaining",
+                    )), expected)
+                    exported = client.get("/api/reports/export", params={"kind": "FINANCIAL", **params})
+                    self.assertEqual(exported.status_code, 200, exported.text)
+                    self.assertTrue(exported.content.startswith(b"\xef\xbb\xbf"))
+                    self._assert_csv_sections(result, exported.content)
+                    return result
+
+                # Tổng diện tích 15 căn của seed là 1.394,50 m².
+                # Mỗi kỳ 1.394,50 × 7.000 = 9.761.500 đ, hai kỳ 19.523.000 đ.
+                month = {"billing_month": "2026-12"}
+                collect("200000.00")
+                before = report(month, ("9761500.00", "200000.00", "9561500.00"))
+                debt = next(item for item in before["debtors"] if item["household_code"] == "H1201")
+                self.assertEqual(debt["remaining_amount"], "398500.00")
+                closed = client.post("/api/debt-closings/close", json=month)
+                self.assertEqual(closed.status_code, 201, closed.text)
+                snapshot = report(month, ("9761500.00", "200000.00", "9561500.00"))["closed_snapshots"]
+                collect("100000.00")
+                after = report(month, ("9761500.00", "300000.00", "9461500.00"))
+                self.assertEqual(after["closed_snapshots"], snapshot)
+                self.assertEqual(tuple(snapshot[0][key] for key in (
+                    "total_receivable", "total_collected", "total_remaining",
+                )), ("9761500.00", "200000.00", "9561500.00"))
+                debt = next(item for item in after["debtors"] if item["household_code"] == "H1201")
+                self.assertEqual((debt["amount"], debt["paid_amount"], debt["remaining_amount"]),
+                                 ("598500.00", "300000.00", "298500.00"))
+                january = report({"billing_month": "2027-01"}, ("9761500.00", "0.00", "9761500.00"))
+                self.assertEqual(january["closed_snapshots"], [])
+                combined = report({"from_month": "2026-12", "to_month": "2027-01"},
+                                  ("19523000.00", "300000.00", "19223000.00"))
+                self.assertEqual(combined["closed_snapshots"], snapshot)
+                self.assertEqual(len(combined["debtors"]), 30)
+                report({"billing_month": "2026-11"}, ("18128500.00", "11490000.00", "6638500.00"))
+
     def test_tc20_voluntary_contributions_follow_the_selected_months(self) -> None:
         with tempfile.TemporaryDirectory(prefix="bluemoon_finance_") as temporary_dir:
             data_dir = Path(temporary_dir)
