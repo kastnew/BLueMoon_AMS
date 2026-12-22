@@ -107,7 +107,7 @@ Nếu ứng dụng báo có mã chuyển khoản trùng khi nâng cấp, đối 
 | Cư dân căn 1201 | `cudan1201` | Xem hóa đơn và biên lai, gửi đề xuất hoặc chuyển khoản |
 | Cư dân căn 1202 | `cudan1202` | Đối chiếu phạm vi tra cứu giữa hai hộ |
 
-Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nhập có nút điền nhanh tài khoản demo.
+Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nhập có nút điền nhanh tài khoản demo. Bản demo cục bộ mặc định gắn địa chỉ loopback `127.0.0.1`, dùng đường dẫn lưu trữ riêng (`BLUEMOON_DB_PATH`, `BLUEMOON_BACKUP_DIR`, `BLUEMOON_UPLOAD_DIR`) và giữ nguyên `BLUEMOON_SECRET_KEY` giữa các lần chạy để đọc lại dữ liệu đã mã hóa. Chọn `BLUEMOON_APP_PROFILE=dev` cho SQLite nhanh hoặc `BLUEMOON_APP_PROFILE=staging` cho MySQL 8.x TLS + HTTPS (`mkcert`) theo `.env.example`.
 
 | Bước | Thao tác | Kết quả cần quan sát |
 | --- | --- | --- |
