@@ -127,7 +127,7 @@ python run.py
 
 Sau khi khởi động thành công, mở trình duyệt và truy cập:
 - **URL ứng dụng:** `http://127.0.0.1:8000`
-- *(Tùy chọn đổi địa chỉ hoặc cổng bằng biến môi trường `BLUEMOON_HOST` và `BLUEMOON_PORT`, ví dụ trên PowerShell: `$env:BLUEMOON_PORT="8080"; .\.venv\Scripts\python.exe run.py`)*
+- *(Tùy chọn đổi địa chỉ hoặc cổng bằng biến môi trường `BLUEMOON_HOST` và `BLUEMOON_PORT`, ví dụ trên PowerShell: `$env:BLUEMOON_PORT="8080"; .\.venv\Scripts\python.exe run.py`. Để giữ dữ liệu sau khi tắt mở lại server, chạy lại với cùng `BLUEMOON_DB_PATH` / `BLUEMOON_BACKUP_DIR` / `BLUEMOON_UPLOAD_DIR`; nếu muốn reset về dữ liệu mẫu sạch, dừng server rồi xóa `data/bluemoon.db` và chạy lại `run.py`.)*
 
 ### Danh sách tài khoản mẫu (Mật khẩu chung: `BlueMoon@2026`)
 

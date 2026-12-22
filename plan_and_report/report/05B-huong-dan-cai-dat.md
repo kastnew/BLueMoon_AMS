@@ -119,7 +119,7 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 
 ## 5. Vận hành, sao lưu và dừng ứng dụng
 
-1. **Khởi động lại.** Chạy lại `run.py` với đúng biến đường dẫn để tiếp tục dùng DB và tệp demo cũ. Dùng tên DB và thư mục chứng từ mới nếu cần một lượt seed độc lập.
+1. **Khởi động lại.** Chạy lại `run.py` với đúng biến đường dẫn (`BLUEMOON_DB_PATH`, `BLUEMOON_BACKUP_DIR`, `BLUEMOON_UPLOAD_DIR` hoặc cấu hình MySQL) để tiếp tục dùng DB và tệp demo cũ; dữ liệu đã tạo ở phiên trước vẫn được giữ nguyên. Dùng tên DB và thư mục chứng từ mới nếu cần một lượt seed độc lập, hoặc giữ lại bản sao `.db` sạch để quay về khi cần.
 2. **Sao lưu.** Đăng nhập BQT, mở Nhật ký và Sao lưu, tạo bản sao và kiểm tra trạng thái. Lưu bản sao tệp chứng từ nếu kịch bản cần phục hồi toàn bộ hồ sơ đính kèm.
 3. **Phục hồi.** Diễn tập trên bản dữ liệu demo riêng. Xác minh bản sao, chọn phục hồi và kiểm tra lại danh sách căn, hồ sơ và giao dịch. Ứng dụng tạo bản sao an toàn trước thao tác trên SQLite.
 4. **Dừng.** Dùng `Ctrl+C` trong cửa sổ chạy Uvicorn. Kiểm tra lại địa chỉ sức khỏe để xác nhận ứng dụng đã dừng.

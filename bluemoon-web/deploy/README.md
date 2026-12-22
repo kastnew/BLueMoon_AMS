@@ -67,3 +67,14 @@ docker compose -f deploy/compose.yaml up -d
 - Chạy một tiến trình Web qua `run.py` cho bản demo. Khi lịch được bật, ứng dụng kiểm tra bản sao đã xác minh lúc khởi động và mỗi 6 giờ khi đang chạy. Lịch tạo bản tự động nếu bản gần nhất đã qua 24 giờ hoặc tệp bản sao không còn. Dùng `BLUEMOON_DISABLE_SCHEDULER=1` khi cần tắt riêng lịch tự động trong lượt kiểm thử.
 - Lịch dùng khóa luồng và tệp `.scheduled_backup.lock` trong thư mục sao lưu để các lần kiểm tra dùng chung thư mục tránh tạo gói trùng. Lượt tiếp theo vẫn có thể thử lại sau lỗi ghi hoặc lỗi mở thư mục sao lưu.
 - Xem thời điểm và trạng thái xác minh ở danh sách sao lưu. Lỗi lịch có thời gian UTC trong log `bluemoon.backup` hoặc `bluemoon.scheduler`. Ứng dụng ghi cảnh báo vào nhật ký khi cơ sở dữ liệu còn tiếp nhận bản ghi.
+
+---
+
+## 6. Kiểm tra cài sạch, khởi động lại & quay về mốc sạch (`PL-41`)
+
+1. Khởi chạy trên thư mục dữ liệu cô lập (SQLite) hoặc schema sạch (MySQL) với `BLUEMOON_HOST=127.0.0.1`:
+   - Kiểm tra `GET /api/health` trả `{"status":"ok",...}`.
+   - Đăng nhập bằng tài khoản mẫu, tạo dữ liệu thử, dừng server (`Ctrl+C`) rồi chạy lại `run.py` với cùng đường dẫn để xác nhận dữ liệu vẫn tồn tại.
+2. **Quay về trạng thái đã kiểm / dữ liệu mẫu sạch:**
+   - Với SQLite demo: dừng server, khôi phục cặp `.db` + `.db.attachments.zip` từ thư mục backup (hoặc xóa file `.db` thử để `run.py` seed lại dữ liệu mẫu mới).
+   - Với MySQL: dùng bản sao lưu `.mysql.zip` đã xác minh theo hướng dẫn `05B §5.2` hoặc `git checkout <SHA>` nếu cần quay về mã nguồn ứng viên trước đó.
