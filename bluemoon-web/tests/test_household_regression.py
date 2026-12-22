@@ -1,4 +1,4 @@
-"""Hồi quy căn hộ, cư trú và nhập dữ liệu trên SQLite và MySQL (PL-09/15/16)."""
+"""Hồi quy căn hộ, cư trú, nhập dữ liệu và báo cáo hành chính (PL-09/15/16/36)."""
 
 from __future__ import annotations
 
@@ -294,6 +294,89 @@ class HouseholdIntegrityTest(unittest.TestCase):
                 parsed = list(csv.reader(io.StringIO(xlsx_bytes_to_csv_text(result.getvalue()))))
                 self.assertEqual(parsed, [["date_of_birth"], ["2011-07-05"]])
 
+    def _check_admin_reports(self, client: TestClient) -> None:
+        """TC-22: đối chiếu cùng bộ lọc trên API và tệp CSV tải về."""
+        household = self._add_household(client, self._add_apartment(client, "PL36"), "H-PL36")
+        with db_session() as conn:
+            conn.executemany(
+                "INSERT INTO residents (household_id, full_name, date_of_birth, status, gender) "
+                "VALUES (?, ?, ?, ?, 'Nữ')",
+                [
+                    (household, "An, Bình", "2008-06-15", "THUONG_TRU"),
+                    (household, "Chi", "2008-06-16", "TAM_TRU"),
+                    (household, "Dung", None, "THUONG_TRU"),
+                    (household, "Hà", "2007-06-15", "THUONG_TRU"),
+                    (household, "Lan", "2008-06-15", "CHUYEN_DI"),
+                    (household, "Mai", "2010-06-15", "THUONG_TRU"),
+                ],
+            )
+            resident = conn.execute("SELECT id FROM residents WHERE household_id = ? AND full_name = ?",
+                                    (household, "An, Bình")).fetchone()[0]
+            conn.executemany(
+                "INSERT INTO residence_records (resident_id, type, from_date, to_date) VALUES (?, ?, ?, ?)",
+                [
+                    (resident, "TAM_TRU", "2026-05-01", "2026-06-01"),
+                    (resident, "TAM_VANG", "2026-06-30", "2026-07-10"),
+                ],
+            )
+
+        def report(kind: str, **filters) -> list[dict]:
+            params = {"report_type": kind, "reference_date": "2026-06-15", **filters}
+            response = client.get("/api/reports/admin", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()
+            self.assertEqual(data["reference_date"], params["reference_date"])
+            self.assertEqual(data["count"], len(data["items"]))
+            export = client.get("/api/reports/export", params={"kind": "ADMIN", **params})
+            self.assertEqual(export.status_code, 200, export.text)
+            self.assertIn(f"bao_cao_{kind.lower()}_{data['reference_date']}.csv", export.headers["content-disposition"])
+            self.assertTrue(export.content.startswith(b"\xef\xbb\xbf"))
+            header, *rows = csv.reader(io.StringIO(export.content.decode("utf-8-sig")))
+            self.assertEqual(header, ["Mã NK", "Họ và tên", "Căn hộ", "Mã hộ", "Ngày sinh",
+                                      "Giới tính", "Trạng thái", "Ghi chú"])
+            fields = ("resident_id", "full_name", "apartment_number", "household_code",
+                      "date_of_birth", "gender", "status", "note")
+            for item in data["items"]:
+                self.assertFalse({"id_number", "id_number_hash", "phone", "address"} & item.keys())
+            expected = [["" if item[key] is None else str(item[key]) for key in fields] for item in data["items"]]
+            self.assertEqual(rows, expected)
+            return [item for item in data["items"] if item["household_code"] == "H-PL36"]
+
+        voters = {item["full_name"]: item for item in report("CU_TRI")}
+        self.assertEqual({name: item["age"] for name, item in voters.items()}, {"An, Bình": 18, "Dung": None, "Hà": 19})
+        self.assertFalse(voters["An, Bình"]["needs_verification"])
+        self.assertTrue(voters["Dung"]["needs_verification"])
+        self.assertEqual(voters["Dung"]["date_of_birth"], "")
+        self.assertIn("CẦN XÁC MINH", voters["Dung"]["note"])
+        tomorrow = report("CU_TRI", reference_date="2026-06-16")
+        self.assertIn(("Chi", 18), [(item["full_name"], item["age"]) for item in tomorrow])
+
+        event = report("SU_KIEN_TIEM_PHONG", min_age=17, max_age=18)
+        self.assertEqual({item["full_name"]: item["age"] for item in event}, {"An, Bình": 18, "Chi": 17, "Dung": None})
+        self.assertIn("CẦN XÁC MINH", next(item["note"] for item in event if item["age"] is None))
+        june = report("TAM_TRU_TAM_VANG", from_date="2026-06-01", to_date="2026-06-30")
+        self.assertCountEqual([(item["status"], item["note"]) for item in june], [
+            ("TAM_TRU", "Từ 01/05/2026 đến 01/06/2026"),
+            ("TAM_VANG", "Từ 30/06/2026 đến 10/07/2026"),
+        ])
+        self.assertEqual(report("TAM_TRU_TAM_VANG", from_date="2026-06-02", to_date="2026-06-29"), [])
+        one_day = report("TAM_TRU_TAM_VANG", from_date="2026-07-01", to_date="2026-07-01")
+        self.assertEqual([item["status"] for item in one_day], ["TAM_VANG"])
+
+        for route in ("/api/reports/admin", "/api/reports/export"):
+            for invalid in (
+                {"report_type": "CU_TRI", "reference_date": "2026-02-29"},
+                {"report_type": "SU_KIEN_TIEM_PHONG", "min_age": 18, "max_age": 17},
+                {"report_type": "TAM_TRU_TAM_VANG", "from_date": "2026-06-02", "to_date": "2026-06-01"},
+            ):
+                self.assertEqual(client.get(route, params={"kind": "ADMIN", **invalid}).status_code, 400)
+
+        self._login(client, "thuquy")
+        for kind in ("CU_TRI", "SU_KIEN_TIEM_PHONG", "TAM_TRU_TAM_VANG"):
+            params = {"kind": "ADMIN", "report_type": kind}
+            for route in ("/api/reports/admin", "/api/reports/export"):
+                self.assertEqual(client.get(route, params=params).status_code, 403)
+
     def _run_rules(self, backend: str, database: str = "") -> None:
         with tempfile.TemporaryDirectory() as workdir, patch.dict(os.environ, {
             "BLUEMOON_DB_BACKEND": backend,
@@ -316,6 +399,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
                 self._race_for_apartment(client)
                 self._check_residence_history(client)
                 self._check_import_formats_and_rollback(client)
+                self._check_admin_reports(client)
 
     def test_household_integrity_sqlite(self) -> None:
         self._run_rules("sqlite")
