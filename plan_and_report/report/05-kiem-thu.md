@@ -283,6 +283,15 @@ Nhánh `work/nam/finance-scale`, nền `main@1821150`. Windows, Python 3.12.9, S
 
 Phép đối chiếu hai kỳ mới chạy trên SQLite. Hành vi tranh chấp và bản chốt trên MySQL được xác minh bằng các ca hồi quy hiện có. Kết quả không phát hiện sai lệch cần sửa ở service hoặc giao diện trong phạm vi PL-37.
 
+#### PL-40 · 22/12/2026 (kiểm thử phi chức năng & chuẩn bị biên bản kiểm chéo)
+
+Mốc code `main@c390cee` (nhánh `work/dung/qa-staging`). Toàn bộ hạng mục phụ thuộc `PL-34`, `PL-35`, `PL-37`, `PL-38`, `PL-39` đã tích hợp vào `main`. Chi tiết đầy đủ ghi tại [báo cáo phi chức năng và biên bản kiểm chéo](../../bluemoon-web/tests/report/nonfunctional.md).
+
+- **Bộ hồi quy báo cáo, NFR, tài chính, phân quyền và sao lưu (SQLite, Python `3.13.12`):** `python -B -m unittest tests.test_finance_reports tests.test_srs_compliance_and_nfr tests.test_finance_acceptance tests.test_access_acceptance tests.test_backup_regression -v` đạt **22/22 ca SQLite** (2 ca MySQL gói/phục hồi bỏ qua do thiếu cấu hình đích riêng).
+- **TC-26 (`NFR-01`) trên `run.py` loopback (`15` hộ mẫu):** tìm hộ `H1201` mất **9,89 ms**, phát hành kỳ `2026-12` mất **25,61 ms**, báo cáo khoảng `2026-10`–`2026-12` mất **11,45 ms**. Ca 500 hộ (`DI-11`) trong `test_srs_compliance_and_nfr.py` đạt.
+- **TC-28 (`NFR-06`) — E2E-01, Probe & khởi động lại (`http://127.0.0.1:59990`, SQLite cô lập):** `E2E-01` đạt (`H1201`: `598.500 / 200.000 / 398.500 đ`, biên lai `BL-1662E613`, CSV quỹ tháng 11 **`2.450.000 đ`**). Dừng và khởi động lại `run.py` với cùng DB giữ nguyên đúng `invoice_id=187`, `payment_id=180`, `receipt_code=BL-1662E613` và số dư `398.500 đ`. `availability_probe.py` đạt **3/3 mẫu (100%)**.
+- **Phần còn chờ trước khi đóng `PL-40`:** Cần một thành viên khác chạy kiểm chéo `E2E-01` trực tiếp trên trình duyệt cho cả 3 vai trò (`ADMIN_BQT`, `THU_QUY`, `CU_DAN`) trên `main@c390cee` và điền mục 3 trong `nonfunctional.md`.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
