@@ -78,3 +78,11 @@
 | **BM-04** | `TC-27` *(bàn giao)* | **Cao** *(nếu dùng MySQL)* | Đường chạy MySQL chưa đồng bộ đầy đủ với SQLite (`seed`, kiểu bản ghi, SQL, backup/restore). | **Open** | Chờ môi trường/mục tiêu bàn giao MySQL nếu triển khai ngoài local. |
 | **BM-05** | `TC-20`–`TC-21` | **Trung bình** (`UC016`) | Chưa có dữ liệu chi quỹ đã xác minh thực tế. | **In Progress** | Giữ ghi chú nguồn chi; cập nhật khi có chứng từ từ BQT. |
 | **BM-06** | `TC-28` *(bàn giao)* | **Trung bình** (`NFR`) | Các phép đo tải 200 phiên, dữ liệu 5 năm, RPO/RTO, UAT/SUS và uptime 7 ngày chưa có ở lượt local. | **Open** | Thực hiện khi có môi trường bàn giao và phiên nghiệm thu tương ứng. |
+
+---
+
+## 4. Đợt chạy mới (tách biệt với mốc nền `2cc07a7`)
+
+| Ngày | Mã việc | SHA / Nhánh | Môi trường | Tóm tắt kết quả | Báo cáo chi tiết |
+| --- | --- | --- | --- | --- | --- |
+| 22/12/2026 | `PL-34` | `main@8f18bea` (`work/dung/qa-staging`) | Local Windows, `BLUEMOON_APP_PROFILE=staging`, HTTPS (`https://127.0.0.1:58348`), Python `3.13.12`, SQLite tạm cô lập | **`E2E-01` Pass** (`DO-01`–`DO-05`: `598.500` / `200.000` / `398.500 đ`, biên lai `BL-1169D432`, quỹ T11 API/CSV `2.450.000 đ`). **`E2E-02` Pass** (PDF `SHA-256` khớp, chặn `403` hộ khác/thủ quỹ, xung đột `409` → `APPROVED`). **Probe `3/3` PASS**, cookie đủ `HttpOnly`, `Secure`, `SameSite=Lax`. | [staging-e2e.md](staging-e2e.md) |
