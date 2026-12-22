@@ -376,6 +376,16 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
   - Tệp tĩnh `/static/js/views/reports.js`, `/static/js/views/billing.js`, `/static/css/styles.css` phục vụ HTTP **200** đủ thành phần đồng bộ bộ lọc trước khi xuất CSV và trước khi in (`lastLoadedFilterKey`, `lastLoadedAdminKey`, `cls-print-btn`, `fin-print-meta`, `data-balance-section="live|closed"`, `data-closing-snapshot`, `data-closing-live`, `data-verified-expense`, `@media print`), cân bằng ngoặc JS hợp lệ.
 - **Giới hạn môi trường:** máy cục bộ không có `node`; browser subagent vẫn chạm quota HTTP 429 nên cần kiểm tra trực tiếp bản in trên Chrome khi duyệt PR.
 
+#### Kiểm thử giao diện sao lưu và phục hồi PL-39 theo TC-24–25 (22/12/2026 · nhánh `work/ngan/ui-system` trên nền `1821150`, SQLite demo)
+
+- **Hồi quy Python (`test_backup_regression` & `test_audit_regression`):** đạt **8/8 ca chạy** (2 ca MySQL bỏ qua do chưa đặt schema thử MySQL cục bộ, tổng `5.881s`).
+- **Kiểm tra hợp đồng API sao lưu/phục hồi & tệp tĩnh (`verify_pl39_api.py`, SQLite tạm):**
+  - **Phân quyền:** `thuquy` và `cudan1201` gọi `/api/backups` hoặc `/api/audit-logs` bị chặn HTTP **403**.
+  - **Vòng đời sao lưu & phục hồi:** `admin_bqt` tạo bản sao thủ công (`201`, `VERIFIED`, `exists_on_disk=true`), kiểm tra toàn vẹn (`200`, `VERIFIED`), tải gói (`200`), phục hồi (`200`, `status="RESTORED_AND_VERIFIED"`).
+  - **Chặn gói hỏng / không báo thành công giả:** ghi hỏng tệp sao lưu trên đĩa → `POST /api/backups/{id}/verify` cập nhật `CORRUPTED` (200), `POST /api/backups/{id}/restore` trả HTTP **400**.
+  - **Tệp tĩnh `system.js`:** phục vụ HTTP **200**, đủ thành phần hiển thị mốc toàn vẹn gần nhất (`bk-latest-verified`, `data-backup-summary`), cảnh báo gói thất bại/hỏng/thiếu tệp (`data-backup-warning`), banner kết quả thao tác theo trạng thái API (`bk-action-result`, `data-backup-action-state`), khóa nút tải/phục hồi với gói hỏng/thất bại, xác nhận phục hồi (`Xác nhận Phục hồi Cơ sở dữ liệu & Chứng từ`), tải gói qua `fetch` có bắt lỗi (`downloadBackupFile`), xử lý lỗi mạng/thử lại (`bk-retry-btn`, `au-retry-btn`), cân bằng ngoặc JS hợp lệ.
+- **Giới hạn môi trường:** máy cục bộ không có `node`; browser subagent vẫn chạm quota HTTP 429 nên cần kiểm tra trực tiếp thao tác sao lưu/phục hồi trên Chrome khi duyệt PR.
+
 #### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
 
 - **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).
