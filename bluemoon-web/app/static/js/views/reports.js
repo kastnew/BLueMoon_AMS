@@ -224,6 +224,7 @@ export async function renderReportsView(container, { user }) {
       runBtn.disabled = busy;
       fiveYearBtn.disabled = busy;
       csvBtn.disabled = busy;
+      printBtn.disabled = busy;
     }
 
     async function loadFin() {
@@ -241,22 +242,34 @@ export async function renderReportsView(container, { user }) {
       try {
         const rep = await apiRequest(`/api/reports/financial${buildQuery(filter.params)}`);
         const periodText = rep.period_label || formatBillingMonth(rep.billing_month);
+        const filterModeText = filter.mode === "range" ? "Lọc theo khoảng tháng" : "Lọc theo một tháng";
+        const currentLabel = rep.current_balance_label || "Công nợ hiện hành";
+        const closingLabel = rep.closing_snapshot_label || "Số liệu tại lúc chốt";
+        const closedSnapshots = Array.isArray(rep.closed_snapshots) ? rep.closed_snapshots : [];
+        const printedAt = formatDateTime(new Date().toISOString());
         lastLoadedFilterKey = filter.key;
         contentEl.innerHTML = `
-          <div id="fin-printable">
+          <div id="fin-printable" data-filter-key="${escapeHtml(filter.key)}" data-period-label="${escapeHtml(periodText)}">
+            <div class="print-meta" id="fin-print-meta">
+              <div><strong>Kỳ báo cáo:</strong> ${escapeHtml(periodText)} (${escapeHtml(filterModeText)})</div>
+              <div><strong>Phạm vi số liệu:</strong> ${escapeHtml(currentLabel)}${closedSnapshots.length ? ` • Có ${closedSnapshots.length} kỳ đã chốt sổ (${escapeHtml(closingLabel)})` : " • Chưa có kỳ chốt sổ trong phạm vi lọc"}</div>
+              <div><strong>Nguồn chi quỹ:</strong> ${escapeHtml(rep.expense_note || "Chưa có dữ liệu chi được xác minh từ BQT hoặc thủ quỹ.")}</div>
+              <div><strong>Thời điểm xuất:</strong> ${escapeHtml(printedAt)}</div>
+            </div>
             <div class="banner banner-info" id="fin-period-banner" style="margin-bottom:14px;">
               Kỳ báo cáo đang hiển thị: <strong>${escapeHtml(periodText)}</strong>
-              (${filter.mode === "range" ? "Lọc theo khoảng tháng" : "Lọc theo một tháng"})
+              (${escapeHtml(filterModeText)}) •
+              <span>Số liệu tổng hợp bên dưới là <strong>${escapeHtml(currentLabel)}</strong>${closedSnapshots.length ? ` (tách riêng bảng <strong>${escapeHtml(closingLabel)}</strong> bên dưới)` : ""}.</span>
             </div>
-            <h4>${escapeHtml(rep.current_balance_label)}</h4>
+            <h4 class="print-section-title" data-balance-section="live">${escapeHtml(currentLabel)} (${escapeHtml(periodText)})</h4>
             <div class="kpi-grid" style="margin-bottom:16px;">
               <div class="kpi-card"><div class="kpi-label">Tổng phải thu bắt buộc (${escapeHtml(periodText)})</div><div class="kpi-value" id="fin-kpi-receivable">${formatVnd(rep.mandatory_receivable)} đ</div></div>
-              <div class="kpi-card"><div class="kpi-label">Đã thu bắt buộc</div><div class="kpi-value text-success" id="fin-kpi-collected">${formatVnd(rep.mandatory_collected)} đ</div></div>
-              <div class="kpi-card"><div class="kpi-label">Còn nợ bắt buộc</div><div class="kpi-value text-danger" id="fin-kpi-remaining">${formatVnd(rep.mandatory_remaining)} đ</div></div>
+              <div class="kpi-card"><div class="kpi-label">Đã thu bắt buộc (hiện hành)</div><div class="kpi-value text-success" id="fin-kpi-collected">${formatVnd(rep.mandatory_collected)} đ</div></div>
+              <div class="kpi-card"><div class="kpi-label">Còn nợ bắt buộc (hiện hành)</div><div class="kpi-value text-danger" id="fin-kpi-remaining">${formatVnd(rep.mandatory_remaining)} đ</div></div>
               <div class="kpi-card"><div class="kpi-label">Tổng thu Quỹ tự nguyện</div><div class="kpi-value" id="fin-kpi-voluntary" style="color:var(--primary);">${formatVnd(rep.voluntary_total)} đ</div></div>
             </div>
 
-            <div class="grid-2" style="margin-bottom:16px;">
+            <div class="grid-2 no-print" style="margin-bottom:16px;">
               <div class="card">
                 <h4 style="margin:0 0 10px;">Cơ cấu thu (${escapeHtml(periodText)})</h4>
                 <div id="fin-donut"></div>
@@ -267,7 +280,7 @@ export async function renderReportsView(container, { user }) {
               </div>
             </div>
 
-            <h4 style="margin:0 0 8px;">Tổng hợp theo từng khoản thu bắt buộc</h4>
+            <h4 class="print-section-title" style="margin:0 0 8px;">I. Tổng hợp theo từng khoản thu bắt buộc — ${escapeHtml(currentLabel)}</h4>
             <div class="table-wrap" style="margin-bottom:16px;">
               <table>
                 <thead><tr><th>Khoản thu</th><th class="num">Phải thu (đ)</th><th class="num">Đã thu (đ)</th><th class="num">Còn nợ (đ)</th><th class="num">Số hộ đủ</th><th class="num">Số hộ nợ</th></tr></thead>
@@ -302,18 +315,19 @@ export async function renderReportsView(container, { user }) {
               </table>
             </div>
 
-            ${rep.closed_snapshots.length ? `
-              <h4>${escapeHtml(rep.closing_snapshot_label)}</h4>
+            ${closedSnapshots.length ? `
+              <h4 class="print-section-title" data-balance-section="closed" style="margin:0 0 6px;">${escapeHtml(closingLabel)} (${closedSnapshots.length} kỳ đã chốt trong phạm vi ${escapeHtml(periodText)})</h4>
+              <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Số liệu dưới đây được chốt cứng tại thời điểm chốt sổ lịch sử; các khoản thu bù sau thời điểm chốt chỉ làm giảm <strong>${escapeHtml(currentLabel)}</strong>.</div>
               <div class="table-wrap" style="margin-bottom:16px;">
                 <table id="fin-closing-table">
-                  <thead><tr><th>Kỳ thu</th><th class="num">Phải thu (đ)</th><th class="num">Đã thu (đ)</th><th class="num">Còn nợ (đ)</th><th>Thời điểm chốt</th></tr></thead>
+                  <thead><tr><th>Kỳ thu</th><th class="num">Phải thu lúc chốt (đ)</th><th class="num">Đã thu lúc chốt (đ)</th><th class="num">Còn nợ lúc chốt (đ)</th><th>Thời điểm chốt</th></tr></thead>
                   <tbody>
-                    ${rep.closed_snapshots.map((snapshot) => `
+                    ${closedSnapshots.map((snapshot) => `
                       <tr>
-                        <td>${formatBillingMonth(snapshot.billing_month)}</td>
+                        <td class="mono fw-600">${formatBillingMonth(snapshot.billing_month)}</td>
                         <td class="num">${formatVnd(snapshot.total_receivable)}</td>
-                        <td class="num">${formatVnd(snapshot.total_collected)}</td>
-                        <td class="num">${formatVnd(snapshot.total_remaining)}</td>
+                        <td class="num text-success">${formatVnd(snapshot.total_collected)}</td>
+                        <td class="num text-danger">${formatVnd(snapshot.total_remaining)}</td>
                         <td>${formatDateTime(snapshot.closed_at)}</td>
                       </tr>
                     `).join("")}
@@ -322,7 +336,7 @@ export async function renderReportsView(container, { user }) {
               </div>
             ` : ""}
 
-            <h4 style="margin:0 0 8px;">Chi tiết Quỹ đóng góp tự nguyện (${escapeHtml(periodText)})</h4>
+            <h4 class="print-section-title" style="margin:0 0 8px;">II. Chi tiết Quỹ đóng góp tự nguyện (${escapeHtml(periodText)})</h4>
             <div class="table-wrap" style="margin-bottom:12px;">
               <table id="fin-voluntary-table">
                 <thead><tr><th>Tên quỹ vận động</th><th class="num">Tổng thu (đ)</th><th class="num">Số lượt đóng góp</th><th>Số chi xác minh</th></tr></thead>
@@ -335,7 +349,7 @@ export async function renderReportsView(container, { user }) {
                               <td class="fw-600">${escapeHtml(vf.fund_name)}</td>
                               <td class="num">${formatVnd(vf.collected)}</td>
                               <td class="num">${vf.donor_count}</td>
-                              <td>${vf.verified_expense === null || vf.verified_expense === undefined ? "Chưa có nguồn chi xác minh" : `${formatVnd(vf.verified_expense)} đ`}</td>
+                              <td data-verified-expense="${vf.verified_expense === null || vf.verified_expense === undefined ? "missing" : "verified"}">${vf.verified_expense === null || vf.verified_expense === undefined ? "Chưa có nguồn chi xác minh" : `${formatVnd(vf.verified_expense)} đ`}</td>
                             </tr>`
                           )
                           .join("")
@@ -347,17 +361,17 @@ export async function renderReportsView(container, { user }) {
                     <td class="fw-700">TỔNG THU QUỸ TỰ NGUYỆN</td>
                     <td class="num fw-700" id="fin-table-voluntary-total">${formatVnd(rep.voluntary_total)}</td>
                     <td class="num"></td>
-                    <td></td>
+                    <td>Chưa có nguồn chi xác minh</td>
                   </tr>
                 </tfoot>
               </table>
             </div>
 
-            <div class="banner banner-warning" style="margin-bottom:12px;">
+            <div class="banner banner-warning" id="fin-expense-note" style="margin-bottom:12px;">
               <strong>Ghi chú báo cáo quỹ (UC016):</strong> ${escapeHtml(rep.expense_note)}
             </div>
 
-            <h4 style="margin:0 0 8px;">Hộ còn nợ theo số hiện hành (${rep.debtors.length} khoản)</h4>
+            <h4 class="print-section-title" style="margin:0 0 8px;">III. Hộ còn nợ theo ${escapeHtml(currentLabel)} (${rep.debtors.length} khoản)</h4>
             <div class="table-wrap">
               <table>
                 <thead><tr><th>Kỳ thu</th><th>Mã hộ</th><th>Căn hộ</th><th>Chủ hộ</th><th>Khoản thu</th><th class="num">Phải thu (đ)</th><th class="num">Đã nộp (đ)</th><th class="num">Còn nợ (đ)</th><th>Hạn nộp</th></tr></thead>
@@ -469,7 +483,18 @@ export async function renderReportsView(container, { user }) {
         setFinBusy(false);
       }
     };
-    printBtn.onclick = () => {
+    printBtn.onclick = async () => {
+      const filter = getFinFilterState();
+      if (!filter.ok) {
+        setInlineError(filterErrorEl, filter.error, "validation");
+        showToast(filter.error, "error");
+        return;
+      }
+      setInlineError(filterErrorEl, "");
+      if (filter.key !== lastLoadedFilterKey) {
+        const loaded = await loadFin();
+        if (!loaded) return;
+      }
       const printable = document.getElementById("fin-printable");
       if (!printable) {
         showToast("Chưa có dữ liệu báo cáo để in.", "warning");
@@ -567,12 +592,22 @@ export async function renderReportsView(container, { user }) {
     typeSel.onchange = syncFilters;
     syncFilters();
 
+    const ADMIN_REPORT_TITLES = {
+      CU_TRI: "Danh sách Cử tri đủ tuổi bầu cử (≥ 18 tuổi)",
+      SU_KIEN_TIEM_PHONG: "Danh sách Dân cư sự kiện / Tiêm phòng",
+      TAM_TRU_TAM_VANG: "Báo cáo Tạm trú / Tạm vắng",
+      QUY_TU_THIEN: "Báo cáo Quỹ từ thiện công khai",
+    };
+    let lastLoadedAdminKey = "";
+
     function getAdminFilterState() {
       const reportType = typeSel.value;
+      const refDate = document.getElementById("adm-ref-date").value;
       const minAgeRaw = document.getElementById("adm-min-age").value;
       const maxAgeRaw = document.getElementById("adm-max-age").value;
       const fromDate = document.getElementById("adm-from-date").value;
       const toDate = document.getElementById("adm-to-date").value;
+      const fundId = document.getElementById("adm-fund-id").value;
 
       if (reportType === "SU_KIEN_TIEM_PHONG" && minAgeRaw !== "" && maxAgeRaw !== "" && Number(minAgeRaw) > Number(maxAgeRaw)) {
         return { ok: false, error: "Tuổi tối thiểu không được lớn hơn tuổi tối đa." };
@@ -581,23 +616,26 @@ export async function renderReportsView(container, { user }) {
         return { ok: false, error: "Từ ngày không được sau Đến ngày." };
       }
 
+      const params = {
+        report_type: reportType,
+        reference_date: refDate,
+        min_age: minAgeRaw,
+        max_age: maxAgeRaw,
+        from_date: fromDate,
+        to_date: toDate,
+        fee_category_id: fundId,
+      };
       return {
         ok: true,
-        params: {
-          report_type: reportType,
-          reference_date: document.getElementById("adm-ref-date").value,
-          min_age: minAgeRaw,
-          max_age: maxAgeRaw,
-          from_date: fromDate,
-          to_date: toDate,
-          fee_category_id: document.getElementById("adm-fund-id").value,
-        },
+        params,
+        key: JSON.stringify(params),
       };
     }
 
     function setAdminBusy(busy) {
       runBtn.disabled = busy;
       csvBtn.disabled = busy;
+      printBtn.disabled = busy;
     }
 
     async function loadAdminRep() {
@@ -605,17 +643,27 @@ export async function renderReportsView(container, { user }) {
       if (!filter.ok) {
         setInlineError(filterErrorEl, filter.error, "validation");
         showToast(filter.error, "error");
-        return;
+        return false;
       }
       setInlineError(filterErrorEl, "");
       setAdminBusy(true);
+      lastLoadedAdminKey = "";
       contentEl.innerHTML = `<div class="empty-state" data-loading-state="admin">Đang trích xuất báo cáo hành chính...</div>`;
 
       try {
         const res = await apiRequest(`/api/reports/admin${buildQuery(filter.params)}`);
+        const titleText = ADMIN_REPORT_TITLES[res.report_type] || res.report_type;
+        const printedAt = formatDateTime(new Date().toISOString());
+        lastLoadedAdminKey = filter.key;
         if (res.report_type === "QUY_TU_THIEN") {
           contentEl.innerHTML = `
-            <div id="adm-printable">
+            <div id="adm-printable" data-filter-key="${escapeHtml(filter.key)}">
+              <div class="print-meta">
+                <div><strong>Loại báo cáo:</strong> ${escapeHtml(titleText)}</div>
+                <div><strong>Tổng thu đã xác nhận:</strong> ${formatVnd(res.collected_total)} đ (${res.count} khoản) • <strong>Số chi xác minh:</strong> Chưa có nguồn chi xác minh</div>
+                <div><strong>Ghi chú:</strong> ${escapeHtml(res.expense_note)} ${escapeHtml(res.privacy_note)}</div>
+                <div><strong>Thời điểm xuất:</strong> ${escapeHtml(printedAt)}</div>
+              </div>
               <div class="banner banner-info" style="margin-bottom:10px;">
                 Tổng thu đã xác nhận <strong>${formatVnd(res.collected_total)} đ</strong>
                 từ <strong>${res.count}</strong> khoản đóng góp.
@@ -650,36 +698,45 @@ export async function renderReportsView(container, { user }) {
           `;
         } else {
           contentEl.innerHTML = `
-            <div class="banner banner-info" style="margin-bottom:10px;">
-              Tổng số bản ghi phù hợp: <strong>${res.count}</strong> • Ngày tham chiếu: <strong>${formatDate(res.reference_date)}</strong>
-            </div>
-            <div class="table-wrap" id="adm-printable">
-              <table>
-                <thead><tr><th>Họ và tên</th><th>Căn hộ / Mã hộ</th><th>Ngày sinh</th><th>Giới tính</th><th>Trạng thái</th><th>Ghi chú đối chiếu</th></tr></thead>
-                <tbody>
-                  ${
-                    res.items.length
-                      ? res.items
-                          .map(
-                            (it) => `<tr>
-                              <td class="fw-600">${escapeHtml(it.full_name)}</td>
-                              <td>Căn ${escapeHtml(it.apartment_number)} (${escapeHtml(it.household_code)})</td>
-                              <td>${formatDate(it.date_of_birth)}</td>
-                              <td>${escapeHtml(it.gender || "—")}</td>
-                              <td>${renderBadge(it.status)}</td>
-                              <td>${escapeHtml(it.note)}</td>
-                            </tr>`
-                          )
-                          .join("")
-                      : `<tr><td colspan="6" class="empty-state">Không có dữ liệu phù hợp tiêu chí lọc.</td></tr>`
-                  }
-                </tbody>
-              </table>
+            <div id="adm-printable" data-filter-key="${escapeHtml(filter.key)}">
+              <div class="print-meta">
+                <div><strong>Loại báo cáo:</strong> ${escapeHtml(titleText)}</div>
+                <div><strong>Ngày tham chiếu:</strong> ${formatDate(res.reference_date)} • <strong>Tổng số bản ghi:</strong> ${res.count}</div>
+                <div><strong>Quyền riêng tư:</strong> ${escapeHtml(res.privacy_note || "")}</div>
+                <div><strong>Thời điểm xuất:</strong> ${escapeHtml(printedAt)}</div>
+              </div>
+              <div class="banner banner-info" style="margin-bottom:10px;">
+                Tổng số bản ghi phù hợp: <strong>${res.count}</strong> • Ngày tham chiếu: <strong>${formatDate(res.reference_date)}</strong>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Họ và tên</th><th>Căn hộ / Mã hộ</th><th>Ngày sinh</th><th>Giới tính</th><th>Trạng thái</th><th>Ghi chú đối chiếu</th></tr></thead>
+                  <tbody>
+                    ${
+                      res.items.length
+                        ? res.items
+                            .map(
+                              (it) => `<tr>
+                                <td class="fw-600">${escapeHtml(it.full_name)}</td>
+                                <td>Căn ${escapeHtml(it.apartment_number)} (${escapeHtml(it.household_code)})</td>
+                                <td>${formatDate(it.date_of_birth)}</td>
+                                <td>${escapeHtml(it.gender || "—")}</td>
+                                <td>${renderBadge(it.status)}</td>
+                                <td>${escapeHtml(it.note)}</td>
+                              </tr>`
+                            )
+                            .join("")
+                        : `<tr><td colspan="6" class="empty-state">Không có dữ liệu phù hợp tiêu chí lọc.</td></tr>`
+                    }
+                  </tbody>
+                </table>
+              </div>
             </div>
           `;
         }
+        return true;
       } catch (err) {
-        if (err && err.status === 401) return;
+        if (err && err.status === 401) return false;
         const network = isNetworkError(err);
         contentEl.innerHTML = `
           <div class="banner banner-danger" role="alert" data-error-type="${network ? "network" : "request"}">
@@ -694,6 +751,7 @@ export async function renderReportsView(container, { user }) {
         `;
         const retryBtn = document.getElementById("adm-retry-btn");
         if (retryBtn) retryBtn.onclick = loadAdminRep;
+        return false;
       } finally {
         setAdminBusy(false);
       }
@@ -708,6 +766,10 @@ export async function renderReportsView(container, { user }) {
         return;
       }
       setInlineError(filterErrorEl, "");
+      if (filter.key !== lastLoadedAdminKey) {
+        const loaded = await loadAdminRep();
+        if (!loaded) return;
+      }
       setAdminBusy(true);
       const originalText = csvBtn.textContent;
       csvBtn.textContent = "Đang xuất CSV...";
@@ -726,7 +788,18 @@ export async function renderReportsView(container, { user }) {
         setAdminBusy(false);
       }
     };
-    printBtn.onclick = () => {
+    printBtn.onclick = async () => {
+      const filter = getAdminFilterState();
+      if (!filter.ok) {
+        setInlineError(filterErrorEl, filter.error, "validation");
+        showToast(filter.error, "error");
+        return;
+      }
+      setInlineError(filterErrorEl, "");
+      if (filter.key !== lastLoadedAdminKey) {
+        const loaded = await loadAdminRep();
+        if (!loaded) return;
+      }
       const box = document.getElementById("adm-printable");
       if (!box) {
         showToast("Chưa có dữ liệu báo cáo để in.", "warning");

@@ -355,6 +355,15 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
   - **Phân vai & biểu đồ (`dashboard.js`, `charts.js`):** phục vụ HTTP **200**, đủ hàm bảo vệ `NaN` (`safeNumber`, `safePercentText`, `toSafeNumber`), tên kỳ rõ (`formatPeriodLabel`, `data-period-label`, `formatAxisVnd`), tách phạm vi KPI & biểu đồ giữa BQT (`admin-queue`, `admin-demographics`) và Thủ quỹ (`treasurer-queue`, `treasurer-summary`, ẩn số `Ticket`/`TK chờ`/`Cảnh báo` ngoài quyền), giữ bộ lọc khoảng kỳ/trạng thái giao dịch (`dash-trend-window`, `dash-payment-status`, `dash-clear-pay-filter`), trạng thái rỗng/lỗi mạng/thử lại (`data-chart-empty`, `data-chart-zero`, `dash-retry-btn`), cân bằng ngoặc JS hợp lệ.
 - **Giới hạn môi trường:** máy cục bộ không có `node`; browser subagent vẫn chạm giới hạn quota (HTTP 429) nên cần kiểm tra hiển thị trực tiếp ở chiều rộng demo trên Chrome khi duyệt PR.
 
+#### Kiểm thử báo cáo chốt kỳ và bản in theo bộ lọc PL-38 theo TC-19–22 (22/12/2026 · nhánh `work/ngan/ui-reports` trên nền `1821150`, SQLite demo)
+
+- **Hồi quy Python (`test_finance_reports` & `test_finance_acceptance`):** đạt **6/6 ca** (`12.749s`, gồm `TC-11`, `TC-12`, `TC-16`, `TC-17`, `TC-20`).
+- **Kiểm tra hợp đồng API, chốt kỳ sau thu bù & bản in (`verify_pl38_api.py`, SQLite tạm):**
+  - Chốt sổ `2026-11` (`POST /api/debt-closings/close` → 201), sau đó ghi thu bù `100.000 đ` (`POST /api/payments/record` → 201): `GET /api/reports/financial?billing_month=2026-11` giữ nguyên `closed_snapshots[0].total_remaining` tại thời điểm chốt trong khi `mandatory_remaining` giảm đúng `100.000 đ`, kèm `current_balance_label="Công nợ hiện hành"`, `closing_snapshot_label="Số liệu tại lúc chốt"` và `expense_note`.
+  - Xuất CSV tài chính (`GET /api/reports/export?kind=FINANCIAL&billing_month=2026-11`) chứa đủ cả hai nhãn `Công nợ hiện hành`, `Số liệu tại lúc chốt` và ghi chú thiếu nguồn chi xác minh; `GET /api/reports/admin?report_type=QUY_TU_THIEN` trả `verified_expense=null` kèm `expense_note`.
+  - Tệp tĩnh `/static/js/views/reports.js`, `/static/js/views/billing.js`, `/static/css/styles.css` phục vụ HTTP **200** đủ thành phần đồng bộ bộ lọc trước khi xuất CSV và trước khi in (`lastLoadedFilterKey`, `lastLoadedAdminKey`, `cls-print-btn`, `fin-print-meta`, `data-balance-section="live|closed"`, `data-closing-snapshot`, `data-closing-live`, `data-verified-expense`, `@media print`), cân bằng ngoặc JS hợp lệ.
+- **Giới hạn môi trường:** máy cục bộ không có `node`; browser subagent vẫn chạm quota HTTP 429 nên cần kiểm tra trực tiếp bản in trên Chrome khi duyệt PR.
+
 #### Kiểm thử giao diện và CSV PL-12 theo TC-20–21 (17/12/2026 · nhánh `work/ngan/ui-reports` trên nền `03cfe1d`, SQLite demo)
 
 - **Hồi quy Python:** `python -m unittest discover -s tests -v` đạt **11/12 ca** (1 ca MySQL `test_mysql_bootstrap_and_api_contract` bỏ qua do chưa đặt `BLUEMOON_TEST_MYSQL_DATABASE`, gồm ca `test_tc20_voluntary_contributions_follow_the_selected_months` đạt).
