@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import AsyncIterator
 
 from starlette.applications import Starlette
@@ -27,9 +29,10 @@ from app.api import (
 from app.core.config import STATIC_DIR
 from app.core.restore_gate import RestoreGateMiddleware, restore_gate
 from app.db.database import init_db
-from app.services.system_service import run_scheduled_backup_if_due
+from app.services.system_service import log_action_safe, run_scheduled_backup_if_due
 
-BACKUP_CHECK_INTERVAL_SECONDS = 6 * 60 * 60  # Kiểm tra mỗi 6 giờ để đảm bảo RPO <= 24 giờ
+logger = logging.getLogger("bluemoon.scheduler")
+BACKUP_CHECK_INTERVAL_SECONDS = 6 * 60 * 60  # Kiểm tra bản sao đến hạn mỗi 6 giờ khi ứng dụng chạy.
 
 
 def _run_scheduled_backup() -> None:
@@ -44,8 +47,17 @@ async def _daily_backup_loop() -> None:
     while True:
         try:
             await asyncio.to_thread(_run_scheduled_backup)
-        except Exception:
-            pass
+        except Exception as exc:
+            utc_ts = datetime.now(timezone.utc).isoformat()
+            logger.exception("[%s] Vòng lặp sao lưu tự động gặp ngoại lệ: %s", utc_ts, exc)
+            await asyncio.to_thread(
+                log_action_safe,
+                None,
+                "DB_BACKUP_FAIL",
+                "backup:SCHEDULER",
+                f"[{utc_ts}] {str(exc)[:170]}",
+                is_alert=True,
+            )
         await asyncio.sleep(BACKUP_CHECK_INTERVAL_SECONDS)
 
 

@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from uuid import uuid4
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -235,23 +239,113 @@ def create_backup(
     return item
 
 
-def run_scheduled_backup_if_due(max_age_hours: int = 24) -> dict[str, Any] | None:
-    """Bộ lập lịch sao lưu tự động hằng ngày đảm bảo RPO <= 24 giờ (UC020, RAW-020, NFR-007)."""
-    with db_session() as conn:
-        latest = system_dao.find_latest_verified_backup(conn)
-    if latest and latest.get("created_at"):
+logger = logging.getLogger("bluemoon.backup")
+_SCHEDULE_THREAD_LOCK = threading.Lock()
+_LOCK_STALE_SECONDS = 2 * 60 * 60
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _acquire_schedule_file_lock(lock_path: Path) -> bool:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if lock_path.exists():
         try:
-            last_dt = datetime.fromisoformat(str(latest["created_at"]).strip())
-            fp = get_backup_dir() / latest["file_name"]
-            if fp.exists() and (datetime.now() - last_dt) < timedelta(hours=max_age_hours):
-                return None
-        except ValueError:
+            age = time.time() - lock_path.stat().st_mtime
+            if age > _LOCK_STALE_SECONDS:
+                lock_path.unlink(missing_ok=True)
+        except OSError:
             pass
     try:
-        return create_backup(actor=None, backup_type="AUTO", system_triggered=True)
-    except Exception as exc:
-        log_action_safe(None, "DB_BACKUP_FAIL", "backup:AUTO", str(exc)[:200], is_alert=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    try:
+        try:
+            os.write(fd, f"{os.getpid()} {_utc_now_iso()}\n".encode("utf-8"))
+        finally:
+            os.close(fd)
+    except OSError:
+        _release_schedule_file_lock(lock_path)
+        raise
+    return True
+
+
+def _release_schedule_file_lock(lock_path: Path) -> None:
+    try:
+        lock_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def get_backup_rpo_status(max_age_hours: int = 24) -> dict[str, Any]:
+    """Đo khoảng cách thời gian từ bản sao lưu VERIFIED gần nhất (RPO)."""
+    with db_session() as conn:
+        latest = system_dao.find_latest_verified_backup(conn)
+    if not latest or not latest.get("created_at"):
+        return {"last_verified_at": None, "age_hours": None, "rpo_ok": False, "max_age_hours": max_age_hours}
+    try:
+        last_dt = datetime.fromisoformat(str(latest["created_at"]).strip())
+        fp = get_backup_dir() / latest["file_name"]
+        if not fp.exists():
+            return {"last_verified_at": latest["created_at"], "age_hours": None, "rpo_ok": False, "max_age_hours": max_age_hours}
+        age_hours = round((datetime.now() - last_dt).total_seconds() / 3600.0, 3)
+        return {
+            "last_verified_at": latest["created_at"],
+            "file_name": latest["file_name"],
+            "age_hours": age_hours,
+            "rpo_ok": age_hours <= max_age_hours,
+            "max_age_hours": max_age_hours,
+        }
+    except ValueError:
+        return {"last_verified_at": latest.get("created_at"), "age_hours": None, "rpo_ok": False, "max_age_hours": max_age_hours}
+
+
+def run_scheduled_backup_if_due(max_age_hours: int = 24) -> dict[str, Any] | None:
+    """Bộ lập lịch sao lưu tự động một đầu mối, ghi log UTC và cảnh báo lỗi (UC020, PL-35)."""
+    if not _SCHEDULE_THREAD_LOCK.acquire(blocking=False):
         return None
+    owned_lock_path: Path | None = None
+    try:
+        lock_path = get_backup_dir() / ".scheduled_backup.lock"
+        if not _acquire_schedule_file_lock(lock_path):
+            return None
+        owned_lock_path = lock_path
+        with db_session() as conn:
+            latest = system_dao.find_latest_verified_backup(conn)
+        if latest and latest.get("created_at"):
+            try:
+                last_dt = datetime.fromisoformat(str(latest["created_at"]).strip())
+                fp = get_backup_dir() / latest["file_name"]
+                if fp.exists() and (datetime.now() - last_dt) < timedelta(hours=max_age_hours):
+                    return None
+            except ValueError:
+                pass
+        result = create_backup(actor=None, backup_type="AUTO", system_triggered=True)
+        if result.get("status") != "VERIFIED":
+            logger.error(
+                "[%s] Sao lưu tự động không đạt trạng thái VERIFIED: file=%s status=%s",
+                _utc_now_iso(),
+                result.get("file_name"),
+                result.get("status"),
+            )
+        else:
+            logger.info(
+                "[%s] Sao lưu tự động thành công: file=%s",
+                _utc_now_iso(),
+                result.get("file_name"),
+            )
+        return result
+    except Exception as exc:
+        utc_ts = _utc_now_iso()
+        logger.exception("[%s] Lỗi khi chạy sao lưu tự động: %s", utc_ts, exc)
+        log_action_safe(None, "DB_BACKUP_FAIL", "backup:AUTO", f"[{utc_ts}] {str(exc)[:170]}", is_alert=True)
+        return None
+    finally:
+        if owned_lock_path is not None:
+            _release_schedule_file_lock(owned_lock_path)
+        _SCHEDULE_THREAD_LOCK.release()
 
 
 def _verified_sqlite_digest(database: Path) -> str:

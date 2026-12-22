@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 import zipfile
@@ -293,3 +294,90 @@ class BackupRegressionTest(unittest.TestCase):
                     "SELECT COUNT(*) FROM audit_logs WHERE action = 'DB_BACKUP_FAIL' AND target = ?",
                     (f"backup:{failed['file_name']}",),
                 ).fetchone()[0], 1)
+
+
+class ScheduledBackupSingleLeaderTest(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = Path(tempfile.mkdtemp(prefix="bluemoon_sched_"))
+        self.backups = self.temp_dir / "backups"
+        self.uploads = self.temp_dir / "uploads"
+        self.backups.mkdir(parents=True)
+        self.uploads.mkdir(parents=True)
+        self.db_path = self.temp_dir / "sched.db"
+        self.env = {
+            "BLUEMOON_DB_BACKEND": "sqlite",
+            "BLUEMOON_DB_PATH": str(self.db_path),
+            "BLUEMOON_BACKUP_DIR": str(self.backups),
+            "BLUEMOON_UPLOAD_DIR": str(self.uploads),
+            "BLUEMOON_SECRET_KEY": "test-secret-pl35",
+        }
+        self.patcher = patch.dict(os.environ, self.env)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+        self.addCleanup(shutil.rmtree, self.temp_dir, True)
+        from app.db.database import init_db
+        init_db(seed_data=True, db_path=self.db_path)
+
+    def test_single_leader_prevents_duplicate_scheduled_backups_and_tracks_rpo(self):
+        from app.services import system_service
+
+        # Khi file lock đang tồn tại (tiến trình khác đang sao lưu), lượt gọi thứ 2 bỏ qua
+        lock_file = self.backups / ".scheduled_backup.lock"
+        lock_file.write_text("99999 2026-12-21T00:00:00+00:00", encoding="utf-8")
+        self.assertIsNone(system_service.run_scheduled_backup_if_due(24))
+        lock_file.unlink()
+
+        # Hai luồng gọi đồng thời khi chưa có backup -> chỉ tạo đúng 1 gói AUTO
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: system_service.run_scheduled_backup_if_due(24), range(2)))
+        created = [r for r in results if r is not None]
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0]["status"], "VERIFIED")
+        self.assertFalse(lock_file.exists())
+
+        rpo = system_service.get_backup_rpo_status(24)
+        self.assertTrue(rpo["rpo_ok"])
+        self.assertIsNotNone(rpo["age_hours"])
+        self.assertLessEqual(rpo["age_hours"], 24)
+
+    def test_scheduled_backup_failure_logs_utc_and_records_alert(self):
+        from app.db.database import db_session
+        from app.services import system_service
+
+        with (
+            patch.object(system_service, "create_backup", side_effect=RuntimeError("disk full")),
+            self.assertLogs("bluemoon.backup", level="ERROR") as logs,
+        ):
+            res = system_service.run_scheduled_backup_if_due(24)
+
+        self.assertIsNone(res)
+        self.assertTrue(any("disk full" in line and "T" in line for line in logs.output))
+        with db_session() as conn:
+            row = conn.execute(
+                "SELECT action, target, result, is_alert FROM audit_logs WHERE action = 'DB_BACKUP_FAIL' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["target"], "backup:AUTO")
+        self.assertEqual(int(row["is_alert"]), 1)
+        self.assertIn("disk full", row["result"])
+
+    def test_scheduler_retries_after_cannot_write_file_lock(self):
+        from app.services import system_service
+
+        lock_file = self.backups / ".scheduled_backup.lock"
+        backup_dir_as_file = self.temp_dir / "blocked"
+        backup_dir_as_file.touch()
+        with (
+            patch.dict(os.environ, {"BLUEMOON_BACKUP_DIR": str(backup_dir_as_file)}),
+            self.assertLogs("bluemoon.backup", level="ERROR"),
+        ):
+            self.assertIsNone(system_service.run_scheduled_backup_if_due())
+        with (
+            patch.object(system_service.os, "write", side_effect=OSError("disk full")),
+            self.assertLogs("bluemoon.backup", level="ERROR"),
+        ):
+            self.assertIsNone(system_service.run_scheduled_backup_if_due())
+        self.assertFalse(lock_file.exists())
+        result = system_service.run_scheduled_backup_if_due()
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertFalse(lock_file.exists())
