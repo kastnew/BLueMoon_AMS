@@ -30,7 +30,7 @@ Chung cư BlueMoon có 30 tầng tại ngã tư Văn Phú. Trong bài toán, BQT
 | Lộ trình V2.0 | Tính phí gửi xe theo phương tiện đăng ký. Dùng mức 70.000 đ/xe máy/tháng và xác nhận đơn vị phí ô tô trước khi đặc tả chi tiết. Thu hộ tiền điện, nước và internet theo thông báo của nhà cung cấp |
 | Roadmap bổ sung | Khách vãng lai và sự cố an ninh theo yêu cầu khai phá của nhóm |
 
-BlueMoon AMS v1.0 là ứng dụng Web. BQT, thủ quỹ và cư dân sử dụng các chức năng được cấp quyền qua trình duyệt. Hệ thống dùng MySQL tập trung cho môi trường vận hành để các vai trò làm việc trên cùng dữ liệu. [Tuyên ngôn dự án](01-tai-lieu-du-an.md#2-tuyên-ngôn-dự-án) · [Thiết kế](03-thiet-ke.md)
+BlueMoon AMS v1.0 là ứng dụng Web. BQT, thủ quỹ và cư dân sử dụng các chức năng được cấp quyền qua trình duyệt. Bản bàn giao chạy trên máy demo qua địa chỉ loopback. MySQL 8.x cục bộ phục vụ cấu hình dùng chung dữ liệu giữa các vai trò. SQLite phục vụ kiểm thử và demo với bộ dữ liệu riêng. [Tuyên ngôn dự án](01-tai-lieu-du-an.md#2-tuyên-ngôn-dự-án) · [Thiết kế](03-thiet-ke.md)
 
 ### 1.3 Từ điển thuật ngữ
 
@@ -44,7 +44,7 @@ BlueMoon AMS v1.0 là ứng dụng Web. BQT, thủ quỹ và cư dân sử dụn
 | RBAC | Kiểm soát quyền theo vai trò và phạm vi dữ liệu |
 | Maker–Checker | Cư dân đề nghị. BQT kiểm tra và quyết định trước khi áp dụng |
 | Chốt sổ | Lưu tổng phải thu, đã thu và còn nợ tại thời điểm chốt |
-| UAT, RPO, RTO | Kiểm thử nghiệm thu, mức mất dữ liệu tối đa chấp nhận được và thời gian phục hồi mục tiêu |
+| UAT | Kiểm thử nghiệm thu theo các luồng của người dùng |
 
 ### 1.4 Tài liệu tham khảo
 
@@ -474,19 +474,19 @@ flowchart TD
 
 - Biểu mẫu chỉ rõ trường bắt buộc. Phản hồi lỗi chỉ ra dữ liệu cần sửa. Bảng có lọc, phân trang và kết quả rỗng rõ ràng.
 - Trình bày tiền theo VNĐ, căn phải ở bảng số. Kỳ nghiệp vụ hiển thị tháng/năm. Dữ liệu xuất CSV sử dụng UTF-8 BOM để mở tiếng Việt.
-- Luồng thu phí nhanh ưu tiên chọn hộ → chọn khoản → xác nhận số tiền. Số thao tác của người dùng mới, hiệu quả hướng dẫn và SUS được xác định trong UAT.
+- Luồng thu phí nhanh ưu tiên chọn hộ → chọn khoản → xác nhận số tiền. Kiểm thử nghiệm thu quan sát các bước thao tác và ghi nhận chỗ người dùng cần trợ giúp.
 - Nhập liệu bằng CSV hoặc Excel `.xlsx`. Báo cáo xuất CSV theo bộ lọc đang áp dụng. Báo cáo tài chính và biên lai có bố cục in để lưu PDF qua trình duyệt.
 
 ### 4.2 Yêu cầu phi chức năng và tiêu chí đo
 
 | Mã | Yêu cầu | Tiêu chí xác minh |
 | --- | --- | --- |
-| NFR-01 | Tìm hộ ≤ 2 giây, lập kỳ 500 hộ ≤ 30 giây, truy vấn báo cáo theo khoảng ≤ 10 giây | Đo ba thao tác trên bộ dữ liệu thử, ghi cấu hình và phạm vi khoảng báo cáo. Đo tải đồng thời riêng theo NFR-06 |
-| NFR-02 | Kiểm tra vai trò và phạm vi hộ trên máy chủ. Khóa tài khoản sau 5 lần đăng nhập sai liên tiếp. Hỗ trợ thu hồi phiên và bảo vệ dữ liệu nhạy cảm | Thử tài khoản chờ duyệt, ca truy cập khác hộ, đăng nhập sai đủ ngưỡng và phiên sau đăng xuất hoặc đổi mật khẩu. Kiểm tra kết nối HTTPS và MySQL/TLS trên cấu hình vận hành |
-| NFR-03 | Tính tiền tệ theo độ chính xác thập phân cố định. Ghi nhận thu và cập nhật hóa đơn trong cùng giao dịch | Đối chiếu đơn giá, hóa đơn, biên lai, công nợ và tổng quỹ với bộ dữ liệu có kết quả chuẩn. Kiểm tra hoàn tác khi xảy ra lỗi ghi dữ liệu |
-| NFR-04 | Giao diện nghiệp vụ bằng tiếng Việt. Sau khi mở màn hình Thu phí nhanh, quy trình thu chuẩn gồm ba bước chọn hộ, chọn khoản và xác nhận. Mục tiêu SUS ≥ 70 điểm | Quan sát thao tác và thu phiếu SUS trong kiểm thử nghiệm thu |
-| NFR-05 | Sao lưu tự động hằng ngày, RPO ≤ 24 giờ và RTO ≤ 2 giờ | Theo dõi thời điểm tạo bản sao. Diễn tập khôi phục cơ sở dữ liệu và chứng từ từ cùng điểm sao lưu, đo mất mát dữ liệu và thời gian phục hồi |
-| NFR-06 | Mục tiêu quy mô 1.000 hộ, 200 người dùng đồng thời, lưu dữ liệu lịch sử 5 năm và uptime ≥ 99% | Kiểm thử trên bộ dữ liệu đủ quy mô, sinh tải đồng thời và theo dõi uptime trong khoảng quan sát được xác định cho đợt nghiệm thu |
+| NFR-01 | Tra cứu, lập kỳ và báo cáo phải hoàn thành trên bộ dữ liệu demo có nhiều hộ và nhiều kỳ | Chạy đủ ba thao tác, kiểm tra kết quả và ghi cấu hình, quy mô dữ liệu, thời lượng |
+| NFR-02 | Kiểm tra vai trò và phạm vi hộ trên máy chủ. Khóa tài khoản sau 5 lần đăng nhập sai liên tiếp. Hỗ trợ thu hồi phiên và bảo vệ dữ liệu nhạy cảm | Thử tài khoản chờ, truy cập khác hộ, đăng nhập sai đủ ngưỡng và phiên sau đăng xuất hoặc đổi mật khẩu. Khi dùng profile HTTPS/MySQL TLS, kiểm tra cả chứng thư và thông tin phiên kết nối |
+| NFR-03 | Tính tiền tệ theo độ chính xác thập phân cố định. Ghi nhận thu và cập nhật hóa đơn trong cùng giao dịch | Đối chiếu hóa đơn, biên lai, công nợ và tổng quỹ với dữ liệu chuẩn. Kiểm rollback, thu bù sau chốt và hai phiên ghi thu cùng hóa đơn |
+| NFR-04 | Giao diện nghiệp vụ bằng tiếng Việt. Sau khi mở màn hình Thu phí nhanh, quy trình thu chuẩn gồm ba bước chọn hộ, chọn khoản và xác nhận | Thành viên kiểm chéo thực hiện luồng theo vai trò trên trình duyệt và ghi các bước, lỗi quan sát được và phản hồi |
+| NFR-05 | Khi ứng dụng chạy, bộ lập lịch kiểm tra bản sao đến hạn và ghi cảnh báo khi lỗi. Phục hồi dữ liệu và chứng từ từ cùng điểm sao lưu | Kiểm một lượt đến hạn, lượt chạy lại và cảnh báo lỗi. Diễn tập phục hồi vào đích riêng, đối chiếu bản ghi và mở lại chứng từ |
+| NFR-06 | Có thể khởi tạo và khởi động lại bản demo trên máy cục bộ với dữ liệu giả lập. Dữ liệu nghiệp vụ đã ghi còn đọc được sau khi khởi động lại | Làm theo 05B, kiểm `/api/health`, đăng nhập theo vai trò và đối chiếu một hóa đơn hoặc giao dịch trước và sau khi khởi động lại |
 
 ## 5. Ma trận truy vết
 

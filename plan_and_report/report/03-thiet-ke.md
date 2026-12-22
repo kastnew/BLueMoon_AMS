@@ -39,13 +39,15 @@ Tài liệu quy định cách thiết kế BlueMoon AMS Web để đáp ứng UC
 
 BlueMoon AMS được thiết kế theo kiến trúc Web phân tầng **UI → API → Service → DAO**. Giao diện HTML, CSS và JavaScript gọi REST API cùng nguồn với máy chủ Python/Starlette chạy trên Uvicorn. Một ứng dụng máy chủ phục vụ các phân hệ tài khoản, cư trú và tài chính. Cách tổ chức này giúp giữ quy tắc phân quyền và các thao tác ghi phí, thanh toán, nhật ký trong cùng một ranh giới giao dịch khi nghiệp vụ yêu cầu.
 
-MySQL là cơ sở dữ liệu tập trung của môi trường vận hành. Cấu hình phát triển hoặc kiểm thử cục bộ có thể dùng SQLite với dữ liệu riêng. Cả hai cấu hình dùng cùng hợp đồng API và quy tắc nghiệp vụ. Tầng DAO chịu trách nhiệm về khác biệt kiểu dữ liệu và cú pháp truy vấn.
+Máy demo chạy ứng dụng Web trên loopback. MySQL 8.x có thể chạy trên cùng máy và lưu dữ liệu dùng chung cho các vai trò. SQLite hỗ trợ kiểm thử và chạy demo nhanh với một bộ dữ liệu riêng. Cả hai cấu hình dùng cùng hợp đồng API và quy tắc nghiệp vụ. Tầng DAO chịu trách nhiệm về khác biệt kiểu dữ liệu và cú pháp truy vấn.
 
 ### 2.2 Thiết kế tổng quan và triển khai
 
 ![Hình 03.1. Kiến trúc triển khai Web](figures/03-kien-truc.svg)
 
-*Hình 03.1. Kiến trúc triển khai Web*
+*Hình 03.1. Kiến trúc triển khai Web cục bộ*
+
+Trình duyệt truy cập HTTP qua loopback với cấu hình demo. Có thể dùng cấu hình `staging` cục bộ để kiểm HTTPS ở máy chủ Web và TLS ở kết nối MySQL. [Hướng dẫn cài đặt](05B-huong-dan-cai-dat.md)
 
 <details>
 <summary>Mã Mermaid</summary>
@@ -63,9 +65,9 @@ flowchart TB
     DEV[("SQLite<br/>dữ liệu phát triển và kiểm thử")]
     FS["Kho chứng từ<br/>truy cập qua máy chủ Web"]
     BK["Kho bản sao lưu"]
-    UI -- "HTTPS" --> R
+    UI -- "HTTP(S)" --> R
     R --> S --> D
-    D -- "TLS" --> DB
+    D -- "MySQL" --> DB
     D -. "Cấu hình cục bộ" .-> DEV
     J --> S
     S --> FS
@@ -407,7 +409,7 @@ sequenceDiagram
 
 ### 3.3 Đặc tả giao diện API
 
-API cùng nguồn với giao diện và sử dụng tiền tố `/api`. Môi trường vận hành phục vụ qua HTTPS. Yêu cầu và phản hồi nghiệp vụ dùng JSON, các danh sách phân trang dùng `page` và `page_size` với giới hạn 200 bản ghi/trang. Route tải tệp trả nội dung theo định dạng tương ứng.
+API cùng nguồn với giao diện và sử dụng tiền tố `/api`. Bản demo sử dụng HTTP qua loopback, còn profile `staging` sử dụng HTTPS. Yêu cầu và phản hồi nghiệp vụ dùng JSON, các danh sách phân trang dùng `page` và `page_size` với giới hạn 200 bản ghi/trang. Route tải tệp trả nội dung theo định dạng tương ứng.
 
 | Module | Method và tài nguyên dưới `/api` | Dữ liệu chủ yếu và quyền |
 | --- | --- | --- |
@@ -537,7 +539,7 @@ Các trường CCCD, điện thoại và email thuộc phạm vi mã hóa khi l�
 
 ### 4.2 Sao lưu và phục hồi
 
-Bộ lập lịch yêu cầu sao lưu tối thiểu hằng ngày để đáp ứng RPO của SRS. Mỗi bản sao có thời điểm, trạng thái, dữ liệu MySQL, tập chứng từ tương ứng và thông tin kiểm tra toàn vẹn. Môi trường kiểm thử SQLite dùng cơ chế tạo bản sao phù hợp với cơ sở dữ liệu cục bộ.
+Bộ lập lịch kiểm tra định kỳ khi ứng dụng chạy và tạo bản tự động nếu bản đã xác minh gần nhất không còn dùng được hoặc đã đến hạn. Một đầu mối được quyền tạo bản tự động tại mỗi thời điểm. Lỗi được ghi nhật ký và tạo cảnh báo. Mỗi bản sao có thời điểm, trạng thái, dữ liệu, tập chứng từ tương ứng và thông tin kiểm tra toàn vẹn theo cấu hình MySQL hoặc SQLite.
 
 BQT chọn một điểm sao lưu, kiểm tra tính toàn vẹn và tạo bản bảo toàn trước khi phục hồi. Trong thời gian chuyển dữ liệu, hệ thống tạm dừng thao tác ghi cần thiết. Sau khi phục hồi, kiểm tra lại hóa đơn, giao dịch, cư trú và khả năng mở chứng từ trước khi cho phép người dùng thao tác. [UC020](02-phan-tich-yeu-cau.md#321-uc020--sao-lưu-và-phục-hồi) · [NFR-05](02-phan-tich-yeu-cau.md#42-yêu-cầu-phi-chức-năng-và-tiêu-chí-đo)
 

@@ -8,7 +8,7 @@
 
 ## 1. Thiết lập mẫu và quy ước
 
-Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước trong cùng ca dùng chung dữ liệu. Khi một ca có nhiều biến thể độc lập, khôi phục trạng thái ban đầu trước mỗi biến thể. Có thể dùng SQLite cho kiểm thử cục bộ. Dùng cấu hình Web HTTPS và MySQL tập trung cho TC-27 và các phép đo trên môi trường nghiệm thu. Mốc, cấu hình, đầu ra quan sát và đánh giá của từng lần chạy được ghi trong [mục 05](05-kiem-thu.md).
+Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước trong cùng ca dùng chung dữ liệu. Khi một ca có nhiều biến thể độc lập, khôi phục trạng thái ban đầu trước mỗi biến thể. Chạy bản demo trên loopback với MySQL cục bộ hoặc SQLite theo 05B. TC-27 chỉ rõ phép kiểm áp dụng cho từng cấu hình. Mốc, cấu hình, đầu ra quan sát và đánh giá của từng lần chạy được ghi trong [mục 05](05-kiem-thu.md).
 
 ### 1.1 Dữ liệu đầu vào
 
@@ -28,7 +28,7 @@ Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước tr
 | DI-12 | Lịch sử giá | Phí quản lý có mức 7.000 đ/m² dùng khi phát hành hóa đơn tháng 12/2026 cho H1201. Sau đó ghi nhận mức kế tiếp 8.000 đ/m² từ 16/12/2026, kết thúc mức cũ ngày 15/12. Hai mức thuộc cùng loại phí. Tháng 01/2027 chưa có hóa đơn |
 | DI-13 | Thu đồng thời | Hóa đơn DO-03 đã nộp 200.000 đ, còn 398.500 đ. Có hai phiên thủ quỹ độc lập. Mỗi cặp yêu cầu là hai lần thu tiền mặt riêng trên cùng hóa đơn |
 | DI-14 | Chốt kỳ và thu bù | Kỳ thử có một hóa đơn DO-03 và một khoản chuyển khoản 50.000 đ đang chờ. Từ chối khoản chờ sau khi thử điều kiện chốt. Chuẩn bị thu bù 100.000 đ sau khi chốt |
-| DI-15 | Nghiệm thu vận hành | Bản triển khai Web có HTTPS, MySQL qua TLS, kho chứng từ và kho sao lưu thử. Bộ tải gồm 1.000 hộ, lịch sử 5 năm và 200 phiên đồng thời. Dùng một hộ và hóa đơn thử cố định để theo dõi khả năng phục vụ |
+| DI-15 | Nghiệm thu demo cục bộ | Gói ứng dụng, dữ liệu giả lập có nhiều hộ và nhiều kỳ, tài khoản theo vai trò, kho chứng từ và đích sao lưu riêng. Chuẩn bị một hóa đơn còn nợ cho hai phiên thu, một hóa đơn để đọc lại sau khi khởi động lại và gói DI-10 cho ca phục hồi |
 
 ### 1.2 Dữ liệu đầu ra chuẩn
 
@@ -45,7 +45,7 @@ Khởi tạo bộ dữ liệu tổng hợp riêng cho từng ca. Các bước tr
 | DO-09 | Giá theo kỳ sau lần điều chỉnh (đối chiếu `DI-12` cùng `DO-02`) | Hóa đơn tháng 12 đã phát hành giữ giá **7.000 đ/m²** và **598.500 đ** (chặn sửa hồi tố kỳ đã phát hành). Hóa đơn tháng 01 mới dùng **8.000 đ/m²** và **684.000 đ** (85,50 × 8.000) |
 | DO-10 | Công nợ sau chốt (đối chiếu `DI-14`) | Chặn chốt khi còn giao dịch chờ. Bản chốt giữ **598.500 đ phải thu**, **200.000 đ đã thu** và **398.500 đ còn nợ**. Sau thu bù 100.000 đ, hóa đơn hiện hành còn **298.500 đ**, số đã thu hiện hành là **300.000 đ** |
 | DO-11 | Thu đồng thời trên cùng hóa đơn (đối chiếu `DI-13`) | Biến thể 1 (150.000 đ + 200.000 đ): 2 giao dịch xác nhận, 2 biên lai, đã thu **550.000 đ**, còn **48.500 đ**. Biến thể 2 (300.000 đ + 300.000 đ): 1 giao dịch 300.000 đ có biên lai, yêu cầu còn lại bị từ chối theo dư nợ, đã thu **500.000 đ**, còn **98.500 đ** |
-| DO-12 | Nghiệm thu vận hành & tải (đối chiếu `DI-15`) | Trên môi trường đích (HTTPS, MySQL/TLS, 1.000 hộ, lịch sử 5 năm, 200 phiên đồng thời): tra cứu ≤ 2s, lập kỳ ≤ 30s, báo cáo ≤ 10s, `SUS >= 70`, `RPO <= 24h`, `RTO <= 2h` và uptime quan sát ≥ 99% |
+| DO-12 | Nghiệm thu demo cục bộ (đối chiếu `DI-15`) | Tra cứu, lập kỳ và báo cáo trả đúng số liệu, hai phiên ghi thu không làm dư nợ âm. Người kiểm chéo hoàn thành luồng nghiệp vụ và có thể đăng nhập, đọc lại số đã ghi sau khi khởi động lại. Cặp dữ liệu và chứng từ phục hồi khớp mốc B1 |
 
 ### 1.3 Quy trình reset dữ liệu và phân tách mốc chạy kiểm thử
 
@@ -137,30 +137,29 @@ Tình huống đổi giá giữa kỳ ở đây dùng hóa đơn tháng 12 đã 
 
 | Mã / yêu cầu | Bối cảnh và dữ liệu | Các bước | Kết quả mong đợi |
 | --- | --- | --- | --- |
-| TC-26 · NFR-01 | Cấu hình kiểm thử, DI-11 | Tìm `HS0500`, phát hành kỳ mới cho ít nhất 500 hộ, gọi báo cáo theo khoảng và ghi thời lượng từng thao tác | Tra cứu ≤ 2 giây, lập kỳ ≤ 30 giây và báo cáo ≤ 10 giây trên cấu hình cùng bộ dữ liệu đã ghi |
-| TC-27 · NFR-02, NFR-03, NFR-05 | Triển khai Web với HTTPS, MySQL qua TLS, cơ sở dữ liệu và kho chứng từ thử theo DI-15 | Xác minh HTTPS và TLS, chạy luồng nghiệp vụ, lặp lại TC-17 và phục hồi theo [§3.1](#31-xác-minh-cấu-hình-vận-hành) | Xác minh được cấu hình bảo vệ kết nối, số liệu đúng khi thu đồng thời, và dữ liệu cùng chứng từ phục hồi từ một điểm sao lưu |
-| TC-28 · NFR-04, NFR-05, NFR-06 | Bản bàn giao, người dùng UAT và DI-15 | Đo thao tác, SUS, tải, sao lưu và uptime theo [§3.2](#32-đo-tải-nghiệm-thu-và-uptime) | SUS ≥ 70, bộ dữ liệu đủ quy mô và thời gian, tải 200 phiên, RPO ≤ 24 giờ, RTO ≤ 2 giờ và uptime quan sát ≥ 99% |
+| TC-26 · NFR-01 | Bộ demo có nhiều hộ và tối thiểu hai kỳ dùng để đối chiếu | Tìm một hộ theo mã, phát hành kỳ đủ điều kiện, gọi báo cáo theo khoảng từ hai kỳ và ghi thời lượng từng thao tác. Có thể chạy thêm DI-11 để khảo sát 500 hộ | Tìm đúng hộ, phát hành đúng số hóa đơn dự kiến, báo cáo và CSV khớp dữ liệu chuẩn của khoảng đã chọn |
+| TC-27 · NFR-02, NFR-03, NFR-05 | Web cục bộ, đích dữ liệu/chứng từ thử theo DI-15 và lượt chạy MySQL khi xác minh cấu hình đó | Chạy luồng nghiệp vụ, lặp lại TC-17 và diễn tập phục hồi theo [§3.1](#31-xác-minh-cấu-hình-vận-hành). Kiểm HTTPS và MySQL TLS nếu dùng profile tương ứng | Vai trò đọc đúng phạm vi, số dư đúng khi thu đồng thời và dữ liệu cùng chứng từ từ mốc B1. Kết quả HTTPS/TLS có minh chứng riêng theo cấu hình |
+| TC-28 · NFR-04, NFR-06 | Gói demo, người dùng kiểm chéo và DI-15 | Cài, thao tác và khởi động lại theo [§3.2](#32-nghiệm-thu-bản-demo-cục-bộ) | Hoàn thành luồng theo vai trò, hiển thị trạng thái rõ, số liệu giữ đúng sau lần khởi động lại |
 
 ### 3.1 Xác minh cấu hình vận hành
 
-1. **HTTPS từ trình duyệt đến máy chủ Web.** Mở giao diện bằng địa chỉ HTTPS đã cấu hình, kiểm tra chứng thư hợp lệ cho tên máy chủ và đăng nhập thử. Xác nhận cookie phiên có `Secure`, `HttpOnly` và `SameSite` theo SDD. Thực hiện một lượt đọc nghiệp vụ bằng phiên vừa đăng nhập và xác nhận yêu cầu đi qua HTTPS.
-2. **TLS từ ứng dụng đến MySQL.** Xác nhận từ cấu hình và thông tin phiên kết nối của ứng dụng rằng kết nối đến MySQL dùng TLS. Ghi lại căn cứ cho phiên ứng dụng sử dụng khi chạy đăng ký, đăng nhập, lập kỳ, thu, báo cáo và đăng xuất.
-3. **Cạnh tranh khi thu phí.** Trên MySQL chạy cả hai biến thể đồng thời của TC-17. Đối chiếu phản hồi, hóa đơn và biên lai với các số mong đợi, ghi môi trường và thời điểm của từng cặp yêu cầu.
-4. **Phục hồi từ MySQL.** Dùng DI-10, sao lưu cùng mốc B1 và lặp lại phép đối chiếu của TC-25 trên cơ sở dữ liệu MySQL và kho chứng từ thử riêng. Kiểm tra đăng nhập, hóa đơn, mẫu giao dịch, phiếu và SHA-256 của tệp A trên đích phục hồi. Ghi thời gian từ lúc bắt đầu dừng phục vụ để phục hồi tới lúc các chức năng đã kiểm tra dùng được trở lại.
+1. **Kết nối Web cục bộ.** Mở ứng dụng qua địa chỉ loopback theo 05B, đăng nhập và đọc một hóa đơn bằng phiên vừa lập. Nếu chạy profile HTTPS, kiểm chứng thư hợp lệ cho tên máy và các cờ `Secure`, `HttpOnly`, `SameSite` theo SDD.
+2. **Kết nối MySQL.** Chạy nghiệp vụ với một schema mẫu MySQL 8.x cục bộ, ghi backend và kết quả. Nếu dùng TLS, xác nhận cấu hình chứng thư và thông tin phiên kết nối ứng dụng. Kết quả CI trên một cấu hình khác được ghi rõ môi trường.
+3. **Cạnh tranh khi thu phí.** Chạy hai biến thể đồng thời của TC-17. Đối chiếu phản hồi, hóa đơn và biên lai với số mong đợi. Ghi backend thực tế. Đối chiếu thêm với hồi quy MySQL nếu lượt demo dùng SQLite.
+4. **Phục hồi dữ liệu và chứng từ.** Với DI-10, sao lưu ở B1 và diễn tập TC-25 trên một đích thử. Kiểm đăng nhập, hóa đơn, giao dịch, phiếu và SHA-256 của tệp A. Thử gói lỗi và xác nhận đích không đổi. Ghi backend, kết quả và thời gian thực tế nếu đo được. Một lượt phục hồi SQLite chỉ xác nhận cấu hình SQLite.
 
-### 3.2 Đo tải, nghiệm thu và uptime
+### 3.2 Nghiệm thu bản demo cục bộ
 
 | Phép kiểm tra | Cách thực hiện | Điều kiện đạt |
 | --- | --- | --- |
-| UAT | Người dùng đại diện chạy E2E-01 qua trình duyệt. Ở màn hình Thu phí nhanh, quan sát ba bước chọn hộ, chọn khoản, xác nhận. Thu phiếu SUS sau kịch bản | Hoàn thành luồng chuẩn trong ba bước thu. Điểm SUS ≥ 70 |
-| Tải và lịch sử | Xác nhận có 1.000 hộ và dữ liệu trải đủ 5 năm. Mở 200 phiên đồng thời thực hiện tra cứu, xem hóa đơn và báo cáo. Đối chiếu kết quả với dữ liệu chuẩn và lưu số lỗi, thời lượng, số phiên đạt được | Duy trì được 200 phiên trong lượt đo. Kiểm tra số liệu đúng, đủ phạm vi lịch sử và ghi rõ các ngưỡng thời gian áp dụng theo NFR-01 |
-| Sao lưu và phục hồi | Theo dõi lịch sao lưu hằng ngày, chọn một thời điểm sự cố thử và phục hồi theo TC-27. Đo RPO từ mốc dữ liệu phục hồi gần nhất đến lúc giả lập sự cố. Đo RTO từ khi dừng phục vụ để phục hồi đến khi dùng lại được các chức năng đã kiểm tra | RPO ≤ 24 giờ. RTO ≤ 2 giờ. Có bằng chứng đối chiếu cả cơ sở dữ liệu và chứng từ |
-| Uptime | Quan sát liên tục trong **7 ngày**, lấy mẫu **mỗi phút**. Từ một máy theo dõi riêng, gọi `GET /api/health` qua HTTPS và đọc hóa đơn cố định bằng `GET /api/invoices` với tài khoản thử có quyền. Duy trì phiên hợp lệ cho lượt đọc. Mẫu đạt nếu cả hai phản hồi thành công trong thời hạn **10 giây mỗi yêu cầu** và lượt đọc trả đúng dữ liệu. Ghi theo UTC và tính mẫu lỗi, hết thời hạn hoặc thiếu log là mẫu không đạt | `Uptime quan sát = số mẫu đạt / 10.080 × 100%`. Đạt ≥ 99% khi có ít nhất **9.980 mẫu đạt** trong cửa sổ đã chọn |
+| Cài và mở ứng dụng | Cài từ gói theo 05B trong thư mục thử mới. Mở trình duyệt, gọi `GET /api/health` và đăng nhập theo vai trò | Phản hồi sức khỏe thành công. Menu và dữ liệu đúng quyền truy cập |
+| Kiểm chéo thao tác | Một thành viên khác chạy E2E-01 qua trình duyệt. Kiểm màn hình Thu phí nhanh và các trạng thái xác nhận, dữ liệu rỗng hoặc lỗi có thể thao tác lại. Ghi kết quả và nhận xét | Hoàn thành bốn luồng của đề. Tìm được thao tác và hiểu thông báo tại kích thước cửa sổ demo |
+| Khởi động lại | Ghi lại mã hóa đơn, biên lai và số dư. Dừng, khởi động lại với cùng cấu hình, đăng nhập lại và đọc các bản ghi đó | Mã bản ghi và số liệu khớp trước và sau khi khởi động lại |
 
 ## 4. Kịch bản demo liên phân hệ
 
 | Kịch bản | Vai trò và dữ liệu | Thao tác | Đối chiếu |
 | --- | --- | --- | --- |
-| E2E-01 – Bốn luồng đề bài | Khách, BQT, thủ quỹ, H1201 diện tích 85,50 m². Dùng kỳ chưa phát hành, một hộ hoạt động trong dữ liệu tài chính riêng và các giao dịch quỹ của DI-07 | 1. Khách gửi đăng ký và BQT duyệt. 2. BQT **tạo khoản thu bắt buộc mới** với giá 7.000 đ/m² và khoảng hiệu lực bao phủ kỳ thử. 3. Thủ quỹ chọn đúng khoản vừa tạo, xem trước rồi phát hành. 4. Thu tiền mặt 200.000 đ và mở biên lai. 5. Xem báo cáo phí của kỳ vừa lập, rồi đối chiếu và xuất CSV quỹ tháng 11 | DO-01 đến DO-05. Hóa đơn và biên lai liên kết với khoản thu vừa tạo. Báo cáo kỳ vừa lập ghi 598.500 đ phải thu, 200.000 đ đã thu và 398.500 đ còn lại |
+| E2E-01 – Bốn luồng đề bài | Khách, BQT, thủ quỹ, H1201 diện tích 85,50 m². Dùng kỳ chưa phát hành, một bộ dữ liệu tài chính riêng và các giao dịch quỹ của DI-07 | 1. Khách gửi đăng ký và BQT duyệt. 2. BQT **tạo khoản thu bắt buộc mới** với giá 7.000 đ/m² và khoảng hiệu lực bao phủ kỳ thử. 3. Thủ quỹ chọn đúng khoản vừa tạo, xem trước rồi phát hành. 4. Thu tiền mặt 200.000 đ và mở biên lai. 5. Xem báo cáo phí của kỳ vừa lập, rồi đối chiếu và xuất CSV quỹ tháng 11 | DO-01 đến DO-05. Hóa đơn và biên lai liên kết với khoản thu vừa tạo. Dòng H1201 ghi 598.500 đ phải thu, 200.000 đ đã thu và 398.500 đ còn lại. Nếu có nhiều hộ, tổng khoản thu phải khớp với các hóa đơn đã phát hành và tổng giao dịch xác nhận |
 | E2E-02 – Cư trú | Cư dân H1201 và BQT | Gửi đề xuất có chứng từ, rà đối chiếu, duyệt rồi tra cứu hồ sơ và báo cáo | Dữ liệu thay đổi đúng hộ, có lịch sử và quyền đọc |
 | E2E-03 – Phục hồi | BQT, DI-10 và đích phục hồi riêng | Tạo bản sao, xác minh, bổ sung bản ghi và chứng từ khác, phục hồi vào đích thử rồi mở lại hồ sơ | Dữ liệu và tệp khớp cùng mốc B1 theo DO-08 |

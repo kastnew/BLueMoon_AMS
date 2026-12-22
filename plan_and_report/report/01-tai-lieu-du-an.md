@@ -73,19 +73,19 @@ Nhóm dùng đề bài, mẫu sổ thu đóng góp và báo cáo khảo sát n�
 | RL-03 | Thu tự nguyện | Ghi khoản đã đóng theo quỹ và thời điểm ghi nhận. Dư nợ chỉ tính từ hóa đơn bắt buộc | Đề bài và UC014–UC016 |
 | RL-04 | Số liệu sau chốt sổ | Giữ số liệu tại thời điểm chốt, cho phép thu bổ sung và hiển thị dư nợ hiện tại | UC015 và thiết kế `debt_closings` |
 | RL-05 | Nguồn tiền chi quỹ | Báo cáo ghi rõ khi thiếu số chi đã xác minh | Xác nhận nguồn với BQT hoặc thủ quỹ nếu mở rộng báo cáo thu–chi |
-| RL-06 | Nền tảng bàn giao | Nhóm chọn ứng dụng Web cho giai đoạn hiện tại. Bản demo dùng Python/Starlette và SQLite. MySQL tập trung là mục tiêu lưu trữ | Ghi rõ chênh lệch với định hướng Java desktop trong đề khi trình bày phương án với giảng viên |
+| RL-06 | Nền tảng bàn giao | Ứng dụng Web Python/Starlette chạy trên máy demo. MySQL 8.x cục bộ lưu dữ liệu dùng chung. SQLite hỗ trợ kiểm thử và chạy demo nhanh với dữ liệu mẫu | Trình bày lựa chọn Web với giảng viên và tái lập cấu hình theo hướng dẫn 05B |
 | RL-07 | Phí ô tô | Giữ nguyên vấn đề cần xác nhận vì đề ghi “1.200.000 nghìn đồng”. Đơn vị phải được xác nhận trước khi cấu hình V2 | Đề bài, trang 3 |
 
 ### 1.6 Yêu cầu phi chức năng thô
 
 | Mã | Mục tiêu thiết kế | Cách kiểm chứng |
 | --- | --- | --- |
-| NFR-01 | Tìm kiếm ≤ 2 giây, lập kỳ 500 hộ ≤ 30 giây, báo cáo ≤ 10 giây trong cấu hình demo | Ghi quy mô, câu truy vấn, cấu hình, khoảng dữ liệu và kết quả |
+| NFR-01 | Tra cứu, lập kỳ và báo cáo phản hồi ổn định trên bộ dữ liệu demo có nhiều hộ và nhiều kỳ | Chạy ba thao tác trên máy demo, ghi quy mô, số liệu và thời gian thực tế |
 | NFR-02 | Xác thực, khóa sau 5 lần sai và giới hạn dữ liệu theo vai trò/hộ | Ca đăng nhập, khóa, thu hồi phiên và truy cập theo vai trò |
 | NFR-03 | Đối chiếu chính xác tiền, ghi thu và cập nhật hóa đơn trong cùng giao dịch | So hóa đơn, giao dịch, biên lai và báo cáo. Kiểm tra rollback và lập kỳ trùng |
-| NFR-04 | Giao diện tiếng Việt, quy trình thu gọn, mục tiêu SUS ≥ 70 khi UAT | Quan sát người dùng thực hiện một luồng và thu phiếu SUS |
-| NFR-05 | Lập lịch sao lưu, kiểm tra và phục hồi. Mục tiêu RPO ≤ 24 giờ, RTO ≤ 2 giờ | Diễn tập với bản sao dữ liệu và đo thời gian phục hồi |
-| NFR-06 | Năng lực hướng đến 1.000 hộ, 200 người dùng đồng thời và dữ liệu lịch sử 5 năm | Kiểm thử tải và thời gian lưu giữ trên cấu hình bàn giao |
+| NFR-04 | Giao diện tiếng Việt, quy trình thu chuẩn gồm chọn hộ, chọn khoản và xác nhận | Một thành viên kiểm chéo thao tác theo các vai trò demo và ghi vướng mắc |
+| NFR-05 | Sao lưu khi tới hạn trong lúc ứng dụng chạy. BQT kiểm tra và phục hồi dữ liệu, chứng từ cùng mốc | Kiểm lịch, cảnh báo và một lần diễn tập từ gói hợp lệ trên đích riêng. Kiểm tra xử lý gói lỗi |
+| NFR-06 | Cài đặt và khởi động lại ứng dụng cục bộ với dữ liệu giả lập; dữ liệu đã ghi vẫn đọc được sau khi khởi động lại | Chạy theo 05B, kiểm tra sức khỏe ứng dụng, đăng nhập và đọc lại một hóa đơn mẫu |
 
 ## 2. Tuyên ngôn dự án
 
@@ -234,7 +234,7 @@ gantt
 
 </details>
 
-Một hạng mục đủ điều kiện đóng khi có mã PBI/UC, người phụ trách, đường dẫn mã hoặc tài liệu, kết quả kiểm thử và SHA/PR làm bằng chứng. Kế hoạch Git theo dõi SHA, tác giả, PR và đầu việc tương ứng. Số commit không phải merge trên `main` lấy từ lịch sử tại mốc nộp. Với hồ sơ hiện tại, nhóm có bản demo Web dùng SQLite và bằng chứng tích hợp. Các đầu việc cần đóng gồm sửa báo cáo lệch kỳ, hoàn thiện MySQL theo phạm vi bàn giao và xác nhận kết quả UAT. [Báo cáo kiểm thử](05-kiem-thu.md) · [Kế hoạch nội bộ](../../docs/02_Tai_lieu_Ke_hoach_Du_an_BlueMoon.md) · [Mẫu checklist đóng góp](../topic_and_references/topic_and_report_format/20261_IT3180_Nhom_XX_Checklist_Template.xlsx)
+Một hạng mục đủ điều kiện đóng khi có mã PBI/UC, người phụ trách, đường dẫn mã hoặc tài liệu, kết quả kiểm thử và SHA/PR làm bằng chứng. Kế hoạch Git theo dõi SHA, tác giả, PR và đầu việc tương ứng. Số commit không phải merge trên `main` lấy từ lịch sử tại mốc nộp. Các đầu việc cuối tập trung đối chiếu số liệu nhiều kỳ, cài và kiểm chéo bản demo, diễn tập phục hồi, ghi bằng chứng và hoàn tất hồ sơ. [Báo cáo kiểm thử](05-kiem-thu.md) · [Kế hoạch Git 8 ngày](BlueMoon_Nhom20_Ke_hoach_Phan_cong_Git_8_ngay.xlsx) · [Mẫu checklist đóng góp](../topic_and_references/topic_and_report_format/20261_IT3180_Nhom_XX_Checklist_Template.xlsx)
 
 ## 4. Kế hoạch quản lý rủi ro
 
@@ -258,11 +258,11 @@ Xác suất P và tác động I có ba mức. P1 là ít khả năng, P2 là c�
 | R04 | Dữ liệu cư trú thiếu hoặc trùng định danh | 2×2 | Đức Anh | Dùng mẫu nhập chuẩn, thử preview, thông báo theo dòng và lưu dấu vết lô nhập |
 | R05 | Nhầm quyền giữa BQT, thủ quỹ và cư dân | 2×3 | Hiếu, Dũng | Rà quyền API và phạm vi hộ. Diễn tập với ít nhất hai hộ mẫu |
 | R06 | Mất dữ liệu hoặc phục hồi không đồng bộ | 2×3 | Nam, Hiếu | Sao lưu, xác minh và diễn tập restore. Đo riêng thời gian và kiểm tra cả tài liệu đính kèm nếu có |
-| R07 | Thời gian phản hồi tăng khi dữ liệu lớn | 2×2 | Nam, Dũng | Dùng bộ 500 hộ làm kiểm tra cơ sở. Tạo kịch bản tải riêng theo mục tiêu 1.000 hộ, 200 người dùng |
+| R07 | Thời gian phản hồi tăng khi dữ liệu lớn | 2×2 | Nam, Dũng | Đo thao tác trên bộ demo. Dùng bộ 500 hộ khi cần khảo sát thêm. Kiểm riêng hai phiên ghi thu trên cùng hóa đơn để đối chiếu số tiền |
 | R08 | SRS, UML, API và test dùng lệch mã use case | 2×3 | Dũng, Nam | Dùng danh mục UC trong SRS nộp và ma trận truy vết. Đối chiếu commit trước khi cập nhật |
 | R09 | Quy tắc chi quỹ hoặc phí xe chưa được xác nhận | 2×2 | Hiếu, Nam | Lưu câu hỏi trong Raw Log. Ghi điều kiện trước khi triển khai hoặc báo cáo số chi |
 | R10 | Chậm tiến độ hoặc thiếu người ở mốc bảo vệ | 2×2 | Hiếu | Ghép cặp bàn giao giữa backend, UI và QA. Ưu tiên luồng đề bắt buộc, giao người thay thế |
-| R11 | UAT và khả dụng thiếu bằng chứng | 2×2 | Dũng, Ngạn | Dùng cùng kịch bản theo vai trò, ghi số bước, thời gian, ý kiến và phiếu SUS khi tổ chức UAT |
+| R11 | Kiểm chéo và khả năng tái lập demo thiếu bằng chứng | 2×2 | Dũng, Ngạn | Dùng cùng kịch bản theo vai trò, ghi bước thao tác, phản hồi và kết quả đọc lại dữ liệu sau khi khởi động lại |
 | R12 | Vượt phạm vi do triển khai sớm V2 hoặc thêm tích hợp | 2×2 | Hiếu | Ghi V2 trong backlog riêng. Chỉ bổ sung khi luồng V1 và hồ sơ đã đạt tiêu chí |
 
 PM rà bảng ở cuối sprint và khi chuẩn bị bàn giao. R01–R03 là các vấn đề hiện hữu tại mốc hồ sơ. R04–R12 được kiểm tra lại theo kết quả thử nghiệm và biên bản ở từng mốc. [Kế hoạch rủi ro nội bộ](../../docs/03_Tai_lieu_Quan_ly_Rui_ro_Du_an_BlueMoon.md)

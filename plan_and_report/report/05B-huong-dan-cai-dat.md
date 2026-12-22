@@ -1,18 +1,18 @@
 # 05B – Hướng dẫn cài đặt và vận hành phần mềm demo
 
 **IT3180 · Học kỳ 20261 · Nhóm 20 · BlueMoon AMS**  
-**Tài liệu đi kèm mục 05** · **Mã nguồn đối chiếu** `2cc07a7`
+**Tài liệu đi kèm mục 05** · **Mốc tích hợp đến PL-36** `1c8b80d`
 
 [Báo cáo kiểm thử](05-kiem-thu.md) · [Thiết kế hệ thống](03-thiet-ke.md)
 
 ## 1. Mô hình hệ thống demo
 
-![H?nh 05.1. Mô hình cài đặt bản demo](figures/05-mo-hinh-demo.svg)
+![Hình 05.1. Mô hình cài đặt bản demo](figures/05-mo-hinh-demo.svg)
 
-*H?nh 05.1. Mô hình cài đặt bản demo*
+*Hình 05.1. Mô hình cài đặt bản demo với SQLite*
 
 <details>
-<summary>M? Mermaid</summary>
+<summary>Mã Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
 
 </details>
 
-Bản demo chạy trên cùng máy với trình duyệt. `run.py` tải cấu hình, khởi tạo schema và seed dữ liệu khi DB trống. Route ứng dụng phục vụ giao diện tĩnh và API. Đường chạy đã kiểm chứng dùng SQLite.
+Bản demo chạy trên cùng máy với trình duyệt qua `127.0.0.1`, dùng cấu hình `dev` và dữ liệu giả lập. `run.py` tải cấu hình, khởi tạo schema và nạp dữ liệu mẫu khi DB trống. Có thể chạy nhanh với SQLite hoặc chọn MySQL cục bộ theo §3.3. Profile HTTPS/MySQL TLS dùng cho lượt kiểm cấu hình bảo vệ kết nối. [Cấu hình staging cục bộ](../../bluemoon-web/deploy/README.md)
 
 ## 2. Chuẩn bị hạ tầng và mã nguồn
 
@@ -44,12 +44,13 @@ Kiểm tra phiên bản bằng `py -3 --version` hoặc `python --version`. Gi�
 
 ### 3.1 Windows CMD
 
-Chạy từ gốc gói bàn giao. Nếu đã mở CMD trong `bluemoon-web`, bắt đầu từ dòng thứ hai.
+Chạy từ thư mục mới của gói bàn giao, với cấu hình dành cho demo cục bộ. Nếu đã mở CMD trong `bluemoon-web`, bắt đầu từ dòng thứ hai.
 
 ```bat
 cd bluemoon-web
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+set "BLUEMOON_APP_PROFILE=dev"
 set "BLUEMOON_DB_BACKEND=sqlite"
 set "BLUEMOON_HOST=127.0.0.1"
 set "BLUEMOON_PORT=8000"
@@ -75,6 +76,7 @@ Khi có `"status":"ok"`, mở địa chỉ `http://127.0.0.1:8000/` trong Chrome
 cd bluemoon-web
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+export BLUEMOON_APP_PROFILE=dev
 export BLUEMOON_DB_BACKEND=sqlite
 export BLUEMOON_DB_PATH="$PWD/data/bluemoon_demo_20.db"
 export BLUEMOON_HOST=127.0.0.1
@@ -110,7 +112,7 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 | Bước | Thao tác | Kết quả cần quan sát |
 | --- | --- | --- |
 | 1 | Chọn Đăng ký tài khoản, gửi một tên mới. Đăng nhập BQT và mở Quản lý tài khoản để duyệt | Hồ sơ chờ chuyển sang hoạt động sau khi duyệt |
-| 2 | Với BQT/thủ quỹ, mở Quản lý Thu phí → Lập kỳ. Chọn kỳ chưa phát hành và xem trước | Danh sách hộ, diện tích, đơn giá và số tiền. Có thể xác nhận phát hành khi còn hóa đơn mới |
+| 2 | BQT tạo khoản thu bắt buộc trong Danh mục phí. Thủ quỹ mở Quản lý Thu phí → Lập kỳ, chọn đúng khoản vừa tạo và kỳ chưa phát hành, xem trước rồi phát hành | Danh sách hộ, diện tích, đơn giá và số tiền. Với H1201 và giá 7.000 đ/m², hóa đơn E2E-01 là 598.500 đ |
 | 3 | Mở Thu phí nhanh. Chọn hộ, chọn khoản, xác nhận tiền mặt | Hóa đơn cập nhật và biên lai xuất hiện |
 | 4 | Mở Thống kê và Báo cáo. Chọn bộ lọc kỳ hoặc khoảng và xuất CSV | Kết quả lọc và tệp tải xuống. Rà tổng quỹ theo TC-20 trước khi xác nhận số liệu |
 | 5 | Đăng nhập cư dân để xem khoản phải thu của hộ. Mở hộ khẩu/nhân khẩu hoặc gửi yêu cầu | Dữ liệu và quyền khớp vai trò, yêu cầu mới xuất hiện cho BQT |
@@ -128,7 +130,7 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 | Thiếu Starlette/Uvicorn | Cài `requirements.txt` trong cùng môi trường ảo được dùng để chạy |
 | Cổng 8000 đang bận | Chọn cổng khác bằng `BLUEMOON_PORT`, sau đó cập nhật địa chỉ trình duyệt và lệnh health check |
 | Tài khoản mẫu đã đổi hoặc DB có dữ liệu cũ | Khởi tạo bản demo bằng đường dẫn DB mới và giữ bản cũ để đối chiếu |
-| Phần MySQL chưa chạy đủ luồng | Dùng SQLite để chạy demo Web ở mốc này. Môi trường MySQL được kiểm chứng riêng theo TC-27 |
+| MySQL cục bộ chưa sẵn sàng | Dùng SQLite theo §3.1 hoặc §3.2 để chạy demo với bộ dữ liệu mới. Ghi cấu hình thực tế trong kết quả kiểm thử |
 
 ### 5.1 Tạo và xác minh gói sao lưu MySQL
 

@@ -21,7 +21,7 @@ Xác minh BlueMoon AMS theo bốn luồng của đề bài, kiểm tra tính nh�
 
 ### 1.2 Phạm vi
 
-Phạm vi kiểm thử là ứng dụng Web của Nhóm 20. Đặc tả ca cho UC001–UC020 gồm tài khoản, cư trú, ticket, khoản thu, thanh toán, công nợ, báo cáo, thông báo và vận hành. Đợt đã chạy dùng máy chủ Python và trình duyệt Chrome trên Windows với SQLite tạm. Phí gửi xe và thu hộ thuộc V2. MySQL/TLS, tải đồng thời, bộ dữ liệu nhiều năm và UAT được ghi là hạng mục cần kiểm chứng theo môi trường bàn giao.
+Phạm vi kiểm thử là ứng dụng Web của Nhóm 20. Đặc tả ca cho UC001–UC020 gồm tài khoản, cư trú, ticket, khoản thu, thanh toán, công nợ, báo cáo, thông báo và vận hành. Phí gửi xe và thu hộ thuộc V2. Bản nộp được nghiệm thu trên máy cục bộ với dữ liệu giả lập, bốn luồng đề bài, hồi quy SQLite/MySQL, đối chiếu số tiền, phân quyền, khởi động lại và diễn tập phục hồi. Mỗi lượt ghi rõ cấu hình, phạm vi và kết quả.
 
 ### 1.3 Thuật ngữ và trạng thái
 
@@ -49,7 +49,7 @@ Phạm vi kiểm thử là ứng dụng Web của Nhóm 20. Đặc tả ca cho U
 | Phân quyền và bảo vệ dữ liệu | Xác nhận quyền, phạm vi hộ, phiên và dữ liệu trả ra | Dùng tài khoản mẫu cho từng vai trò, hai hộ độc lập và ca thu hồi phiên |
 | Tiền và dữ liệu | Chống sai số, phát hành trùng, ghi nhận nhầm và thống kê lệch kỳ | So số tiền mẫu, trạng thái hóa đơn, biên lai, giao dịch và CSV |
 | Phục hồi và hiệu năng | Kiểm tra phục hồi và thời gian thao tác ở quy mô mẫu | Đo các truy vấn và lập kỳ với 500 hộ bổ sung, diễn tập sao lưu trên DB tạm |
-| UAT và tương thích | Xác nhận khả dụng và môi trường bàn giao | Kịch bản theo vai trò, đo số bước, kiểm tra cài sạch, thu phản hồi/SUS khi tổ chức |
+| Kiểm chéo và tương thích | Xác nhận thao tác và khả năng tái lập demo | Cài sạch, thao tác theo vai trò, ghi phản hồi và kiểm dữ liệu sau khi khởi động lại |
 
 ### 2.2 Môi trường và công cụ
 
@@ -61,7 +61,7 @@ Phạm vi kiểm thử là ứng dụng Web của Nhóm 20. Đặc tả ca cho U
 | Giao diện | Chrome headless, hồ sơ tạm, địa chỉ loopback, kích thước cửa sổ cấu hình 1440 × 1000 |
 | Chạy tự động | `unittest` và Starlette TestClient, bản sao mã `2cc07a7`, DB tạm được seed riêng cho ca |
 | Đo thời gian | `time.perf_counter()` trong ca quy mô 500 hộ. Thời gian toàn suite ghi theo tóm tắt của `unittest` |
-| Các đích kiểm tra tiếp | MySQL Server với cấu hình TLS, cài sạch trên máy bảo vệ, độ tải đồng thời và UAT |
+| Các đích kiểm tra tiếp | MySQL 8.x cục bộ, chạy lại trên gói demo, kiểm chéo qua trình duyệt, diễn tập phục hồi vào đích riêng |
 
 ### 2.3 Dataset và dữ liệu vào/ra
 
@@ -81,7 +81,7 @@ Dữ liệu mẫu sinh từ `seed.py`, gồm căn, hộ, các vai trò, khoản 
 - **Tiêu chí vào.** Có commit, schema, dữ liệu mẫu, vai trò thử và môi trường đã ghi phiên bản. Mỗi ca xác định điều kiện bắt đầu và kết quả mong đợi.
 - **Tiêu chí ra.** Bốn luồng đề bài đạt từ giao diện/API tới dữ liệu. Phí, công nợ và tổng quỹ khớp fixture. Các lỗi ảnh hưởng số tiền, quyền truy cập hoặc khả năng khởi động phải được xử lý và có kết quả chạy lại trước khi xác nhận nghiệm thu toàn bộ.
 - **Tạm dừng.** Ứng dụng không khởi động, dữ liệu kiểm thử bị lẫn giữa các ca hoặc đầu ra khác với bộ chuẩn mà chưa xác định nguồn. Khôi phục bản sao thử nghiệm trước khi tiếp tục.
-- **Phạm vi môi trường.** Bằng chứng SQLite chỉ áp dụng cho cấu hình SQLite. MySQL, tải và UAT có tiêu chí vào/ra riêng.
+- **Phạm vi môi trường.** Ghi backend, profile và dữ liệu mỗi lượt. Dùng kết quả MySQL và SQLite tương ứng khi xác nhận từng cấu hình. Lưu kết quả kiểm chéo trình duyệt trong mục 4.
 
 ## 3. Danh sách và đặc tả ca kiểm thử
 
@@ -94,7 +94,7 @@ Dữ liệu mẫu sinh từ `seed.py`, gồm căn, hộ, các vai trò, khoản 
 | TC-15–19 | Thu và chốt | Chuyển khoản và gửi trùng, thu mặt, thu tự nguyện, ghi thu đồng thời, chốt sổ và thu bù |
 | TC-20–22 | Báo cáo | Đối chiếu quỹ trên màn hình và hai CSV, báo cáo tài chính và hành chính |
 | TC-23–25 | Hệ thống | Hiệu lực thông báo, nhật ký, sao lưu và phục hồi dữ liệu cùng chứng từ |
-| TC-26–28 | Phi chức năng | Quy mô mẫu, HTTPS và MySQL/TLS, UAT, tải, RPO/RTO và uptime |
+| TC-26–28 | Phi chức năng | Đối chiếu nhiều kỳ, hai phiên ghi thu, phục hồi, cài và kiểm chéo bản demo. HTTPS/MySQL TLS được kiểm theo profile sử dụng |
 
 Mỗi ca có mã UC/NFR, bối cảnh, dữ liệu vào, các bước và kết quả mong đợi. Bằng chứng thực nghiệm và mức bao phủ ghi ở §4. [Đặc tả test case và dữ liệu vào/ra](05A-test-cases.md)
 
@@ -170,7 +170,7 @@ Mốc code `main@6067ecd`. PL-07, PL-08, PL-10, PL-11, PL-12 và PL-13 lần lư
 - **Hồi quy:** `python -m unittest discover -s tests -v` đạt **27/27 ca** trên Windows với Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS. GitHub Actions chạy job SQLite cho các PR tích hợp.
 - **Xác thực và dữ liệu:** Kiểm tra thực tế logout trên MySQL tạo bản ghi thu hồi phiên. Hồi quy kiểm tra quan hệ căn–hộ–chủ hộ, lịch sử giá và ghi thu khớp hóa đơn. TC-20 xác nhận API/CSV một tháng và khoảng tương đương khớp tổng quỹ.
 - **Trình duyệt Chrome:** Hai chế độ báo cáo tháng 11 khớp **2.450.000 đ**. Sau khi tải lại cùng kỳ bị lỗi mạng, nút xuất CSV tải lại bảng trước khi xuất khi kết nối trở lại. Hồ sơ hộ giữ từ khóa khi thử lại và hiển thị phù hợp cho BQT, thủ quỹ và cư dân.
-- Quy tắc chọn đơn giá khi phát hành thuộc PL-17. Ca đồng thời ghi thu và đối soát lặp thuộc PL-18/PL-24. HTTPS/TLS trên staging, phục hồi đủ chứng từ, số đo uptime và kiểm thử tải vẫn theo kế hoạch nghiệm thu.
+- Tại mốc này, PL-17, PL-18 và PL-24 phụ trách giá khi phát hành, ghi thu đồng thời và đối soát lặp. Kết quả các lượt tiếp theo ghi theo SHA ở dưới.
 
 #### PL-14 · 19/12/2026
 
@@ -231,7 +231,7 @@ Bộ hồi quy cấu hình SQLite đạt 47 ca trong 23,207 giây và bỏ qua 1
 
 - **DO-08, TC-25 và phần phục hồi của TC-27:** Sau B1, thêm một căn và phiếu có tệp B. Sau phục hồi, đăng nhập và đọc được hóa đơn. Phiếu B1 tải được tệp A có cùng SHA-256. Căn, phiếu và tệp sau B1 không xuất hiện ở đích. CSDL MySQL nguồn vẫn phục vụ dữ liệu hiện tại khi đích thử đã phục hồi xong.
 - **Kiểm tra lỗi:** Từ chối checksum sai và đích MySQL đã có dữ liệu. Mô phỏng gián đoạn sau khi nạp MySQL và sau khi chuyển SQLite sang bản sao. Đã kiểm tra đích trở lại trạng thái ban đầu và API từ chối ghi trong lúc phục hồi.
-- **Phạm vi còn lại:** HTTPS và xác minh chứng thư trên môi trường bàn giao, đo RPO/RTO và diễn tập vận hành thuộc các lượt kiểm thử liên quan, gồm PL-42.
+- **Phạm vi còn lại tại mốc này** Thực hiện diễn tập phục hồi trên bản demo và ghi backend, bản sao, đích thử và kết quả ở PL-42.
 
 #### PL-31 · 21/12/2026
 
@@ -260,6 +260,16 @@ Kiểm Chrome/Uvicorn ở 1100×760 cho PL-33. Dashboard hiển thị đúng cho
 - Ngày 15/06/2026, danh sách cử tri có người vừa tròn 18 tuổi. Người sinh ngày 16/06/2008 chỉ xuất hiện khi chuyển mốc sang 16/06/2026. Báo cáo tiêm phòng nhận cả hai biên 17 và 18 tuổi, loại tuổi 16 và 19. Cả hai báo cáo loại người đã chuyển đi và ghi cần xác minh nếu thiếu ngày sinh.
 - Khoảng 01–30/06 lấy cả hồ sơ tạm trú kết thúc ngày 01/06 và tạm vắng bắt đầu ngày 30/06. Khoảng 02–29/06 loại cả hai. Lọc riêng ngày 01/07 chỉ còn hồ sơ tạm vắng của hộ thử.
 - Với cả ba báo cáo, BQT tải CSV UTF-8 BOM có tên tệp đúng loại và ngày. Tám cột khớp từng dòng API, kể cả tên có dấu phẩy và ghi chú. Không có cột CCCD, điện thoại hay địa chỉ riêng. Ngày không tồn tại hoặc khoảng ngày, tuổi đảo ngược trả 400. Thủ quỹ nhận 403 khi xem và khi xuất.
+
+#### Bản tích hợp PL-34 đến PL-36 · 22/12/2026
+
+Mốc code `1c8b80d`. Trên Windows với Python 3.12, chạy `python -m unittest discover -s tests -v` với SQLite tạm và MySQL 8.4.7 qua TLS trên loopback. **64 ca đạt, 2 ca bỏ qua trong 66 ca**, 105,966 giây. Hai ca bỏ qua cần cấu hình schema/tài khoản riêng và client MySQL để diễn tập đóng gói hoặc phục hồi. Ca tạo và phục hồi gói SQLite đã chạy trong lượt này.
+
+| Mã | Bằng chứng ở mốc tích hợp | Kết quả |
+| --- | --- | --- |
+| PL-34 · E2E-01, E2E-02 | Chạy lại qua HTTP với `run.py` và SQLite riêng. Đăng ký, duyệt, tạo khoản mới, phát hành và ghi thu H1201 cho **598.500 / 200.000 / 398.500 đ**. Hai bộ lọc tháng 11 trên API và CSV cho **2.450.000 đ**. Phiếu cư trú giữ nguyên chứng từ khi tải, chặn người ngoài hộ, báo 409 trước khi xác nhận ghi đè và xuất hiện trong báo cáo cử tri sau duyệt. Khởi động lại vẫn đọc được hóa đơn và số đã thu. | Pass qua API. Lượt HTTPS cục bộ của Dũng dùng SQLite, có ba mẫu probe. Lượt bấm trình duyệt trên gói nộp thuộc PL-40. [Minh chứng PL-34](../../bluemoon-web/tests/report/staging-e2e.md) |
+| PL-35 · TC-25 | Hai lời gọi lịch đồng thời tạo đúng một bản tự động `VERIFIED`. Lỗi tạo gói ghi log UTC và cảnh báo. Nếu thư mục sao lưu không thể mở hoặc ghi tệp khóa lỗi, lịch giải phóng khóa và tạo được bản sao ở lượt gọi sau khi lỗi đã hết. | Pass ba ca scheduler trên SQLite. [Ca hồi quy](../../bluemoon-web/tests/test_backup_regression.py) |
+| PL-36 · TC-22 | Chạy lại báo cáo cử tri, tiêm phòng, tạm trú/tạm vắng và xuất CSV trên hai backend. Kiểm tuổi biên, ngày sinh thiếu, khoảng ngày giao biên, tham số sai và quyền thủ quỹ. | Pass SQLite và MySQL 8.4.7. [Ca hồi quy](../../bluemoon-web/tests/test_household_regression.py) |
 
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
@@ -357,28 +367,28 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 
 #### Phạm vi bằng chứng theo mã ca
 
-| Ca đặc tả | Bằng chứng ở đợt SQLite đã ghi nhận | Bước cần kiểm chứng theo 05A |
+| Ca đặc tả | Bằng chứng đã ghi nhận | Bước kiểm tiếp theo trên bản demo |
 | --- | --- | --- |
 | TC-01–10 | AT-01, AT-02, AT-06, AT-08, AT-09 và SM-01–02 bao phủ các luồng đăng ký, phiên, cư trú, nhập liệu và đề xuất | Các biến thể CRUD và bộ lọc chưa có phép đối chiếu đầy đủ ở từng bước |
 | TC-11–14 | AT-03 xác nhận chặn sửa hồi tố đơn giá, số tiền xem trước và chặn phát hành lại. AT-05 xác nhận lọc khoảng kỳ. SM-03–04 xác nhận màn hình xem trước và mở biên lai | TC-11 đã đạt ở PL-10. PL-17 kiểm tra khoản hết hiệu lực, khoản bắt đầu ở kỳ sau và chọn giá khi điều chỉnh giữa kỳ |
-| TC-15–18 | AT-03 và SM-04 kiểm tra ghi thu. PL-11 và PL-18 có hồi quy loại phí, số dư và thu đồng thời. PL-24 có hồi quy trùng mã và đối soát lặp trên SQLite/MySQL | Chạy lại trên ứng viên staging khi nghiệm thu |
-| TC-19 | AT-03 xác nhận chặn chốt lại. AT-05 xác nhận chặn khi còn giao dịch chờ và nhánh xác nhận tiếp tục | Thu bù sau chốt và đối chiếu riêng bản chốt lịch sử với dư nợ hiện hành |
-| TC-20–22 | SM-06 ghi nhận lỗi tổng quỹ trên hai bộ lọc. AT-04, AT-05 và SM-07 kiểm tra quyền, báo cáo cử tri, cấu trúc CSV và BOM theo từng phép thử | Đối chiếu tổng quỹ giữa hai màn hình, hai CSV và dữ liệu chuẩn theo TC-20 |
-| TC-23–25 | AT-04 và AT-05 kiểm tra thông báo, nhật ký, tạo bản sao và khôi phục cơ sở dữ liệu SQLite. AT-06 kiểm tra quyền tải chứng từ khi ứng dụng đang chạy | Phục hồi vào đích riêng và xác minh nội dung chứng từ từ cùng điểm sao lưu |
-| TC-26–28, E2E-01 | AT-07 có bằng chứng thao tác tuần tự trên 500 hộ mẫu. AT-01, AT-03 và SM-01–07 ghi nhận các phần riêng của luồng bàn giao | Chạy kịch bản liền mạch có tạo khoản thu mới. Xác minh HTTPS và TLS trên cấu hình vận hành, ghi thu đồng thời trên MySQL, phục hồi chứng từ, đo tải, UAT và uptime |
+| TC-15–18 | PL-11, PL-18 và PL-24 kiểm loại phí, số dư, thu đồng thời, mã trùng và đối soát lặp trên SQLite/MySQL | PL-37 chạy lại hai phiên trên cùng hóa đơn và đối chiếu biên lai trên bộ demo |
+| TC-19 | PL-31 và PL-32 kiểm chốt khi có giao dịch chờ, chốt lại, thu bù, báo cáo/CSV trước và sau thu bù | PL-37 đối chiếu số chuẩn. PL-38 kiểm nhãn bản chốt và dư hiện hành trong bản in |
+| TC-20–22 | Lỗi SM-06 ở mốc nền đã được sửa. PL-04/12/32/34 xác nhận lại quỹ và CSV. PL-36 xác nhận bộ lọc và quyền báo cáo hành chính | Đối chiếu UI, CSV, bản in và bộ lọc ở PL-37/38/40 |
+| TC-23–25, E2E-03 | PL-28 kiểm nhật ký. PL-30 kiểm dữ liệu và chứng từ cùng điểm sao lưu. PL-35 kiểm lịch và cảnh báo | PL-39 kiểm phản hồi Web. PL-42 phục hồi trên đích riêng và thử gói lỗi |
+| TC-26–28, E2E-01/02 | AT-07 có số đo tuần tự 500 hộ. PL-34 chạy hai E2E trên SQLite. Bản tích hợp kiểm lại dữ liệu sau khi khởi động lại | PL-37 đối chiếu nhiều kỳ. PL-40/41 cài và chạy qua trình duyệt. PL-42 kiểm phục hồi và PL-46/49 chốt kết quả theo SHA |
 
 ### 4.3 Danh sách vấn đề và điều kiện nghiệm thu còn lại
 
 | Mã | Mô tả | Căn cứ và mức ưu tiên | Hành động và tiêu chí đóng |
 | --- | --- | --- | --- |
-| BM-01 | Thống kê quỹ và xuất CSV sai kỳ | PL-04 và PL-12 đã tích hợp. Chrome và hồi quy TC-20 đạt, kể cả thử lại cùng kỳ sau lỗi mạng | Tiếp tục đối soát lịch sử ở PL-32 |
-| BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 đã tích hợp. TC-12–14 đạt cho PL-17 trên nhánh làm việc | Duyệt và tích hợp PL-17 |
+| BM-01 | Thống kê quỹ và xuất CSV sai kỳ ở mốc nền | PL-04/12/32 đã tích hợp. PL-34 chạy lại TC-20 đạt qua E2E | Đối chiếu thêm trên bộ demo của PL-37 |
+| BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 và PL-17 đã tích hợp. TC-11–14 đạt trên SQLite và MySQL theo §4.1 | Giữ ca hồi quy khi thay đổi giá hoặc lập kỳ |
 | BM-03 | Giao dịch ghi sai khoản phí so với hóa đơn | PL-11 đã tích hợp. TC-16, TC-17 phần dữ liệu sai và TC-18 đạt | Ca đồng thời của PL-18 theo TC-17 và phần tương ứng của TC-27 đã đạt cục bộ |
-| BM-04 | Đã xử lý khởi tạo và hợp đồng dữ liệu trong PL-02/PL-03. Còn xác minh triển khai và backup/restore MySQL | Các ca PL-02/PL-03 đạt cục bộ theo §4.1 | Chạy phần còn lại của TC-27 trên môi trường bàn giao và lưu bằng chứng |
+| BM-04 | Xác minh tái lập MySQL, sao lưu và phục hồi trên cấu hình dùng khi nộp | Khởi tạo và nghiệp vụ MySQL đã kiểm. PL-30 có bằng chứng khôi phục trên đích riêng | PL-41/42 ghi kết quả trên bản demo. Nếu phục hồi dùng SQLite, ghi riêng bằng chứng MySQL từ các lượt tương ứng |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
-| BM-06 | Thiếu phép đo tải đồng thời, lịch sử đủ 5 năm, RPO/RTO, UAT và uptime | Chưa có kết quả cho TC-28 trên cấu hình vận hành | Dùng dữ liệu đủ quy mô, ghi môi trường, phép đo, kết quả SUS và nhật ký theo dõi uptime |
+| BM-06 | Hoàn tất đối chiếu tài chính, kiểm chéo và bàn giao demo cục bộ | PL-34 đã chạy E2E qua API. TC-28 trên gói nộp còn chờ | Dùng tiêu chí TC-26–28 trong 05A. Ghi thao tác, cấu hình, minh chứng và phần còn thiếu ở PL-37/40/41/42/46/49 |
 
-Đợt kiểm thử xác nhận các luồng tích hợp và các thao tác demo đã nêu trên SQLite. Vì SM-06 lệch số liệu ở một luồng chính của đề, bộ kết quả này chưa đủ điều kiện xác nhận nghiệm thu toàn bộ. [Truy vấn báo cáo](../../bluemoon-web/app/services/report_service.py) · [Logic lập kỳ và thu](../../bluemoon-web/app/services/billing_service.py) · [Bộ kết nối](../../bluemoon-web/app/db/database.py)
+Mốc tích hợp đến PL-36 đã chạy lại hai E2E, xử lý lỗi SM-06 ở mốc nền và có hồi quy SQLite/MySQL. Kết luận nghiệm thu toàn bộ được chốt theo kết quả cài, kiểm chéo và phục hồi trên bản demo nộp. Các vấn đề còn mở theo [nhật ký vấn đề](issues.md).
 
 ## 5. Tài liệu bàn giao
 

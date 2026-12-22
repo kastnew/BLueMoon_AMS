@@ -1,10 +1,10 @@
 # Báo cáo chạy E2E trên hồ sơ Staging (`PL-34`)
 
-**Dự án:** Hệ thống quản lý và thu phí chung cư BlueMoon (`BlueMoon AMS Web v1.0`)  
-**Học phần:** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ:** 20261 · **Nhóm:** 20  
-**Mã công việc:** `PL-34` · **Người phụ trách:** Lê Quang Dũng (`Dunghust-IT`) · **Review chính:** Nguyễn Lê Nam  
-**Nhánh làm việc:** `work/dung/qa-staging` · **SHA nền đối chiếu:** `main@8f18bea`  
-**Ngày chạy:** `22/12/2026` (giờ UTC trong probe: `2026-12-21T17:43:46Z–17:43:47Z`)  
+**Dự án:** Hệ thống quản lý và thu phí chung cư BlueMoon (`BlueMoon AMS Web v1.0`)<br>
+**Học phần:** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ:** 20261 · **Nhóm:** 20<br>
+**Mã công việc:** `PL-34` · **Người phụ trách:** Lê Quang Dũng (`Dunghust-IT`) · **Review chính:** Nguyễn Lê Nam<br>
+**Nhánh làm việc:** `work/dung/qa-staging` · **SHA nền đối chiếu:** `main@8f18bea`<br>
+**Ngày chạy:** `22/12/2026` (giờ UTC trong probe: `2026-12-21T17:43:46Z–17:43:47Z`)<br>
 **Đối chiếu:** `E2E-01`, `E2E-02`, `TC-20`, `TC-27` · **Tham chiếu:** `05A-test-cases.md`, `05-kiem-thu.md`, `tests/fixtures/acceptance-data.md`
 
 ---
@@ -67,4 +67,4 @@ Tổng kết: 3/3 mẫu đạt (100.00%).
 
 1. **Chứng thư tạm thiếu `Authority Key Identifier` (lỗi script test tạm, không phải lỗi sản phẩm):** Python/OpenSSL trên môi trường này từ chối chứng thư CA/server tạm ở lượt thử đầu khi thiếu `SKI`/`AKI` và `KeyUsage`. Sau khi sinh chứng thư đúng chuẩn RFC 5280, bắt tay HTTPS xác minh CA đạt bình thường.
 2. **Lưu ý vận hành/theo dõi:** Phản hồi `POST /api/billing/issue` trả trường số lượng hóa đơn tạo mới với tên khác `created_count` (trong JSON tóm tắt trả `issued_count: null`, không ảnh hưởng kết quả phát hành đủ 15 hóa đơn `2026-12` đã đối chiếu trực tiếp qua `/api/reports/financial`).
-3. **Môi trường MySQL/TLS bàn giao thực tế và UI trình duyệt:** Cần chạy lặp lại bước HTTPS `mkcert` + MySQL 8.x `require_secure_transport=ON` + thao tác bấm trực tiếp trên trình duyệt Chrome khi triển khai bản demo chính thức cho `TC-27`/`TC-28`.
+3. **Phạm vi các lượt tiếp theo:** PL-40 kiểm chéo bằng thao tác trực tiếp trên trình duyệt. TC-27 ghi riêng bằng chứng MySQL và HTTPS/TLS theo cấu hình đã chạy. [Bản tích hợp PL-34 đến PL-36](../../../plan_and_report/report/05-kiem-thu.md#bản-tích-hợp-pl-34-đến-pl-36--22122026)
