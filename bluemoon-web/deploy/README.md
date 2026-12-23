@@ -78,3 +78,13 @@ docker compose -f deploy/compose.yaml up -d
 2. **Quay về trạng thái đã kiểm / dữ liệu mẫu sạch:**
    - Với SQLite demo: dừng server, khôi phục cặp `.db` + `.db.attachments.zip` từ thư mục backup (hoặc xóa file `.db` thử để `run.py` seed lại dữ liệu mẫu mới).
    - Với MySQL: dùng bản sao lưu `.mysql.zip` đã xác minh theo hướng dẫn `05B §5.2` hoặc `git checkout <SHA>` nếu cần quay về mã nguồn ứng viên trước đó.
+
+---
+
+## 7. Cấu hình & dữ liệu giả lập cho demo cục bộ (`PL-45`)
+
+- **Ràng buộc mặc định:** `BLUEMOON_HOST=127.0.0.1` (chỉ lắng nghe loopback cục bộ), dùng dữ liệu giả lập khởi tạo một lần khi DB trống (`admin_bqt`, `thuquy`, `cudan1201`, `cudan1202`, mật khẩu `BlueMoon@2026`).
+- **Chọn hồ sơ (`BLUEMOON_APP_PROFILE`):**
+  - `dev` (mặc định trong `.env.example`): chạy nhanh với `BLUEMOON_DB_BACKEND=sqlite` (`data/bluemoon_demo_20.db`) qua HTTP `http://127.0.0.1:8000`.
+  - `staging`: bắt buộc `BLUEMOON_DB_BACKEND=mysql` + `BLUEMOON_MYSQL_SSL=1` + `BLUEMOON_MYSQL_SSL_CA` và HTTPS (`mkcert` trên `127.0.0.1:8443`).
+- **Giữ dữ liệu qua các lần khởi động lại:** Giữ nguyên `BLUEMOON_DB_PATH` (hoặc schema MySQL), `BLUEMOON_UPLOAD_DIR`, `BLUEMOON_BACKUP_DIR` và `BLUEMOON_SECRET_KEY` trong `.env`.
