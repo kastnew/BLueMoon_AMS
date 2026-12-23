@@ -292,6 +292,14 @@ Mốc code `main@c390cee` (nhánh `work/dung/qa-staging`). Toàn bộ hạng m�
 - **TC-28 (`NFR-06`) — E2E-01, Probe & khởi động lại (`http://127.0.0.1:59990`, SQLite cô lập):** `E2E-01` đạt (`H1201`: `598.500 / 200.000 / 398.500 đ`, biên lai `BL-1662E613`, CSV quỹ tháng 11 **`2.450.000 đ`**). Dừng và khởi động lại `run.py` với cùng DB giữ nguyên đúng `invoice_id=187`, `payment_id=180`, `receipt_code=BL-1662E613` và số dư `398.500 đ`. `availability_probe.py` đạt **3/3 mẫu (100%)**.
 - **Phần còn chờ trước khi đóng `PL-40`:** Cần một thành viên khác chạy kiểm chéo `E2E-01` trực tiếp trên trình duyệt cho cả 3 vai trò (`ADMIN_BQT`, `THU_QUY`, `CU_DAN`) trên `main@c390cee` và điền mục 3 trong `nonfunctional.md`.
 
+#### PL-43 · 23/12/2026
+
+Đối chiếu SDD 1.1 trên nhánh `work/nam/docs-finance-design`, nền `main@7967afa`, với `schema.sql`, `schema_mysql.sql`, API, Service, DAO và các ca tài chính. Bảng đặc tả có đủ 16 bảng của schema SQLite, gồm khóa ghép `fee_category_prices`. Đã rà hợp đồng lịch giá/chốt kỳ, phạm vi giao dịch, chuẩn hóa mã tham chiếu, backfill và cách báo cáo số chốt cùng dư hiện hành.
+
+Render và kiểm trực quan ba SVG từ đúng khối Mermaid trong SDD gồm ERD nghiệp vụ, mô hình lớp và trình tự lập kỳ/thu. Kiểm XML, đường dẫn hình và liên kết tài liệu đạt. Các phần yêu cầu và thiết kế được giữ riêng với kết quả thực thi.
+
+Trên Windows với Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS cục bộ, chạy `python -m unittest discover -s tests -p test_billing_regression.py -v` với các schema thử riêng. **16/16 ca đạt**, 24,336 giây, gồm giá theo kỳ, backfill lặp lại, phục hồi bản SQLite trước lịch sử giá, rollback, ghi thu đồng thời, đối soát lặp và chốt kỳ. Chạy riêng `test_finance_reports.py` trên SQLite, **2/2 ca đạt**, 0,984 giây, gồm số liệu hai kỳ và CSV. Các lượt này xác minh thiết kế tài chính, còn diễn tập phục hồi MySQL của PL-42 nằm trên nhánh riêng theo minh chứng tương ứng.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
