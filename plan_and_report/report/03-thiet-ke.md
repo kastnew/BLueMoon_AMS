@@ -3,7 +3,7 @@
 **Đại học Bách khoa Hà Nội · Viện Công nghệ thông tin và Truyền thông**  
 **Học phần** IT3180 – Nhập môn Công nghệ phần mềm · **Học kỳ** 20261 · **Nhóm** 20  
 **Đề tài** Xây dựng phần mềm quản lý và thu phí ở chung cư BlueMoon  
-**Phiên bản SDD** 1.1 · **Phạm vi thiết kế** BlueMoon AMS Web v1.0
+**Phiên bản SDD** 1.2 · **Phạm vi thiết kế** BlueMoon AMS Web v1.0
 
 ## Mục lục
 
@@ -131,6 +131,8 @@ API xác thực phiên đối với yêu cầu cần đăng nhập và chuyển 
 
 #### 3.1.1 Biểu đồ thực thể liên kết
 
+Lược đồ bàn giao có **16 bảng ứng dụng, 128 cột và 19 khóa ngoại** trên cả [SQLite](../../bluemoon-web/app/db/schema.sql) và [MySQL](../../bluemoon-web/app/db/schema_mysql.sql). Hình 03.3 có 10 bảng và 11 quan hệ. Hình 03.4 có 8 bảng và 8 quan hệ. Hai hình cùng dùng `households` và `users`. Bảng nội bộ `sqlite_sequence` do SQLite quản lý nằm ngoài ERD.
+
 **Căn hộ, cư trú và tài chính**
 
 ![Hình 03.3. ERD căn hộ, cư trú và tài chính](figures/03-erd-nghiep-vu.svg)
@@ -212,11 +214,22 @@ erDiagram
 
 </details>
 
-`head_resident_id` tham chiếu một nhân khẩu thuộc chính hộ đó. Service xác minh quan hệ này khi gán chủ hộ. `revoked_sessions` lưu mã phiên đã thu hồi với khóa `jti`. Bảng thông báo chọn đối tượng nhận qua `target_group` và có thể tham chiếu hóa đơn, giao dịch hoặc phiếu qua `related_entity_id`.
+Trong 19 khóa ngoại, 12 cột bắt buộc có giá trị. Bảy cột cho phép `NULL` là `users.household_id`, `tickets.handler_id`, `payments.invoice_id`, `payments.collector_id`, `notifications.publisher_id`, `audit_logs.user_id` và `backups.created_by`. Hai đường từ `users` đến `tickets` lần lượt biểu diễn người gửi bắt buộc và người xử lý có thể chưa được gán.
+
+Hai liên kết do ứng dụng quản lý nằm ngoài số khóa ngoại trên. Service kiểm tra `households.head_resident_id` thuộc chính hộ đó. `notifications.related_entity_id` có thể trỏ tới hóa đơn, giao dịch hoặc phiếu tùy loại thông báo. `revoked_sessions` lưu mã phiên đã thu hồi độc lập với bảng tài khoản.
 
 #### 3.1.2 Đặc tả bảng
 
-Các bảng dùng khóa chính số nguyên `id`, trừ `revoked_sessions` dùng `jti` và `fee_category_prices` dùng khóa ghép `(fee_category_id, start_date)`. Trên MySQL, tiền lưu kiểu `DECIMAL(15,2)`, diện tích lưu kiểu `DECIMAL(10,2)`, ngày và thời điểm dùng `DATE` và `DATETIME`. Kỳ thu lưu dưới dạng `YYYY-MM`. Service dùng `Decimal` để tính tiền, API trao đổi các giá trị tiền dưới dạng chuỗi thập phân. Trong cấu hình SQLite cục bộ, DAO ánh xạ tiền và diện tích sang chuỗi thập phân chuẩn hóa và bật kiểm tra khóa ngoại.
+14 bảng có khóa chính `id` tự tăng. Hai khóa chính còn lại là `revoked_sessions.jti` và cặp `fee_category_prices(fee_category_id, start_date)`. [Lớp kết nối](../../bluemoon-web/app/db/database.py) bật kiểm tra khóa ngoại trên từng kết nối SQLite. Service tính tiền bằng `Decimal`. API trả tiền và diện tích dưới dạng chuỗi thập phân.
+
+| Nhóm cột | SQLite | MySQL |
+| --- | --- | --- |
+| Khóa số và cột tham chiếu tương ứng | `INTEGER` | `BIGINT` |
+| Mã phiên `jti` | `TEXT` | `VARCHAR(64)` |
+| Diện tích căn và diện tích trên hóa đơn | `TEXT` | `DECIMAL(10,2)` |
+| Đơn giá, tiền trên hóa đơn, khoản thu và tổng chốt kỳ | `TEXT` | `DECIMAL(15,2)` |
+| Kỳ thu, ngày, thời điểm | `TEXT` theo mẫu `YYYY-MM`, `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS` | `CHAR(7)`, `DATE`, `DATETIME` |
+| Đề xuất cập nhật `tickets.proposed_data` | `TEXT` | `LONGTEXT` |
 
 | Bảng | Cột và kiểu dữ liệu quan trọng | Ràng buộc và ý nghĩa |
 | --- | --- | --- |
@@ -254,6 +267,8 @@ Chỉ mục `uq_payments_active_reference` bảo vệ mã tham chiếu có giá 
 | Chốt sổ | Đọc hóa đơn, số giao dịch chờ và tổng trong cùng giao dịch nhất quán rồi lưu một bộ tổng cho kỳ. Ghi nhắc nợ và audit trong giao dịch đó. Thu bổ sung cập nhật hóa đơn. Báo cáo giữ riêng tổng đã chốt và số dư hiện hành |
 
 #### 3.1.4 Thiết kế nâng cấp dữ liệu tài chính
+
+Đường nâng cấp từ mốc 15 bảng `2cc07a7` bổ sung bảng thứ 16 là `fee_category_prices` và chỉ mục duy nhất trên mã chuyển khoản đang hoạt động. SQLite tạo chỉ mục trong tệp SQL. MySQL tạo chỉ mục trong `init_db()` sau khi thực thi DDL. Cả hai chạy bước điền giá trước khi xét nạp dữ liệu mẫu. Khi `seed_data=True` và `users` trống, hàm nạp mẫu tạo danh mục rồi điền các mốc giá tương ứng.
 
 Ứng dụng khởi tạo từ `schema.sql` hoặc `schema_mysql.sql` theo backend. Trước nâng cấp, người vận hành giữ bản sao CSDL, chứng từ và cấu hình dùng để đọc dữ liệu. Các bước bổ sung cấu trúc phải kiểm tra sự tồn tại để cho phép khởi động lại sau một lần nâng cấp gián đoạn.
 
