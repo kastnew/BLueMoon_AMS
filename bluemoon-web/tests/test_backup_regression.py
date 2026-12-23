@@ -1,4 +1,4 @@
-"""PL-23: kiểm thử gói sao lưu MySQL và luồng SQLite hiện có."""
+"""Sao lưu và diễn tập phục hồi trên MySQL và SQLite (PL-23/30/35/42)."""
 
 import base64
 import hashlib
@@ -11,8 +11,11 @@ import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
+from time import perf_counter
 from unittest.mock import patch
 
 from pymysql import OperationalError
@@ -22,6 +25,17 @@ from app.core.config import get_mysql_config
 from app.db.database import db_session, open_mysql_connection
 from app.main import app
 from app.services import backup_restore, mysql_backup, system_service
+
+
+@dataclass(frozen=True)
+class RestoreDrill:
+    backup: dict
+    before: dict
+    after: dict
+    invoice: dict
+    payment: dict
+    late_payment: dict
+    attachment_sha256: str
 
 
 class BackupRegressionTest(unittest.TestCase):
@@ -68,36 +82,88 @@ class BackupRegressionTest(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["ticket"]
 
-    def _take_backup(self, admin):
-        response = admin.post("/api/backups", json={"type": "MANUAL"})
-        self.assertEqual(response.status_code, 201, response.text)
-        return response.json()["backup"]
+    def _invoice(self, admin):
+        response = admin.get("/api/invoices", params={
+            "keyword": "H1201", "billing_month": "2026-11", "status": "PARTIAL",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["total"], 1)
+        return response.json()["items"][0]
 
-    def _write_after_b1(self, admin, maker):
+    def _collect(self, admin, invoice, amount):
+        response = admin.post("/api/payments/record", json={
+            "invoice_id": invoice["id"], "household_id": invoice["household_id"],
+            "fee_category_id": invoice["fee_category_id"], "amount": amount, "method": "CASH",
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["payment"]
+
+    def _prepare_drill(self, admin, maker, evidence) -> RestoreDrill:
+        before = self._write_ticket_attachment(maker, "PL42-before-B1", evidence)
+        document = admin.get(f"/api/tickets/{before['id']}/attachment")
+        self.assertEqual(document.status_code, 200)
+        self.assertEqual(document.content, evidence)
+        digest = hashlib.sha256(document.content).hexdigest()
+        payment = self._collect(admin, self._invoice(admin), "10000.00")
+        invoice = self._invoice(admin)
+        self.assertEqual(invoice["household_id"], before["household_id"])
+        self.assertEqual(invoice["paid_amount"], "210000.00")
+        backup = system_service.run_scheduled_backup_if_due(max_age_hours=0)
+        self.assertIsNotNone(backup)
+        self.assertEqual((backup["type"], backup["status"]), ("AUTO", "VERIFIED"))
+        verified = admin.post(f"/api/backups/{backup['id']}/verify")
+        self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertEqual(verified.json()["backup"]["status"], "VERIFIED")
+
         response = admin.post("/api/apartments", json={"apartment_number": "RESTORE-B1-LATE", "floor": 1, "area": "42"})
         self.assertEqual(response.status_code, 201, response.text)
-        return self._write_ticket_attachment(maker, "PL30-after-B1", b"%PDF-1.4\nAfter backup")
+        after = self._write_ticket_attachment(maker, "PL42-after-B1", b"%PDF-1.4\nAfter backup")
+        late_payment = self._collect(admin, invoice, "20000.00")
+        self.assertEqual(self._invoice(admin)["paid_amount"], "230000.00")
+        self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 200)
+        return RestoreDrill(backup, before, after, invoice, payment, late_payment, digest)
 
-    def _assert_at_b1(self, admin, before, after, evidence):
-        self.assertEqual(admin.get(f"/api/tickets/{before['id']}").status_code, 200)
+    def _assert_at_b1(self, admin, drill: RestoreDrill, package, started):
+        before, after = drill.before, drill.after
+        payment, late_payment = drill.payment, drill.late_payment
+        self.assertEqual(admin.get("/api/health").status_code, 200)
+        self._login(admin, "admin_bqt")
+        detail = admin.get(f"/api/tickets/{before['id']}")
+        self.assertEqual(detail.status_code, 200, detail.text)
+        ticket = detail.json()["ticket"]
+        self.assertEqual((ticket["id"], ticket["household_code"], ticket["title"]),
+                         (before["id"], "H1201", before["title"]))
         response = admin.get(f"/api/tickets/{before['id']}/attachment")
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(hashlib.sha256(response.content).digest(), hashlib.sha256(evidence).digest())
+        digest = hashlib.sha256(response.content).hexdigest()
+        self.assertEqual(digest, drill.attachment_sha256)
         self.assertEqual(admin.get(f"/api/tickets/{after['id']}").status_code, 404)
+        self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 404)
         self.assertEqual(admin.get("/api/apartments", params={"keyword": "RESTORE-B1-LATE"}).json()["total"], 0)
-        invoices = admin.get("/api/invoices", params={"page_size": 1})
-        self.assertEqual(invoices.status_code, 200, invoices.text)
-        self.assertGreater(invoices.json()["total"], 0)
+        invoice = self._invoice(admin)
+        for key in ("id", "household_id", "billing_month", "amount", "paid_amount", "remaining_amount", "status"):
+            self.assertEqual(invoice[key], drill.invoice[key], key)
+        receipt = admin.get(f"/api/payments/{payment['id']}/receipt")
+        self.assertEqual(receipt.status_code, 200, receipt.text)
+        self.assertEqual(receipt.json()["payment"], payment)
+        self.assertEqual(admin.get(f"/api/payments/{late_payment['id']}/receipt").status_code, 404)
+        elapsed = perf_counter() - started
+        with zipfile.ZipFile(package) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        self.assertEqual(manifest["sha256"]["attachments/" + before["attachment_path"]], digest)
+        print(f"[PL-42] {manifest['backend']} B1={manifest['captured_at_utc']} {drill.backup['status']} "
+              f"tickets={before['id']}/{after['id']} sha256={digest} invoice={invoice['id']} "
+              f"paid={invoice['paid_amount']} remaining={invoice['remaining_amount']} "
+              f"receipts={payment['receipt_code']}/{late_payment['receipt_code']} "
+              f"checked={datetime.now(timezone.utc).isoformat()} elapsed={elapsed:.3f}s")
 
     def test_sqlite_restores_pair_and_blocks_writes(self):
         self._setup_backend("sqlite")
         with TestClient(app) as admin, TestClient(app) as maker:
             self._login(admin, "admin_bqt")
             self._login(maker, "cudan1201")
-            evidence = b"%PDF-1.4\nSQLite B1"
-            before = self._write_ticket_attachment(maker, "PL30-before-B1", evidence)
-            backup = self._take_backup(admin)
-            after = self._write_after_b1(admin, maker)
+            drill = self._prepare_drill(admin, maker, b"%PDF-1.4\nSQLite B1")
+            backup, after = drill.backup, drill.after
             path = f"/api/backups/{backup['id']}/restore"
             database = self.backups / backup["file_name"]
             companion = mysql_backup.sqlite_attachment_package(database)
@@ -138,13 +204,14 @@ class BackupRegressionTest(unittest.TestCase):
                         self.assertEqual(maker.post("/api/tickets", json={}).status_code, 503)
                         self.assertEqual(maker.post(path).status_code, 409)
                     finally:
+                        started = perf_counter()
                         release.set()
                     response = pending.result(timeout=15)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertTrue((self.backups / response.json()["safety_snapshot"]).is_file())
             safety = self.uploads.with_name(response.json()["safety_attachments"])
             self.assertTrue((safety / after["attachment_path"]).is_file())
-            self._assert_at_b1(admin, before, after, evidence)
+            self._assert_at_b1(admin, drill, companion, started)
             self.assertFalse((self.uploads / after["attachment_path"]).exists())
 
     def test_mysql_restores_into_empty_target(self):
@@ -170,10 +237,8 @@ class BackupRegressionTest(unittest.TestCase):
         with patch.dict(os.environ, settings), TestClient(app) as admin, TestClient(app) as maker:
             self._login(admin, "admin_bqt")
             self._login(maker, "cudan1201")
-            evidence = b"%PDF-1.4\nMySQL B1"
-            before = self._write_ticket_attachment(maker, "PL30-before-B1", evidence)
-            backup = self._take_backup(admin)
-            after = self._write_after_b1(admin, maker)
+            drill = self._prepare_drill(admin, maker, b"%PDF-1.4\nMySQL B1")
+            backup, after = drill.backup, drill.after
             path = f"/api/backups/{backup['id']}/restore"
             assert_empty()
 
@@ -184,6 +249,12 @@ class BackupRegressionTest(unittest.TestCase):
             self.assertEqual(admin.post(path).status_code, 400)
             assert_empty()
             checksum.write_bytes(checksum_value)
+
+            original = package.read_bytes()
+            package.write_bytes(original[:len(original) // 2])
+            self.assertEqual(admin.post(path).status_code, 400)
+            assert_empty()
+            package.write_bytes(original)
 
             (target_dir / "existing.pdf").write_bytes(b"pre-existing")
             rejected = admin.post(path)
@@ -200,16 +271,17 @@ class BackupRegressionTest(unittest.TestCase):
                 self.assertEqual(admin.post(path).status_code, 400)
             assert_empty()
 
+            started = perf_counter()
             restored = admin.post(path)
             self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertEqual(restored.json()["status"], "RESTORED_AND_VERIFIED")
             self.assertEqual(restored.json()["target_database"], target)
             self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 200)
 
         with patch.dict(os.environ, {"BLUEMOON_MYSQL_DATABASE": target, "BLUEMOON_MYSQL_USER": user,
                                      "BLUEMOON_MYSQL_PASSWORD": password, "BLUEMOON_UPLOAD_DIR": str(target_dir)}):
             with TestClient(app) as recovered:
-                self._login(recovered, "admin_bqt")
-                self._assert_at_b1(recovered, before, after, evidence)
+                self._assert_at_b1(recovered, drill, package, started)
                 self.assertFalse((target_dir / after["attachment_path"]).exists())
 
     def _verify_rejects_damage(self, admin, backup, normal_contents, member):

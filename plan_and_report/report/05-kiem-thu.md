@@ -292,6 +292,12 @@ Mốc code `main@c390cee` (nhánh `work/dung/qa-staging`). Toàn bộ hạng m�
 - **TC-28 (`NFR-06`) — E2E-01, Probe & khởi động lại (`http://127.0.0.1:59990`, SQLite cô lập):** `E2E-01` đạt (`H1201`: `598.500 / 200.000 / 398.500 đ`, biên lai `BL-1662E613`, CSV quỹ tháng 11 **`2.450.000 đ`**). Dừng và khởi động lại `run.py` với cùng DB giữ nguyên đúng `invoice_id=187`, `payment_id=180`, `receipt_code=BL-1662E613` và số dư `398.500 đ`. `availability_probe.py` đạt **3/3 mẫu (100%)**.
 - **Phần còn chờ trước khi đóng `PL-40`:** Cần một thành viên khác chạy kiểm chéo `E2E-01` trực tiếp trên trình duyệt cho cả 3 vai trò (`ADMIN_BQT`, `THU_QUY`, `CU_DAN`) trên `main@c390cee` và điền mục 3 trong `nonfunctional.md`.
 
+#### PL-42 · 23/12/2026
+
+**Đạt 7/7 bài hồi quy sao lưu** trên Windows, Python 3.14.7, SQLite 3.53.2 và MySQL 8.4.7 qua TLS. Nhánh `work/ducanh/backup-evidence` dựa trên `main@7967afa`. Đã đối chiếu hướng dẫn cài lại của PL-41 tại `8246d65` trên nhánh riêng.
+
+TC-25, phần phục hồi của TC-27 và E2E-03 đạt DO-08. Hóa đơn 164 của H1201 trở về dư nợ **388.500 đ**. Biên lai trước B1 và SHA-256 chứng từ A khớp. Căn, phiếu, tệp B và khoản thu sau B1 không xuất hiện trên đích. Gói MySQL bị cắt trả 400 và giữ đích trống. Phục hồi và kiểm tra qua API mất **2,830 giây trên MySQL** và **0,732 giây trên SQLite**. [Mốc UTC, mã biên lai, SHA-256 và cách chạy lại](../../bluemoon-web/tests/report/restore-drill.md).
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
@@ -414,8 +420,8 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | TC-15–18 | PL-11, PL-18 và PL-24 kiểm loại phí, số dư, thu đồng thời, mã trùng và đối soát lặp trên SQLite/MySQL | PL-37 chạy lại hai phiên trên cùng hóa đơn và đối chiếu biên lai trên bộ demo |
 | TC-19 | PL-31 và PL-32 kiểm chốt khi có giao dịch chờ, chốt lại, thu bù, báo cáo/CSV trước và sau thu bù | PL-37 đối chiếu số chuẩn. PL-38 kiểm nhãn bản chốt và dư hiện hành trong bản in |
 | TC-20–22 | Lỗi SM-06 ở mốc nền đã được sửa. PL-04/12/32/34 xác nhận lại quỹ và CSV. PL-36 xác nhận bộ lọc và quyền báo cáo hành chính | Đối chiếu UI, CSV, bản in và bộ lọc ở PL-37/38/40 |
-| TC-23–25, E2E-03 | PL-28 kiểm nhật ký. PL-30 kiểm dữ liệu và chứng từ cùng điểm sao lưu. PL-35 kiểm lịch và cảnh báo | PL-39 kiểm phản hồi Web. PL-42 phục hồi trên đích riêng và thử gói lỗi |
-| TC-26–28, E2E-01/02 | AT-07 có số đo tuần tự 500 hộ. PL-34 chạy hai E2E trên SQLite. Bản tích hợp kiểm lại dữ liệu sau khi khởi động lại | PL-37 đối chiếu nhiều kỳ. PL-40/41 cài và chạy qua trình duyệt. PL-42 kiểm phục hồi và PL-46/49 chốt kết quả theo SHA |
+| TC-23–25, E2E-03 | PL-28 kiểm nhật ký. PL-30 kiểm dữ liệu và chứng từ cùng điểm sao lưu. PL-35 kiểm lịch và cảnh báo. PL-39 kiểm phản hồi Web. PL-42 đạt DO-08 và từ chối gói lỗi | PL-42 chờ duyệt |
+| TC-26–28, E2E-01/02 | AT-07 có số đo tuần tự 500 hộ. PL-34 chạy hai E2E trên SQLite. Bản tích hợp kiểm lại dữ liệu sau khi khởi động lại. PL-42 kiểm phục hồi trên MySQL và SQLite | PL-40 còn chờ kiểm chéo trên trình duyệt. PL-46/49 chốt kết quả theo SHA |
 
 ### 4.3 Danh sách vấn đề và điều kiện nghiệm thu còn lại
 
@@ -424,7 +430,7 @@ Ca mới thất bại trên truy vấn cũ với **3.370.000 đ** khi chọn ri�
 | BM-01 | Thống kê quỹ và xuất CSV sai kỳ ở mốc nền | PL-04/12/32 đã tích hợp. PL-34 chạy lại TC-20 đạt qua E2E | Đối chiếu thêm trên bộ demo của PL-37 |
 | BM-02 | Lưu giá và lập kỳ theo ngày hiệu lực | PL-10 và PL-17 đã tích hợp. TC-11–14 đạt trên SQLite và MySQL theo §4.1 | Giữ ca hồi quy khi thay đổi giá hoặc lập kỳ |
 | BM-03 | Giao dịch ghi sai khoản phí so với hóa đơn | PL-11 đã tích hợp. TC-16, TC-17 phần dữ liệu sai và TC-18 đạt | Ca đồng thời của PL-18 theo TC-17 và phần tương ứng của TC-27 đã đạt cục bộ |
-| BM-04 | Xác minh tái lập MySQL, sao lưu và phục hồi trên cấu hình dùng khi nộp | Khởi tạo và nghiệp vụ MySQL đã kiểm. PL-30 có bằng chứng khôi phục trên đích riêng | PL-41/42 ghi kết quả trên bản demo. Nếu phục hồi dùng SQLite, ghi riêng bằng chứng MySQL từ các lượt tương ứng |
+| BM-04 | Xác minh tái lập MySQL, sao lưu và phục hồi trên cấu hình dùng khi nộp | PL-30 và PL-42 đã phục hồi dữ liệu và chứng từ trên đích MySQL riêng. PL-42 kiểm thêm hóa đơn và biên lai | Đối chiếu cấu hình đã kiểm với gói nộp khi chốt SHA |
 | BM-05 | Chưa có dữ liệu chi quỹ đã xác minh | Ghi nhận nghiệp vụ, UC016 | Giữ ghi chú nguồn chi. Bổ sung khi BQT cung cấp chứng từ thích hợp |
 | BM-06 | Hoàn tất đối chiếu tài chính, kiểm chéo và bàn giao demo cục bộ | PL-34 đã chạy E2E qua API. TC-28 trên gói nộp còn chờ | Dùng tiêu chí TC-26–28 trong 05A. Ghi thao tác, cấu hình, minh chứng và phần còn thiếu ở PL-37/40/41/42/46/49 |
 
