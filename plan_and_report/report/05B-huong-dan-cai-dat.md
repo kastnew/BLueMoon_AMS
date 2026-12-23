@@ -1,9 +1,9 @@
 # 05B – Hướng dẫn cài đặt và vận hành phần mềm demo
 
 **IT3180 · Học kỳ 20261 · Nhóm 20 · BlueMoon AMS**  
-**Tài liệu đi kèm mục 05** · **Mốc tích hợp đến PL-36** `1c8b80d`
+**Tài liệu đi kèm mục 05** · **Mốc tích hợp đến PL-40** `7967afa`
 
-[Báo cáo kiểm thử](05-kiem-thu.md) · [Thiết kế hệ thống](03-thiet-ke.md)
+[Báo cáo kiểm thử](05-kiem-thu.md) · [Thiết kế hệ thống](03-thiet-ke.md) · [Kịch bản demo](06-kich-ban-demo.md)
 
 ## 1. Mô hình hệ thống demo
 
@@ -120,9 +120,12 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 ## 5. Vận hành, sao lưu và dừng ứng dụng
 
 1. **Khởi động lại.** Chạy lại `run.py` với đúng biến đường dẫn (`BLUEMOON_DB_PATH`, `BLUEMOON_BACKUP_DIR`, `BLUEMOON_UPLOAD_DIR` hoặc cấu hình MySQL) để tiếp tục dùng DB và tệp demo cũ; dữ liệu đã tạo ở phiên trước vẫn được giữ nguyên. Dùng tên DB và thư mục chứng từ mới nếu cần một lượt seed độc lập, hoặc giữ lại bản sao `.db` sạch để quay về khi cần.
-2. **Sao lưu.** Đăng nhập BQT, mở Nhật ký và Sao lưu, tạo bản sao và kiểm tra trạng thái. Lưu bản sao tệp chứng từ nếu kịch bản cần phục hồi toàn bộ hồ sơ đính kèm.
-3. **Phục hồi.** Diễn tập trên bản dữ liệu demo riêng. Xác minh bản sao, chọn phục hồi và kiểm tra lại danh sách căn, hồ sơ và giao dịch. Ứng dụng tạo bản sao an toàn trước thao tác trên SQLite.
-4. **Dừng.** Dùng `Ctrl+C` trong cửa sổ chạy Uvicorn. Kiểm tra lại địa chỉ sức khỏe để xác nhận ứng dụng đã dừng.
+2. **Reset dữ liệu mẫu sạch trước mỗi lượt diễn tập/quay demo.** Dừng máy chủ (`Ctrl+C`), xóa thư mục dữ liệu demo tạm rồi khởi động lại theo trình tự trong [06 – Kịch bản demo](06-kich-ban-demo.md#3-lệnh-reset-dữ-liệu-mẫu-sạch-và-khởi-động-máy-chủ-demo):
+   - Windows CMD: `rmdir /s /q "%CD%\data\demo_run" 2>nul` rồi chạy lại bộ biến `BLUEMOON_DB_PATH`, `BLUEMOON_UPLOAD_DIR`, `BLUEMOON_BACKUP_DIR` và `.venv\Scripts\python.exe run.py`.
+   - Windows PowerShell: `Remove-Item -Recurse -Force "$PWD\data\demo_run" -ErrorAction SilentlyContinue` rồi chạy lại `.\.venv\Scripts\python.exe run.py`.
+3. **Sao lưu.** Đăng nhập BQT, mở Nhật ký và Sao lưu, tạo bản sao và kiểm tra trạng thái. Lưu bản sao tệp chứng từ nếu kịch bản cần phục hồi toàn bộ hồ sơ đính kèm.
+4. **Phục hồi.** Diễn tập trên bản dữ liệu demo riêng. Xác minh bản sao, chọn phục hồi và kiểm tra lại danh sách căn, hồ sơ và giao dịch. Ứng dụng tạo bản sao an toàn trước thao tác trên SQLite.
+5. **Dừng.** Dùng `Ctrl+C` trong cửa sổ chạy Uvicorn. Kiểm tra lại địa chỉ sức khỏe để xác nhận ứng dụng đã dừng.
 
 | Hiện tượng | Kiểm tra và xử lý |
 | --- | --- |
