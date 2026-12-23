@@ -298,6 +298,14 @@ Mốc code `main@c390cee` (nhánh `work/dung/qa-staging`). Toàn bộ hạng m�
 
 TC-25, phần phục hồi của TC-27 và E2E-03 đạt DO-08. Hóa đơn 164 của H1201 trở về dư nợ **388.500 đ**. Biên lai trước B1 và SHA-256 chứng từ A khớp. Căn, phiếu, tệp B và khoản thu sau B1 không xuất hiện trên đích. Gói MySQL bị cắt trả 400 và giữ đích trống. Phục hồi và kiểm tra qua API mất **2,830 giây trên MySQL** và **0,732 giây trên SQLite**. [Mốc UTC, mã biên lai, SHA-256 và cách chạy lại](../../bluemoon-web/tests/report/restore-drill.md).
 
+#### PL-43 · 23/12/2026
+
+Đối chiếu SDD 1.1 trên nhánh `work/nam/docs-finance-design`, nền `main@7967afa`, với `schema.sql`, `schema_mysql.sql`, API, Service, DAO và các ca tài chính. Bảng đặc tả có đủ 16 bảng của schema SQLite, gồm khóa ghép `fee_category_prices`. Đã rà hợp đồng lịch giá/chốt kỳ, phạm vi giao dịch, chuẩn hóa mã tham chiếu, backfill và cách báo cáo số chốt cùng dư hiện hành.
+
+Render và kiểm trực quan ba SVG từ đúng khối Mermaid trong SDD gồm ERD nghiệp vụ, mô hình lớp và trình tự lập kỳ/thu. Kiểm XML, đường dẫn hình và liên kết tài liệu đạt. Các phần yêu cầu và thiết kế được giữ riêng với kết quả thực thi.
+
+Trên Windows với Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS cục bộ, chạy `python -m unittest discover -s tests -p test_billing_regression.py -v` với các schema thử riêng. **16/16 ca đạt**, 24,336 giây, gồm giá theo kỳ, backfill lặp lại, phục hồi bản SQLite trước lịch sử giá, rollback, ghi thu đồng thời, đối soát lặp và chốt kỳ. Chạy riêng `test_finance_reports.py` trên SQLite, **2/2 ca đạt**, 0,984 giây, gồm số liệu hai kỳ và CSV. Các lượt này xác minh thiết kế tài chính, còn diễn tập phục hồi MySQL của PL-42 nằm trên nhánh riêng theo minh chứng tương ứng.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

@@ -1,6 +1,6 @@
 # Nhật ký vấn đề · BlueMoon AMS · Nhóm 20
 
-**Khởi tạo 16/12/2026** · Mốc gốc `main@2cc07a7` · **Cập nhật 22/12/2026** · Mốc tích hợp đến PL-36 `1c8b80d`
+**Khởi tạo 16/12/2026** · Mốc gốc `main@2cc07a7` · **Cập nhật 23/12/2026** · Mốc đối chiếu `main@7967afa` · Nhánh hồ sơ `work/nam/docs-finance-design`
 
 [Kế hoạch Git 8 ngày](BlueMoon_Nhom20_Ke_hoach_Phan_cong_Git_8_ngay.xlsx) · [Checklist đóng góp](20261_IT3180_Nhom_20_Checklist.xlsx) · [Kết quả kiểm thử](05-kiem-thu.md) · [Đặc tả ca kiểm thử](05A-test-cases.md)
 
@@ -36,6 +36,8 @@ Lỗi cú pháp, tên biến, import, đường dẫn, CSS nhỏ, test thất b�
 | OBS-10 | 21/12/2026 | Bản chốt từng dùng dư nợ và số giao dịch chờ đã đọc trước khi mở giao dịch ghi. Ghi thu và gửi chuyển khoản xen giữa có thể làm lệch bản chốt. | Nam · PL-31 | PL-31 (`212d2f7`) đã đọc và lưu số liệu trong một giao dịch, kiểm tra lại khoản chờ. Ghi bản chốt, nhắc nợ và audit cùng nhau. | **Pass** · TC-19 trên SQLite/MySQL 8.4.7 và ca đổi kỳ trên Chrome. PL-32 đã đối chiếu số trước và sau thu bù qua API/CSV. Đã tái hiện lỗi trên nền `67e5744` trước khi sửa. [Minh chứng](05-kiem-thu.md#pl-31--21122026) | **Đã merge main.** PL-31 và PL-32 qua `c0eed58`. |
 | OBS-11 | 21/12/2026 | Thẻ và biểu đồ dashboard cần hiển thị đúng phạm vi vai trò, xử lý dữ liệu rỗng và cho phép thử lại khi mất kết nối. | Ngạn · PL-33 | Đã tách KPI và biểu đồ theo vai trò, chuẩn hóa tên kỳ, xử lý số 0 và thêm trạng thái thử lại. | **Pass** · API và tệp tĩnh theo minh chứng của Ngạn. Bản tích hợp được kiểm lại trên Chrome 1100×760 với ba vai trò, biểu đồ rỗng và thử lại sau lỗi kết nối. [Minh chứng](05-kiem-thu.md#kiểm-thử-bản-tích-hợp-pl-28-đến-pl-33--21122026) | **Đã merge main.** PL-33 qua `9fcaa1d`. |
 | OBS-12 | 22/12/2026 | Khi không mở được thư mục sao lưu hoặc ghi tệp khóa thất bại, scheduler có thể giữ khóa trong tiến trình và bỏ qua các lần chạy sau. | Hiếu, Nam · PL-35 | Giải phóng khóa trong mọi đường lỗi. Xóa tệp khóa vừa tạo nếu ghi thất bại. Cảnh báo vẫn được ghi. | **Pass** · Ba ca scheduler SQLite, gồm ca khôi phục sau lỗi thư mục và lỗi ghi tệp khóa. [Minh chứng](05-kiem-thu.md#bản-tích-hợp-pl-34-đến-pl-36--22122026) | **Đã merge main** qua `1c8b80d`. |
+| OBS-13 | 23/12/2026 | SDD còn thiếu bảng lịch sử giá/khóa ghép và mô tả chi tiết transaction, trạng thái đối soát, ảnh chụp khi chốt, nâng cấp dữ liệu cũ. | Nam · PL-43 | SDD 1.1 bổ sung mô hình dữ liệu, API, xử lý tài chính và migration, đồng bộ ba sơ đồ với Mermaid. | **Pass** · 16 ca tài chính SQLite/MySQL và 2 ca báo cáo SQLite. Đã kiểm 16 bảng, API, liên kết và ba SVG. [Minh chứng](05-kiem-thu.md#pl-43--23122026) | **Chờ duyệt** trên `work/nam/docs-finance-design`. PL-47 tiếp tục chốt lược đồ bàn giao theo phạm vi đã phân công. |
+| OBS-14 | 23/12/2026 | Hồ sơ PL-40 đã merge nhưng còn thiếu lượt kiểm chéo trực tiếp bằng trình duyệt. Kế hoạch trên main vẫn ghi chưa bắt đầu. | Dũng · PL-40 | Đã đối chiếu `c2ed110`, merge `7967afa` và `tests/report/nonfunctional.md`. Ghi tiến độ thực tế trong kế hoạch. | Có kết quả tự động/API và khởi động lại. Bảng thao tác BQT, thủ quỹ, cư dân do người kiểm chéo còn trống. | **Mở.** Bổ sung người kiểm, kích thước cửa sổ, thao tác và kết quả trước khi xác nhận hoàn thành PL-40. |
 
 ## Ý tưởng cải tiến có căn cứ
 
