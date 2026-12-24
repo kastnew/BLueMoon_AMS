@@ -1,0 +1,27 @@
+# Changelog · BlueMoon AMS (`bluemoon-web`)
+
+## [1.0.0] - 2026-12-24 (Ứng viên bàn giao `main@c212a6d`)
+
+### Tính năng & Cải tiến chính (Đợt hoàn thiện 8 ngày · `PL-01`–`PL-47`)
+- **Hạ tầng, Bảo mật & Vận hành (`PL-01`, `PL-07`, `PL-08`, `PL-21`, `PL-28`, `PL-29`, `PL-35`, `PL-41`, `PL-45`):**
+  - Bổ sung giám sát khả dụng `scripts/availability_probe.py` (`TC-28`) và hồ sơ triển khai cục bộ `deploy/README.md`, `deploy/compose.yaml`, `.env.example`.
+  - Siết chặt xác minh TLS/CA MySQL 8.x và chứng thư HTTPS (`mkcert`) cho hồ sơ `staging`/`production`.
+  - Thiết lập GitHub Actions CI chạy cả `SQLite Regression Suite` và `MySQL 8.4 Integration Suite`.
+  - Khóa lịch sao lưu tự động một đầu mối (`.scheduled_backup.lock`), ghi log UTC và cảnh báo `DB_BACKUP_FAIL`, bổ sung `get_backup_rpo_status(24)`.
+  - Chuẩn hóa thu hồi phiên (`INSERT IGNORE` / `INSERT OR IGNORE`), bảo vệ `ADMIN_BQT` cuối cùng và kiểm thử nhật ký Audit Log append-only.
+- **Cơ sở dữ liệu, Cư trú & Ticket (`PL-02`, `PL-03`, `PL-09`, `PL-15`, `PL-16`, `PL-22`, `PL-23`, `PL-30`, `PL-36`, `PL-42`, `PL-47`):**
+  - Hoàn thiện khởi tạo sạch MySQL 8.x, chuẩn hóa kiểu dữ liệu/lỗi JSON giữa SQLite và MySQL (`16 bảng, 128 cột, 19 khóa ngoại`).
+  - Khóa nhất quán căn hộ–hộ–chủ hộ, chống chồng lấn thời gian cư trú, rollback nguyên tử khi nhập CSV/XLSX.
+  - Duyệt ticket Maker–Checker atomic (`409` khi xung đột), bảo vệ chứng từ theo hộ, sao lưu và phục hồi đồng bộ DB + kho chứng từ.
+- **Tài chính, Thu phí & Báo cáo (`PL-04`, `PL-10`, `PL-11`, `PL-17`, `PL-18`, `PL-24`, `PL-31`, `PL-32`, `PL-37`, `PL-43`):**
+  - Lưu lịch sử đơn giá theo khoảng hiệu lực (`fee_category_prices`), giữ snapshot hóa đơn cũ, khớp hộ–loại phí–hóa đơn khi thu.
+  - Khóa giao dịch chống thu vượt nợ đồng thời, chặn trùng mã chuyển khoản (`uq_payments_active_reference`) và đối soát lặp.
+  - Chốt sổ nhất quán trong transaction, tách biệt số liệu tại lúc chốt và dư nợ hiện hành, sửa bộ lọc báo cáo quỹ tháng & xuất CSV 3 phần.
+- **Giao diện Web & Kiểm thử chấp nhận (`PL-05`, `PL-06`, `PL-12`–`PL-14`, `PL-19`, `PL-20`, `PL-25`–`PL-27`, `PL-33`, `PL-34`, `PL-38`–`PL-40`, `PL-44`, `PL-46`):**
+  - Ổn định phiên SPA (`401`), banner lỗi mạng có thử lại, đồng bộ bộ lọc bảng/CSV/bản in, giao diện lịch sử giá, chống bấm đúp khi thu và cảnh báo gói sao lưu hỏng.
+  - Bổ sung đầy đủ bộ kiểm thử chấp nhận tài chính, phân quyền RBAC, thông báo, E2E staging và kịch bản demo (`06-kich-ban-demo.md`).
+
+### Giới hạn đã ghi nhận tại mốc `c212a6d`
+- `OBS-14`: Chưa bổ sung đủ lượt bấm kiểm chéo UI trực tiếp trên trình duyệt bởi thành viên thứ hai (`PL-40`).
+- `OBS-15`: Tính năng sao lưu/phục hồi MySQL yêu cầu MySQL Client `8.4.x` (trên `mysqldump` `8.0.46` gặp lỗi cờ `--no-login-paths`).
+- `PL-48` (quay video demo): Bỏ qua theo xác nhận của nhóm/chủ repo.
