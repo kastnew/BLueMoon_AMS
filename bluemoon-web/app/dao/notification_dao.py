@@ -12,14 +12,17 @@ def find_duplicate_event_notification(
     ntype: str,
     target_group: str,
     related_entity_id: int,
+    title: str,
+    content: str,
 ) -> dict[str, Any] | None:
     return fetch_one(
         conn,
         """
         SELECT id FROM notifications
         WHERE type = ? AND target_group = ? AND related_entity_id = ? AND status = 'PUBLISHED'
+          AND title = ? AND content = ?
         """,
-        (ntype, target_group, related_entity_id),
+        (ntype, target_group, related_entity_id, title, content),
     )
 
 

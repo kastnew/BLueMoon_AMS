@@ -415,9 +415,9 @@ def seed_database(conn: sqlite3.Connection | MySQLConnectionAdapter) -> None:
                 "action": "REGISTER_RESIDENCE",
                 "resident_id": res_by_name["Lê Tuấn Kiệt"],
                 "type": "TAM_TRU",
-                "from_date": "2026-12-01",
+                "from_date": "2027-04-01",
                 "to_date": "2027-06-30",
-                "reason": "Gia hạn tạm trú thêm 6 tháng",
+                "reason": "Gia hạn tạm trú thêm 3 tháng",
             },
             ensure_ascii=False,
         )
