@@ -306,6 +306,27 @@ Render và kiểm trực quan ba SVG từ đúng khối Mermaid trong SDD gồm 
 
 Trên Windows với Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS cục bộ, chạy `python -m unittest discover -s tests -p test_billing_regression.py -v` với các schema thử riêng. **16/16 ca đạt**, 24,336 giây, gồm giá theo kỳ, backfill lặp lại, phục hồi bản SQLite trước lịch sử giá, rollback, ghi thu đồng thời, đối soát lặp và chốt kỳ. Chạy riêng `test_finance_reports.py` trên SQLite, **2/2 ca đạt**, 0,984 giây, gồm số liệu hai kỳ và CSV. Các lượt này xác minh thiết kế tài chính, còn diễn tập phục hồi MySQL của PL-42 nằm trên nhánh riêng theo minh chứng tương ứng.
 
+#### PL-46 · 23/12/2026 (rà hồi quy ứng viên trên MySQL 8.0.46 & cập nhật kết quả)
+
+**Mốc ứng viên:** `main@b4da148` (nhánh `work/dung/qa-signoff`, đã tích hợp `PL-40`–`PL-45`). **Người thực hiện:** Lê Quang Dũng (`Dunghust-IT`). **Môi trường:** Windows, Python `3.13.12`, **MySQL 8.0.46** (`127.0.0.1:3306`, `BLUEMOON_MYSQL_SSL=1`, `BLUEMOON_MYSQL_SSL_VERIFY=0`, `dev` profile) cùng `mysql.exe` / `mysqldump.exe` Ver `8.0.46`. Các schema thử cô lập `bluemoon_test_*` được dọn sạch sau lượt chạy. Không lưu mật khẩu DB trong repo.
+
+- **Bộ hồi quy đầy đủ (`python -B -m unittest discover -s tests -v`, cấu hình đủ 13 schema thử MySQL):** **65/67 ca đạt**, **2/67 ca thất bại** (`94,252` giây, `0` ca bỏ qua). Toàn bộ ca MySQL cho khởi tạo/API (`PL-02/03`), hộ/căn/chủ hộ (`PL-09`), cư trú/nhập lô (`PL-15/16`), báo cáo hành chính (`PL-36`), giá/lập kỳ/ghi thu/khóa tranh chấp/đối soát lặp/chốt sổ (`PL-10`, `PL-11`, `PL-17`, `PL-18`, `PL-24`, `PL-31`), ticket/chứng từ (`PL-22`), tích hợp đầu cuối (`PL-29`) và các ca SQLite/NFR/RBAC/tài chính đều **Pass**.
+- **Hai ca Fail trên MySQL 8.0.46 (`test_backup_regression.py`, chạy lại riêng trên schema trống vẫn **5/7 Pass, 2/7 Fail**):** `test_mysql_package_and_failure_status` và `test_mysql_restores_into_empty_target` cùng trả `FAILED` / HTTP `500 BACKUP_FAILED`. Kiểm tra trực tiếp `mysqldump.exe` ghi nhận nguyên nhân: `mysqldump: [ERROR] unknown option '--no-login-paths'` (`EXIT=2`) do `app/services/mysql_backup.py` truyền cứng cờ `--no-login-paths` (chỉ có trên client MySQL 8.4, không tương thích `mysqldump.exe` 8.0.46 trên Windows). Đã ghi nhận thành **`OBS-15`** trong [issues.md](issues.md).
+- **Chạy sống `run.py` trên MySQL 8.0.46 (`bluemoon_test_pl46_e2e`):** `E2E-01` **Pass** (`H1201`: `598.500 / 200.000 / 398.500 đ`, `issued_count=15`, biên lai `BL-F9570926`, quỹ tháng 11 API/CSV `2.450.000 đ`). `E2E-02` **Pass** (ticket `#5`, PDF `SHA-256` khớp, `Cache-Control: private, no-store`, chặn `403` hộ khác/thủ quỹ, xung đột `409` → `APPROVED`, báo cáo `CU_TRI` cập nhật). Khởi động lại giữ nguyên dữ liệu (`TC-28`). `availability_probe.py` đạt **3/3 mẫu (100%)**. Đo thời lượng `TC-26` (15 hộ): health lạnh `2.216,47 ms` (ấm `1,69–8,05 ms`), tìm `H1201` **`107,32 ms`**, phát hành `2026-12` **`195,18 ms`**, báo cáo `2026-10..2026-12` **`110,24 ms`**.
+- **Chi tiết theo E2E và phi chức năng:** [staging-e2e.md](../../bluemoon-web/tests/report/staging-e2e.md#bổ-sung-lượt-chạy-ứng-viên-mysql-8046--pl-46) · [nonfunctional.md](../../bluemoon-web/tests/report/nonfunctional.md#5-bổ-sung-kiểm-chứng-mysql-8046--pl-46-mainb4da148).
+
+| Nhóm ca | Trạng thái tại `main@b4da148` (lượt `PL-46`) | Người / Cấu hình / Minh chứng |
+| --- | --- | --- |
+| `TC-01`–`TC-10` | **Pass** | Dũng · SQLite & MySQL 8.0.46 (`test_auth_regression`, `test_access_acceptance`, `test_household_regression`, `test_ticket_regression`) |
+| `TC-11`–`TC-19` | **Pass** | Dũng · SQLite & MySQL 8.0.46 (`test_billing_regression`, `test_finance_acceptance`) |
+| `TC-20`–`TC-22` | **Pass** | Dũng · SQLite & MySQL 8.0.46 (`test_finance_reports`, `test_household_regression`, E2E MySQL CSV `2.450.000 đ`) |
+| `TC-23`–`TC-24` | **Pass** | Dũng · SQLite & MySQL 8.0.46 (`test_notification_regression`, `test_audit_regression`, `test_mysql_integration`) |
+| `TC-25`, `E2E-03` | **SQLite Pass · MySQL 8.0 Fail (`OBS-15`)** | Dũng · SQLite 5/5 đạt; MySQL 8.0.46 fail do `--no-login-paths`. Riêng MySQL 8.4.7 TLS đã đạt ở `PL-42` ([restore-drill.md](../../bluemoon-web/tests/report/restore-drill.md)). |
+| `TC-26`, `E2E-01`, `E2E-02` | **Pass** | Dũng · `run.py` + MySQL 8.0.46 (`bluemoon_test_pl46_e2e`) & `test_srs_compliance_and_nfr` (`DI-11` 500 hộ) |
+| `TC-27` | **Pass một phần (`OBS-15`)** | MySQL 8.0.46 đạt các luồng nghiệp vụ/tranh chấp; phần backup/restore fail trên client 8.0.46. Phần TLS xác minh CA trên MySQL 8.4.7 theo `PL-21`/`PL-42`. |
+| `TC-28` | **Đạt API/khởi động lại · Chưa đủ kiểm chéo UI** | Dũng · Probe 3/3 và restart MySQL 8.0 đạt. Còn thiếu lượt bấm trình duyệt bởi thành viên khác (**`OBS-14`**). |
+| `BM-01`–`BM-06` | `BM-01`–`BM-03`: **Đóng (Pass)** · `BM-04`: **Mở (`OBS-15`)** · `BM-05`: **Theo dõi** · `BM-06`: **Mở (`OBS-14`)** | Đối chiếu [issues.md](issues.md) |
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

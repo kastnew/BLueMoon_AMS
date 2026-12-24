@@ -90,3 +90,17 @@ Chạy thực tế trên tiến trình `run.py` tại `http://127.0.0.1:59990` v
 1. **Chưa có lượt bấm trình duyệt bởi thành viên kiểm chéo** cho `E2E-01` (Mục 3 ở trên).
 2. **Phạm vi backend của lượt chạy `PL-40` này là `SQLite` loopback:** Bằng chứng MySQL 8.4/TLS cho `TC-17`, `TC-22`, `TC-25`, `TC-27` được tham chiếu từ CI (`PL-29`) và các mục `PL-02/03`, `PL-09`, `PL-17`, `PL-18`, `PL-22`, `PL-23`, `PL-30`, `PL-31`, `PL-32`, `PL-36`, `PL-37` trong `plan_and_report/report/05-kiem-thu.md`.
 3. **Hạng mục ngoài phạm vi demo cục bộ:** `uptime` 7 ngày liên tục (`10.080` mẫu), tải `200` phiên đồng thời / `1.000` hộ / `5` năm và phiếu khảo sát `SUS` chưa chạy ở lượt local này (theo `BM-06` và `05A-test-cases.md` §3).
+
+---
+
+## 5. Bổ sung kiểm chứng MySQL 8.0.46 · `PL-46` (`main@b4da148`)
+
+* **Ngày chạy:** `23/12/2026` · **Nhánh:** `work/dung/qa-signoff` · **Người chạy:** Lê Quang Dũng (`Dunghust-IT`).
+* **Cấu hình:** Windows, Python `3.13.12`, **MySQL 8.0.46** (`127.0.0.1:3306`, `BLUEMOON_MYSQL_SSL=1`, `BLUEMOON_MYSQL_SSL_VERIFY=0`, `dev` profile) cùng `mysql.exe` / `mysqldump.exe` Ver `8.0.46`.
+
+| Hạng mục | Số đo / Kết quả trên MySQL 8.0.46 | Đánh giá |
+| --- | --- | :---: |
+| `unittest discover -s tests -v` (đủ 13 schema thử MySQL) | **65/67 đạt**, **2/67 fail** (`94,252 s`, `0` skipped) — 2 ca fail đều do `mysqldump.exe` 8.0.46 không hỗ trợ `--no-login-paths` (**`OBS-15`**). | **Fail một phần (`OBS-15`)** |
+| `TC-26` (`NFR-01`) trên `run.py` + MySQL 8.0.46 (`15` hộ) | Health lạnh `2.216,47 ms` (ấm `1,69–8,05 ms`), tìm `H1201` **`107,32 ms`**, phát hành `2026-12` **`195,18 ms`**, báo cáo `2026-10..2026-12` **`110,24 ms`**. | **Pass** |
+| `TC-28` (`NFR-06`) — probe & khởi động lại MySQL 8.0.46 | Probe **3/3 PASS (`100.00%`)**, `invoices=97.15–143.53 ms`. Restart giữ nguyên `invoice_id=187`, `payment_id=180`, `receipt_code=BL-F9570926`, dư `398.500 đ` (`PARTIAL`). | **Pass** |
+| Kiểm chéo trình duyệt (`OBS-14`) | Vẫn chờ một thành viên khác thực hiện trực tiếp trên trình duyệt cho 3 vai trò (`ADMIN_BQT`, `THU_QUY`, `CU_DAN`). | **Mở (`OBS-14`)** |
