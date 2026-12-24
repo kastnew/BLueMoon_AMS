@@ -651,13 +651,16 @@ export async function renderBillingView(container, { user }) {
     `;
 
     async function loadPayments() {
+      const pendingBadge = tabBody.querySelector("#pay-pending-badge");
+      const tbody = tabBody.querySelector("#pay-tbody");
+      if (!pendingBadge || !tbody) return;
       const res = await apiRequest(`/api/payments${buildQuery({ ...state.pay, page_size: 15 })}`);
-      document.getElementById("pay-pending-badge").innerHTML =
+      if (!tbody.isConnected) return;
+      pendingBadge.innerHTML =
         res.pending_reconciliation_count > 0
           ? `<span class="badge badge-warning">Có ${res.pending_reconciliation_count} giao dịch chờ đối soát</span>`
           : `<span class="badge badge-success">Không còn giao dịch tồn đọng</span>`;
 
-      const tbody = document.getElementById("pay-tbody");
       tbody.innerHTML = res.items.length
         ? res.items
             .map(
