@@ -56,14 +56,18 @@ def publish_event_notification(
     publisher_id: int | None = None,
 ) -> int | None:
     """Phát hành thông báo tự động theo sự kiện nghiệp vụ, chống trùng lặp (UC017 4a)."""
+    title, content = title.strip(), content.strip()
     if related_entity_id is not None:
-        dup = notification_dao.find_duplicate_event_notification(conn, ntype, target_group, related_entity_id)
+        # So cả tiêu đề và nội dung: một ticket có nhiều lần phản hồi, và ID của các bảng khác nhau có thể trùng số.
+        dup = notification_dao.find_duplicate_event_notification(
+            conn, ntype, target_group, related_entity_id, title, content,
+        )
         if dup:
             return int(dup["id"])
     return notification_dao.insert_notification(
         conn,
-        title=title.strip(),
-        content=content.strip(),
+        title=title,
+        content=content,
         ntype=ntype,
         target_group=target_group,
         related_entity_id=related_entity_id,

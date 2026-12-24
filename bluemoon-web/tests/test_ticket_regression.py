@@ -88,6 +88,69 @@ class TicketRegressionTest(unittest.TestCase):
         self.assertEqual(admin.post(route, json={"decision": "APPROVED", "force_overwrite": True}).status_code, 200)
         self.assertEqual(admin.get(f"/api/households/{household}").json()["household"]["phone"], "0912345678")
 
+    def _check_seed_residence_ticket(self):
+        """Ticket gia hạn tạm trú mẫu phải duyệt được và nối tiếp hồ sơ cũ."""
+        with TestClient(app) as admin:
+            self._login(admin, "admin_bqt")
+            with db_session() as conn:
+                ticket = conn.execute(
+                    "SELECT id FROM tickets WHERE type = 'TAM_TRU_TAM_VANG' AND status = 'PENDING'",
+                ).fetchone()["id"]
+            response = admin.post(f"/api/tickets/{ticket}/process", json={"decision": "APPROVED"})
+            self.assertEqual(response.status_code, 200, response.text)
+            resident = response.json()["ticket"]["proposed_json"]["resident_id"]
+            with db_session() as conn:
+                periods = conn.execute(
+                    "SELECT from_date, to_date FROM residence_records WHERE resident_id = ? ORDER BY from_date", (resident,),
+                ).fetchall()
+            self.assertEqual(
+                [(str(p["from_date"]), str(p["to_date"])) for p in periods],
+                [("2026-10-01", "2027-03-31"), ("2027-04-01", "2027-06-30")],
+            )
+
+    def _check_event_notifications(self):
+        """Mỗi phản hồi khác nhau tạo một thông báo; phản hồi lặp y hệt và ID trùng giữa hai bảng được xử lý đúng."""
+        maker, admin, guest = (TestClient(app) for _ in range(3))
+        for client in (maker, admin, guest):
+            self.addCleanup(client.close)
+        self._login(maker, "cudan1201")
+        self._login(admin, "admin_bqt")
+
+        ticket = self._submit(maker, "KHAC", "Thông báo từng lần phản hồi", None)
+        for decision, note in (
+            ("NEED_INFO", "Cần ảnh CCCD"), ("NEED_INFO", "Cần ảnh CCCD"),
+            ("NEED_INFO", "Ảnh mờ, vui lòng gửi lại"), ("APPROVED", "Đã đủ hồ sơ"),
+        ):
+            response = admin.post(f"/api/tickets/{ticket}/process", json={"decision": decision, "response": note})
+            self.assertEqual(response.status_code, 200, response.text)
+        inbox = maker.get("/api/notifications?page=1&page_size=100").json()["items"]
+        contents = [n["content"] for n in inbox if n["title"].startswith(f"Kết quả xử lý yêu cầu #{ticket}:")]
+        self.assertCountEqual(contents, [
+            "Trạng thái: NEED_INFO. Phản hồi của BQT: Cần ảnh CCCD",
+            "Trạng thái: NEED_INFO. Phản hồi của BQT: Ảnh mờ, vui lòng gửi lại",
+            "Trạng thái: APPROVED. Phản hồi của BQT: Đã đủ hồ sơ",
+        ])
+
+        # Tạo người đăng ký và ticket có cùng ID: BQT phải nhận cả hai thông báo.
+        user = 0
+        while user <= ticket:
+            response = guest.post("/api/auth/register", json={
+                "username": f"trungid{user}", "full_name": "Người đăng ký trùng ID", "household_code": "H1201",
+                "password": "BlueMoon@2026", "confirm_password": "BlueMoon@2026",
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+            user = response.json()["user"]["id"]
+        while ticket < user:
+            ticket = self._submit(maker, "KHAC", f"Trùng ID sau #{ticket}", None)
+        self.assertEqual(ticket, user)
+        with db_session() as conn:
+            titles = [row["title"] for row in conn.execute(
+                "SELECT title FROM notifications WHERE target_group = 'ADMIN_BQT' AND type = 'THONG_BAO' AND related_entity_id = ?",
+                (ticket,),
+            ).fetchall()]
+        self.assertEqual(len(titles), 2, titles)
+        self.assertTrue(any(title.startswith(f"Yêu cầu mới #{ticket}:") for title in titles), titles)
+
     def _run_backend(self, backend, database=""):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
             "BLUEMOON_DB_BACKEND": backend, "BLUEMOON_MYSQL_DATABASE": database,
@@ -102,6 +165,8 @@ class TicketRegressionTest(unittest.TestCase):
                     ).fetchone()[0], 0)
             with TestClient(app):
                 self._check_workflow()
+                self._check_seed_residence_ticket()
+                self._check_event_notifications()
 
     def test_ticket_workflow_sqlite(self):
         self._run_backend("sqlite")
