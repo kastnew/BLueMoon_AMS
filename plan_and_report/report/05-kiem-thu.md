@@ -327,6 +327,23 @@ Trên Windows với Python 3.12.9, SQLite tạm và MySQL 8.4.7 qua TLS cục b�
 | `TC-28` | **Đạt API/khởi động lại · Chưa đủ kiểm chéo UI** | Dũng · Probe 3/3 và restart MySQL 8.0 đạt. Còn thiếu lượt bấm trình duyệt bởi thành viên khác (**`OBS-14`**). |
 | `BM-01`–`BM-06` | `BM-01`–`BM-03`: **Đóng (Pass)** · `BM-04`: **Mở (`OBS-15`)** · `BM-05`: **Theo dõi** · `BM-06`: **Mở (`OBS-14`)** | Đối chiếu [issues.md](issues.md) |
 
+#### PL-47 · 23/12/2026
+
+Hoàng Trọng Đức Anh kiểm tra lược đồ bàn giao trên `work/ducanh/docs-schema-delivery`, nền `main@b4da148`. Môi trường Windows, Python 3.14.7, SQLite 3.53.2 và MySQL Server/Client 8.4.7 cục bộ qua TLS có xác minh CA và tên máy chủ. Dùng tệp, schema và thư mục chứng từ thử riêng.
+
+| Phép kiểm | Kết quả trên cả hai hệ |
+| --- | --- |
+| Khởi tạo sạch và chạy lại | 16 bảng, 128 cột và 19 khóa ngoại. Có 5 tài khoản, 18 căn, 15 hộ, 32 nhân khẩu. Không phát sinh bản ghi khi khởi tạo lại |
+| Đối chiếu [ERD và kiểu cột](03-thiet-ke.md#31-thiết-kế-cơ-sở-dữ-liệu) | Hai SVG gồm 10 và 8 thực thể, trùng 2 bảng. Hai khối Mermaid khớp 19 quan hệ, gồm 7 khóa ngoại có thể rỗng. Kiểu khóa con khớp khóa cha, không có dòng mồ côi. SQLite trả `ok` khi kiểm tra toàn vẹn |
+| Nâng cấp từ 15 bảng | Giữ nguyên dữ liệu của cả 15 bảng, gồm 180 hóa đơn và 179 giao dịch. Hai phí bắt buộc có giá 6.000 và 7.000 đ/m² từ 01/01/2026, không tạo lịch sử cho quỹ tự nguyện. Chạy lại vẫn có 2 mốc giá |
+| Kiểm tra sau nâng cấp | Tập tên cột, kiểu cột và khóa ngoại khớp bản cài sạch của từng hệ. Chỉ mục `uq_payments_active_reference` là duy nhất. Các truy vấn trong [05B §3.4–3.5](05B-huong-dan-cai-dat.md#34-nâng-cấp-cơ-sở-dữ-liệu-có-giao-dịch-chuyển-khoản) chạy đạt |
+
+Để tái lập mẫu nâng cấp, dùng DDL tại `2cc07a7` trong đích trống. Với MySQL, chỉ dùng phần từ lệnh `CREATE TABLE` đầu tiên để tránh chuyển sang tên CSDL cố định của bản cũ. Nạp bộ mẫu hiện tại, bỏ qua riêng bước điền lịch sử giá lúc dựng mẫu 15 bảng. Trước khi nâng cấp, giữ bản sao tạm bằng SQLite Backup API hoặc `mysqldump` và ghi nhận từng dòng của 15 bảng. Chạy `init_db(seed_data=False)` rồi `init_db()`, đối chiếu dữ liệu sau mỗi lần. Các tệp thử được dọn sau khi kiểm tra.
+
+**17/17 ca đạt**, không bỏ qua, trong 25,913 giây. Chạy hai ca [khởi tạo](../../bluemoon-web/tests/test_mysql_bootstrap.py), tám ca `FeePriceHistoryTest` và `TransferIdempotencyTest` trong [hồi quy tài chính](../../bluemoon-web/tests/test_billing_regression.py), bảy ca [sao lưu và phục hồi](../../bluemoon-web/tests/test_backup_regression.py). Đã kiểm cả trường hợp trùng tham chiếu, khôi phục dữ liệu và chứng từ trên đích cô lập.
+
+**Giới hạn.** Lượt PL-46 tại [7a87b01](https://github.com/kastnew/BLueMoon_AMS/commit/7a87b01) ghi nhận hai ca sao lưu thất bại với client 8.0.46. PL-47 dùng client 8.4.7. Thử riêng SQLite 14 bảng tại `327b6cf` gặp lỗi `no such column: id_number_hash` khi tạo chỉ mục. Xem [nhật ký vấn đề](issues.md) trước khi xử lý dữ liệu cũ hơn mốc gốc.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |

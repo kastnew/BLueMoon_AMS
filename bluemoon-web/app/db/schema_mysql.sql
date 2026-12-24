@@ -1,6 +1,6 @@
 -- ============================================================================
 -- HỆ THỐNG QUẢN LÝ VÀ THU PHÍ CHUNG CƯ BLUEMOON (BLUEMOON AMS v1.0)
--- Lược đồ MySQL 8.x chuẩn hóa (15 bảng: 14 bảng nghiệp vụ + phiên thu hồi)
+-- Lược đồ MySQL 8.x gồm 16 bảng ứng dụng, 19 khóa ngoại (UC001 - UC020)
 -- Bắt buộc dùng DECIMAL cho tiền tệ và diện tích (NFR-03), hỗ trợ TLS (NFR-005)
 -- Chạy lược đồ trong cơ sở dữ liệu BlueMoon đã được tạo và chọn khi kết nối.
 -- ============================================================================
@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS fee_categories (
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
 ) ENGINE=InnoDB;
 
--- Lịch sử đơn giá phí bắt buộc (UC010)
+-- 9. Lịch sử đơn giá phí bắt buộc (UC010)
 CREATE TABLE IF NOT EXISTS fee_category_prices (
     fee_category_id BIGINT NOT NULL,
     unit_price DECIMAL(15, 2) NOT NULL,
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS fee_category_prices (
     CHECK (end_date IS NULL OR start_date <= end_date)
 ) ENGINE=InnoDB;
 
--- 9. Khoản phải thu / Hóa đơn (UC011, UC012)
+-- 10. Khoản phải thu / Hóa đơn (UC011, UC012)
 CREATE TABLE IF NOT EXISTS invoices (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     household_id BIGINT NOT NULL,
@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     CONSTRAINT fk_inv_fc FOREIGN KEY (fee_category_id) REFERENCES fee_categories(id)
 ) ENGINE=InnoDB;
 
--- 10. Thanh toán / Biên lai (UC013, UC014)
+-- 11. Thanh toán / Biên lai (UC013, UC014)
 CREATE TABLE IF NOT EXISTS payments (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     receipt_code VARCHAR(40) NOT NULL UNIQUE,
@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS payments (
     CONSTRAINT fk_pay_col FOREIGN KEY (collector_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
--- 11. Chốt sổ công nợ (UC015)
+-- 12. Chốt sổ công nợ (UC015)
 CREATE TABLE IF NOT EXISTS debt_closings (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     billing_month CHAR(7) NOT NULL UNIQUE,
@@ -180,7 +180,7 @@ CREATE TABLE IF NOT EXISTS debt_closings (
     CONSTRAINT fk_dc_user FOREIGN KEY (closed_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
--- 12. Thông báo & Nội quy (UC017, UC018)
+-- 13. Thông báo & Nội quy (UC017, UC018)
 CREATE TABLE IF NOT EXISTS notifications (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(200) NOT NULL,
@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     CONSTRAINT fk_noti_pub FOREIGN KEY (publisher_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
--- 13. Nhật ký hoạt động & Cảnh báo (UC019)
+-- 14. Nhật ký hoạt động & Cảnh báo (UC019)
 CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NULL,
@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
--- 14. Sao lưu dữ liệu (UC020)
+-- 15. Sao lưu dữ liệu (UC020)
 CREATE TABLE IF NOT EXISTS backups (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     file_name VARCHAR(255) NOT NULL,
@@ -221,7 +221,7 @@ CREATE TABLE IF NOT EXISTS backups (
     CONSTRAINT fk_bk_user FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
--- 15. Danh sách phiên đã thu hồi phía máy chủ (UC002, NFR-02)
+-- 16. Danh sách phiên đã thu hồi phía máy chủ (UC002, NFR-02)
 CREATE TABLE IF NOT EXISTS revoked_sessions (
     jti VARCHAR(64) PRIMARY KEY,
     revoked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

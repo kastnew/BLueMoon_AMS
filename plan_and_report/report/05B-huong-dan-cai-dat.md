@@ -1,7 +1,7 @@
 # 05B – Hướng dẫn cài đặt và vận hành phần mềm demo
 
 **IT3180 · Học kỳ 20261 · Nhóm 20 · BlueMoon AMS**  
-**Tài liệu đi kèm mục 05** · **Mốc tích hợp đến PL-40** `7967afa`
+**Tài liệu đi kèm mục 05** · **Mốc kiểm tra lược đồ** `main@b4da148` · PL-47
 
 [Báo cáo kiểm thử](05-kiem-thu.md) · [Thiết kế hệ thống](03-thiet-ke.md) · [Kịch bản demo](06-kich-ban-demo.md)
 
@@ -88,15 +88,68 @@ Repo cũng cung cấp `bash start_unix.sh`. Hướng dẫn tham chiếu cho macO
 
 ### 3.3 Khởi tạo dữ liệu mẫu trên MySQL 8.x
 
-Tạo một cơ sở dữ liệu thử trống với bộ ký tự `utf8mb4` và cấp cho tài khoản ứng dụng quyền `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE` và `REFERENCES` trên cơ sở dữ liệu đó. Lệnh cài `requirements.txt` ở §3.1 hoặc §3.2 cài luôn trình điều khiển PyMySQL.
+Tạo một cơ sở dữ liệu thử trống với bộ ký tự `utf8mb4`. Lượt PL-47 dùng tài khoản riêng có quyền `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `REFERENCES`, `ALTER` và `INDEX` trong schema thử. Ứng dụng chạy `ALTER TABLE payments` khi thiếu chỉ mục mã chuyển khoản. Quyền sao lưu được nêu tại §5.1. Lệnh cài `requirements.txt` ở §3.1 hoặc §3.2 cài luôn trình điều khiển PyMySQL.
 
 Đặt `BLUEMOON_DB_BACKEND=mysql` cùng các biến `BLUEMOON_MYSQL_HOST`, `BLUEMOON_MYSQL_PORT`, `BLUEMOON_MYSQL_DATABASE`, `BLUEMOON_MYSQL_USER` và `BLUEMOON_MYSQL_PASSWORD`. Khi dùng TLS có xác thực, đặt `BLUEMOON_MYSQL_SSL=1` và trỏ `BLUEMOON_MYSQL_SSL_CA` đến tệp CA. Chạy `run.py` với cấu hình trên. Ứng dụng sẽ tạo bảng trong cơ sở dữ liệu đã chọn và nạp dữ liệu mẫu ở lần khởi động đầu tiên. Dùng tài khoản mẫu ở §4 để kiểm tra đăng nhập sau khi khởi động và sau khi chạy lại ứng dụng.
 
 ### 3.4 Nâng cấp cơ sở dữ liệu có giao dịch chuyển khoản
 
-Tạo bản sao dữ liệu trước khi nâng cấp. Khi khởi động, ứng dụng tự cài chỉ mục duy nhất trên mã tham chiếu đã bỏ khoảng trắng ở hai đầu và quy về chữ hoa. Chỉ mục áp dụng cho giao dịch đang chờ đối soát hoặc đã xác nhận trên SQLite và MySQL. Tài khoản khởi tạo MySQL cần quyền thay đổi lược đồ theo cấu hình cài đặt.
+Quy trình đã kiểm từ lược đồ 15 bảng tại `2cc07a7` lên [lược đồ 16 bảng](03-thiet-ke.md#31-thiết-kế-cơ-sở-dữ-liệu). Thực hiện lần đầu trên bản sao cô lập. Nếu tệp SQLite cũ thiếu `residents.id_number_hash` như bản 14 bảng `327b6cf`, dừng trước khi chạy bản mới. Việc tạo chỉ mục sẽ lỗi trước khi ứng dụng bổ sung cột này. Với MySQL, đối chiếu cột và kiểu của các bảng cũ vì `CREATE TABLE IF NOT EXISTS` giữ nguyên cấu trúc bảng đã tồn tại.
+
+1. **Giữ bản an toàn.** Tạm dừng ghi và lịch sao lưu. Ghi SHA mã nguồn, backend, số dòng từng bảng, một hóa đơn và biên lai mẫu. Giữ riêng khóa `BLUEMOON_SECRET_KEY` hoặc tệp `.secret_key` hiện dùng. Lưu CSDL và kho chứng từ cùng mốc theo §5.1–5.2. Với bản cũ chưa hỗ trợ gói chứng từ, sao lưu riêng thư mục upload khi đã dừng ghi. Dùng SQLite Backup API khi còn WAL. Xác minh bản sao trên đích thử trước khi tiếp tục.
+2. **Kiểm tra trước khi đổi.** Trên bản sao, kiểm tra `users` đã có tài khoản và chạy truy vấn dưới đây. Nếu `users` trống ngoài dự kiến, dừng để kiểm tra lại đích vì `run.py` sẽ nạp dữ liệu mẫu.
+
+```sql
+SELECT UPPER(TRIM(reference_code)) AS ma, COUNT(*) AS so_giao_dich
+FROM payments
+WHERE status IN ('PENDING_RECONCILIATION', 'CONFIRMED')
+  AND TRIM(reference_code) <> ''
+GROUP BY UPPER(TRIM(reference_code))
+HAVING COUNT(*) > 1;
+```
 
 Nếu ứng dụng báo có mã chuyển khoản trùng khi nâng cấp, đối chiếu từng giao dịch với sao kê và hồ sơ thu của ban quản trị trước khi sửa dữ liệu. Giữ lại bản sao và nhật ký xử lý. Khởi động lại sau khi mỗi mã chỉ còn một giao dịch đang chờ hoặc đã xác nhận. Ứng dụng giữ nguyên các dòng trùng khi dừng nâng cấp.
+
+3. **Nâng cấp.** Trỏ cấu hình §3.1–3.3 đến bản sao và thư mục chứng từ thử. Đặt `BLUEMOON_DISABLE_SCHEDULER=1` cho lượt thử. Từ `bluemoon-web`, chạy `python run.py` bằng môi trường đã cài phụ thuộc. Ứng dụng tạo bảng lịch sử giá, cài chỉ mục chống trùng và điền giá cho phí bắt buộc chưa có lịch sử. Dừng tiến trình sau khi kiểm tra health.
+4. **Kiểm chứng.** Chạy các truy vấn §3.5, khởi động lại với cùng cấu hình và chạy lại truy vấn. So sánh số dòng, hóa đơn, biên lai và chứng từ với mốc đã giữ. Chỉ chuyển sang đích đã kiểm khi kết quả khớp. Trả lịch sao lưu về cấu hình ban đầu.
+5. **Quay lại khi lỗi.** Dừng tiến trình, giữ bản thử lỗi và log để đối chiếu. Chạy lại phiên bản cũ với CSDL, chứng từ và khóa ban đầu trên đích nguyên vẹn. Nếu cần, phục hồi từ bản an toàn ở bước 1 sang đích riêng. Kiểm tra đăng nhập, số dư và tệp mẫu trước khi mở ghi. Đổi SHA ứng dụng không hoàn tác các thay đổi DDL đã ghi.
+
+### 3.5 Xác nhận lược đồ và dữ liệu
+
+Trên schema riêng của BlueMoon, kết quả mong đợi là **16 bảng, 128 cột, 19 khóa ngoại** và một chỉ mục duy nhất `uq_payments_active_reference`. Trên SQLite, mở đúng tệp rồi chạy các lệnh sau. `foreign_key_check` phải trả về 0 dòng và `integrity_check` phải trả `ok`.
+
+```sql
+SELECT COUNT(*) AS so_bang,
+       SUM((SELECT COUNT(*) FROM pragma_table_info(t.name))) AS so_cot,
+       SUM((SELECT COUNT(*) FROM pragma_foreign_key_list(t.name))) AS so_fk
+FROM sqlite_master AS t WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%';
+PRAGMA index_list('payments');
+PRAGMA foreign_key_check;
+PRAGMA integrity_check;
+```
+
+Trên MySQL, chọn đúng schema thử và kiểm tra `Non_unique = 0` ở kết quả cuối.
+
+```sql
+SELECT DATABASE() AS ten_db, COUNT(*) AS so_bang
+FROM information_schema.tables
+WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE';
+SELECT COUNT(*) AS so_cot FROM information_schema.columns
+WHERE table_schema = DATABASE();
+SELECT COUNT(*) AS so_fk FROM information_schema.key_column_usage
+WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL;
+SHOW INDEX FROM payments WHERE Key_name = 'uq_payments_active_reference';
+```
+
+Trên cả hai hệ, truy vấn đầu phải trả 0 dòng. Với mẫu gốc, truy vấn sau trả hai mốc 6.000 và 7.000 đ/m² từ 01/01/2026. Danh mục có lịch sử từ trước giữ các mốc riêng. [Kết quả chạy PL-47](05-kiem-thu.md#pl-47--23122026)
+
+```sql
+SELECT f.id FROM fee_categories f
+WHERE f.type = 'BAT_BUOC_DIEN_TICH'
+  AND NOT EXISTS (SELECT 1 FROM fee_category_prices p WHERE p.fee_category_id = f.id);
+SELECT fee_category_id, unit_price, start_date, end_date
+FROM fee_category_prices ORDER BY fee_category_id, start_date;
+```
 
 ## 4. Truy cập và sử dụng
 
@@ -137,7 +190,9 @@ Mật khẩu chung của tài khoản mẫu là `BlueMoon@2026`. Trang đăng nh
 
 ### 5.1 Tạo và xác minh gói sao lưu MySQL
 
-Đặt MySQL Client 8.x chứa `mysqldump` trên `PATH` của máy chạy Web, hoặc đặt `BLUEMOON_MYSQLDUMP` trỏ đến chương trình đó. Tài khoản kết nối cần quyền đọc lược đồ, quyền `LOCK TABLES` trên bảng `tickets` và các quyền cần thiết cho `mysqldump` trên lược đồ sao lưu. Kết nối dump sử dụng cấu hình TLS của ứng dụng. [Quyền của mysqldump](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html)
+Dùng **MySQL Client 8.4** cho cả `mysqldump` và `mysql` (đã kiểm 8.4.7). Đặt hai chương trình trên `PATH` hoặc trỏ `BLUEMOON_MYSQLDUMP` và `BLUEMOON_MYSQL_CLIENT` tới đúng tệp thực thi. Kiểm tra cả hai bằng `--version`. PL-46 ghi nhận `mysqldump.exe` 8.0.46 trên Windows từ chối `--no-login-paths`. Nếu gói có trạng thái `FAILED`, dừng nâng cấp, kiểm tra phiên bản client rồi tạo và xác minh lại bản sao.
+
+Tài khoản kết nối cần quyền đọc lược đồ, quyền `LOCK TABLES` trên bảng `tickets` và các quyền cần thiết cho `mysqldump` trên lược đồ sao lưu. Kết nối dump sử dụng cấu hình TLS của ứng dụng. [Quyền của mysqldump](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html)
 
 Khi tạo gói, hệ thống giữ khóa đọc bảng `tickets` trong lúc xuất snapshot InnoDB và chép chứng từ đã tham chiếu. Gói `.mysql.zip` chứa `database.sql`, `manifest.json` và chứng từ trong `attachments/`. Tệp `.sha256` bên cạnh gói dùng để xác minh trên máy chủ. Dùng nút **Kiểm tra** trước khi tải gói. Nếu dump lỗi hoặc thiếu chứng từ, nhật ký và danh sách sao lưu ghi trạng thái `FAILED`. [Khóa đọc MySQL](https://dev.mysql.com/doc/refman/8.4/en/lock-tables.html)
 

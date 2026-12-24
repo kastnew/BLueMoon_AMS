@@ -1,6 +1,6 @@
 -- ============================================================================
 -- HỆ THỐNG QUẢN LÝ VÀ THU PHÍ CHUNG CƯ BLUEMOON (BLUEMOON AMS v1.0)
--- Lược đồ 15 bảng chuẩn theo Đặc tả SRS (UC001 - UC020 + thu hồi phiên)
+-- Lược đồ SQLite gồm 16 bảng ứng dụng, 19 khóa ngoại (UC001 - UC020)
 -- Tiền tệ & Diện tích lưu dạng chuỗi DECIMAL 2 chữ số thập phân (NFR-03)
 -- Dữ liệu nhạy cảm (CCCD, SĐT, Email) được mã hóa ở tầng ứng dụng (NFR-005)
 -- ============================================================================
@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS fee_categories (
     status TEXT NOT NULL DEFAULT 'ACTIVE' -- ACTIVE, INACTIVE
 );
 
--- Lịch sử đơn giá phí bắt buộc (UC010)
+-- 9. Lịch sử đơn giá phí bắt buộc (UC010)
 CREATE TABLE IF NOT EXISTS fee_category_prices (
     fee_category_id INTEGER NOT NULL,
     unit_price TEXT NOT NULL,
@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS fee_category_prices (
     CHECK (end_date IS NULL OR start_date <= end_date)
 );
 
--- 9. Bảng Khoản phải thu (UC011, UC012)
+-- 10. Bảng Khoản phải thu (UC011, UC012)
 CREATE TABLE IF NOT EXISTS invoices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     household_id INTEGER NOT NULL,
@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     FOREIGN KEY (fee_category_id) REFERENCES fee_categories(id)
 );
 
--- 10. Bảng Thanh toán (UC013, UC014)
+-- 11. Bảng Thanh toán (UC013, UC014)
 CREATE TABLE IF NOT EXISTS payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     receipt_code TEXT NOT NULL UNIQUE,
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS payments (
     FOREIGN KEY (collector_id) REFERENCES users(id)
 );
 
--- 11. Bảng Chốt công nợ (UC015)
+-- 12. Bảng Chốt công nợ (UC015)
 CREATE TABLE IF NOT EXISTS debt_closings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     billing_month TEXT NOT NULL UNIQUE,
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS debt_closings (
     FOREIGN KEY (closed_by) REFERENCES users(id)
 );
 
--- 12. Bảng Thông báo (UC017, UC018)
+-- 13. Bảng Thông báo (UC017, UC018)
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     FOREIGN KEY (publisher_id) REFERENCES users(id)
 );
 
--- 13. Bảng Nhật ký hoạt động (UC019)
+-- 14. Bảng Nhật ký hoạt động (UC019)
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NULL,
@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
--- 14. Bảng Sao lưu (UC020)
+-- 15. Bảng Sao lưu (UC020)
 CREATE TABLE IF NOT EXISTS backups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     file_name TEXT NOT NULL,
@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS backups (
     FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
--- 15. Bảng Phiên đăng nhập đã thu hồi phía máy chủ (UC002, NFR-02)
+-- 16. Bảng Phiên đăng nhập đã thu hồi phía máy chủ (UC002, NFR-02)
 CREATE TABLE IF NOT EXISTS revoked_sessions (
     jti TEXT PRIMARY KEY,
     revoked_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))

@@ -77,7 +77,7 @@ docker compose -f deploy/compose.yaml up -d
    - Đăng nhập bằng tài khoản mẫu, tạo dữ liệu thử, dừng server (`Ctrl+C`) rồi chạy lại `run.py` với cùng đường dẫn để xác nhận dữ liệu vẫn tồn tại.
 2. **Quay về trạng thái đã kiểm / dữ liệu mẫu sạch:**
    - Với SQLite demo: dừng server, khôi phục cặp `.db` + `.db.attachments.zip` từ thư mục backup (hoặc xóa file `.db` thử để `run.py` seed lại dữ liệu mẫu mới).
-   - Với MySQL: dùng bản sao lưu `.mysql.zip` đã xác minh theo hướng dẫn `05B §5.2` hoặc `git checkout <SHA>` nếu cần quay về mã nguồn ứng viên trước đó.
+   - Với MySQL, phục hồi gói `.mysql.zip` đã xác minh vào schema và kho tệp trống theo [05B §5.2](../../plan_and_report/report/05B-huong-dan-cai-dat.md#52-phục-hồi-csdl-và-chứng-từ). Nếu phải quay về phiên bản cũ, dùng đúng mã nguồn, CSDL, kho tệp và khóa cùng mốc. Đổi mã nguồn không hoàn tác DDL.
 
 ---
 
@@ -88,3 +88,9 @@ docker compose -f deploy/compose.yaml up -d
   - `dev` (mặc định trong `.env.example`): chạy nhanh với `BLUEMOON_DB_BACKEND=sqlite` (`data/bluemoon_demo_20.db`) qua HTTP `http://127.0.0.1:8000`.
   - `staging`: bắt buộc `BLUEMOON_DB_BACKEND=mysql` + `BLUEMOON_MYSQL_SSL=1` + `BLUEMOON_MYSQL_SSL_CA` và HTTPS (`mkcert` trên `127.0.0.1:8443`).
 - **Giữ dữ liệu qua các lần khởi động lại:** Giữ nguyên `BLUEMOON_DB_PATH` (hoặc schema MySQL), `BLUEMOON_UPLOAD_DIR`, `BLUEMOON_BACKUP_DIR` và `BLUEMOON_SECRET_KEY` trong `.env`.
+
+## 8. Kiểm tra trước khi nâng cấp CSDL (PL-47)
+
+1. Dừng ghi. Giữ bản sao đã xác minh cùng chứng từ, khóa và SHA ứng dụng. Với MySQL, trỏ `BLUEMOON_MYSQLDUMP` và `BLUEMOON_MYSQL_CLIENT` đến bộ **Client 8.4**. PL-46 ghi nhận `mysqldump` 8.0.46 từ chối `--no-login-paths`. Không dùng gói `FAILED` để quay lui.
+2. Dùng bản sao riêng của lược đồ 15 bảng tại `2cc07a7`. Kiểm tra trùng mã chuyển khoản và quyền tạo chỉ mục trước khi chạy `run.py`. Xem [05B §3.4–3.5](../../plan_and_report/report/05B-huong-dan-cai-dat.md#34-nâng-cấp-cơ-sở-dữ-liệu-có-giao-dịch-chuyển-khoản) để kiểm tra điều kiện và chạy SQL trên đúng backend.
+3. Xác nhận **16 bảng, 128 cột, 19 khóa ngoại**. Mỗi phí bắt buộc có lịch sử giá, chỉ mục `uq_payments_active_reference` có hiệu lực. Khởi động lại, kiểm tra các mốc giá, hóa đơn, biên lai và chứng từ trước khi chuyển cấu hình sang đích đã kiểm.
