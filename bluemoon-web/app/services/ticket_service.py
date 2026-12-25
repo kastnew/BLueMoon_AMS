@@ -18,6 +18,7 @@ from app.core.config import (
 )
 from app.core.formatting import (
     calculate_age_on,
+    format_datetime_vn,
     local_now_iso,
     parse_date,
     validate_cccd,
@@ -424,7 +425,14 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
             proposed_str = json.dumps(proposed_raw, ensure_ascii=False)
 
     with db_session() as conn:
-        if ticket_dao.find_duplicate_open_ticket(conn, int(hh_id), ttype, title):
+        duplicate = ticket_dao.find_duplicate_open_ticket(conn, int(hh_id), ttype, title)
+        if duplicate and duplicate["status"] == "NEED_INFO":
+            raise ConflictError(
+                f"Yêu cầu #{duplicate['id']} cùng nội dung đang chờ bạn bổ sung thông tin. "
+                "Hãy mở yêu cầu đó và chọn Gửi bổ sung.",
+                field="title",
+            )
+        if duplicate:
             raise ConflictError("Đã tồn tại yêu cầu tương tự đang chờ Ban Quản trị xử lý.", field="title")
 
     with transaction() as conn:
@@ -452,6 +460,42 @@ def create_ticket(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
             publisher_id=resident["id"],
         )
     return get_ticket_detail(resident, tid)
+
+
+def supplement_ticket(actor: dict[str, Any] | None, ticket_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    """Cư dân bổ sung thông tin khi BQT yêu cầu; phiếu quay lại Chờ duyệt (UC008, UC009)."""
+    resident = require_role(actor, ROLE_RESIDENT)
+    text = str(data.get("content") or "").strip()
+    if not text:
+        raise ValidationError("Vui lòng nhập nội dung bổ sung.", field="content")
+
+    with transaction() as conn:
+        ticket = ticket_dao.find_ticket_by_id(conn, ticket_id, for_update=True)
+        if not ticket:
+            raise NotFoundError(f"Không tìm thấy yêu cầu #{ticket_id}.")
+        if int(ticket["household_id"]) != int(resident.get("household_id") or -1):
+            raise ForbiddenError("Cư dân chỉ được bổ sung yêu cầu của hộ gia đình mình.")
+        if ticket["status"] != "NEED_INFO":
+            raise ConflictError("Yêu cầu này không ở trạng thái Cần bổ sung.")
+
+        sent_at = local_now_iso()
+        att_name, att_path = _save_attachment(data.get("attachment_name"), data.get("attachment_data_b64"))
+        ticket_dao.update_ticket_supplement(
+            conn, ticket_id, f"{ticket['content']}\n\n[Bổ sung lúc {format_datetime_vn(sent_at)}]\n{text}",
+            att_name or ticket["attachment_name"], att_path or ticket["attachment_path"],
+        )
+        replaced = f"NEW_ATTACHMENT,OLD:{ticket['attachment_path'] or '-'}" if att_path else "TEXT"
+        log_action(conn, resident["id"], "TICKET_SUPPLEMENT", f"ticket:{ticket_id}", replaced, is_alert=False)
+        publish_event_notification(
+            conn,
+            f"Cư dân bổ sung yêu cầu #{ticket_id}: {ticket['title']}",
+            f"Hộ gia đình {resident.get('household_code') or ticket['household_id']} bổ sung lúc {format_datetime_vn(sent_at)}: {text}",
+            "THONG_BAO",
+            ROLE_ADMIN,
+            related_entity_id=ticket_id,
+            publisher_id=resident["id"],
+        )
+    return get_ticket_detail(resident, ticket_id)
 
 
 def _lock_proposal_target(conn: Any, household_id: int, action: str, proposed: dict[str, Any]) -> dict[str, Any] | None:

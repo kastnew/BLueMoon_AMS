@@ -50,6 +50,14 @@ async def api_create_ticket(request: Request) -> JSONResponse:
 
 
 @handle_errors
+async def api_supplement_ticket(request: Request) -> JSONResponse:
+    user = get_current_user(request)
+    data = await read_json_body(request)
+    t = ticket_service.supplement_ticket(user, int(request.path_params["id"]), data)
+    return JSONResponse({"ticket": t, "message": "Đã gửi thông tin bổ sung tới Ban Quản trị."})
+
+
+@handle_errors
 async def api_process_ticket(request: Request) -> JSONResponse:
     user = get_current_user(request)
     tid = int(request.path_params["id"])
@@ -75,5 +83,6 @@ routes = [
     Route("/api/tickets", api_create_ticket, methods=["POST"]),
     Route("/api/tickets/{id:int}", api_get_ticket, methods=["GET"]),
     Route("/api/tickets/{id:int}/attachment", api_get_ticket_attachment, methods=["GET"]),
+    Route("/api/tickets/{id:int}/supplement", api_supplement_ticket, methods=["POST"]),
     Route("/api/tickets/{id:int}/process", api_process_ticket, methods=["POST"]),
 ]
