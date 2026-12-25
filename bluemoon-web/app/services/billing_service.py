@@ -590,7 +590,7 @@ def list_invoices(
         rows = conn.execute(
             f"""
             SELECT i.*, h.household_code, a.apartment_number, r.full_name AS head_name,
-                   fc.name AS fee_name,
+                   fc.name AS fee_name, fc.type AS fee_type,
                    COALESCE(NULLIF(i.unit_price, '0.00'), fc.unit_price) AS unit_price,
                    CASE WHEN dc.id IS NOT NULL THEN 1 ELSE 0 END AS is_closed_period
             FROM invoices i
@@ -845,7 +845,7 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
 
         billing_dao.ensure_reference_available(conn, ref)
 
-        if fc["type"] == "BAT_BUOC_DIEN_TICH":
+        if fc["type"] != "TU_NGUYEN":
             if invoice_id is None:
                 raise ValidationError("Khoản phí bắt buộc phải gắn với hóa đơn cụ thể.", field="invoice_id")
             inv = billing_dao.find_invoice_by_id(conn, invoice_id, for_update=True)
