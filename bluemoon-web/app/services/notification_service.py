@@ -9,7 +9,7 @@ from app.core.config import ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
 from app.core.formatting import local_now_iso, parse_date
 from app.core.security import NotFoundError, ValidationError, require_active_user, require_role
 from app.dao import notification_dao
-from app.db.database import MySQLConnectionAdapter, db_session, transaction
+from app.db.database import db_session, transaction
 from app.services.system_service import log_action
 
 VALID_TYPES = {
@@ -97,8 +97,7 @@ def list_notifications(
         # UC018: Chỉ hiển thị thông báo PUBLISHED còn trong khoảng hiệu lực thuộc đối tượng nhận của người dùng
         today_iso = date.today().isoformat()
         where.append("n.status = 'PUBLISHED'")
-        where.append("__EFF_FROM_FILTER__")
-        where.append("__EFF_TO_FILTER__")
+        where.append("__EFFECTIVE_FILTER__")
         params.extend([today_iso, today_iso])
 
         allowed_targets = ["ALL", user["role"], f"USER:{user['id']}"]
@@ -128,22 +127,8 @@ def list_notifications(
     offset = max(0, (page - 1) * page_size)
 
     with db_session() as conn:
-        is_mysql = isinstance(conn, MySQLConnectionAdapter)
-        eff_from_sql = (
-            "(n.effective_from IS NULL OR n.effective_from <= ?)"
-            if is_mysql
-            else "(n.effective_from IS NULL OR n.effective_from = '' OR n.effective_from <= ?)"
-        )
-        eff_to_sql = (
-            "(n.effective_to IS NULL OR n.effective_to >= ?)"
-            if is_mysql
-            else "(n.effective_to IS NULL OR n.effective_to = '' OR n.effective_to >= ?)"
-        )
-        resolved_where = [
-            eff_from_sql if part == "__EFF_FROM_FILTER__" else (eff_to_sql if part == "__EFF_TO_FILTER__" else part)
-            for part in where
-        ]
-        where_sql = " AND ".join(resolved_where)
+        effective_sql = notification_dao.effective_on_condition(conn, "n")
+        where_sql = " AND ".join(effective_sql if part == "__EFFECTIVE_FILTER__" else part for part in where)
         total, items = notification_dao.list_notifications_paginated(conn, where_sql, params, page_size, offset)
 
     return {

@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -180,6 +181,55 @@ class AuthLifecycleRegressionTest(unittest.TestCase):
             json={"role": "ADMIN_BQT", "status": "LOCKED"},
         )
         self.assertIn(r_lock.status_code, (400, 409), r_lock.text)
+
+    def test_registration_decisions_apply_only_to_pending_accounts(self) -> None:
+        """OBS-23: duyệt và từ chối đăng ký không đổi được tài khoản đã qua bước chờ duyệt."""
+        from app.db.database import db_session, transaction
+
+        admin = TestClient(self.app)
+        login = admin.post("/api/auth/login", json={"username": "admin_bqt", "password": "BlueMoon@2026"})
+        admin_id = login.json()["user"]["id"]
+        with transaction() as conn:
+            conn.execute("UPDATE users SET status = 'DISABLED' WHERE username = 'cudan1202'")
+
+        def snapshot():
+            with db_session() as conn:
+                rows = conn.execute("SELECT id, username, role, status, household_id, token_version FROM users").fetchall()
+            return {row["username"]: dict(row) for row in rows}
+
+        before = snapshot()
+        household_id = before["cudan1201"]["household_id"]
+        for user_id in (before["cudan1202"]["id"], before["thuquy"]["id"], admin_id):
+            for route, body in (("approve", {"role": "CU_DAN", "household_id": household_id}), ("reject", {"reason": "Thử"})):
+                with self.subTest(user_id=user_id, route=route):
+                    response = admin.post(f"/api/accounts/{user_id}/{route}", json=body)
+                    self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(snapshot(), before)
+
+        pending = before["cudan1205"]
+        self.assertEqual(pending["status"], "PENDING")
+        self.assertEqual(admin.post(f"/api/accounts/{pending['id']}/approve", json={}).status_code, 200)
+        self.assertEqual(snapshot()["cudan1205"]["status"], "ACTIVE")
+        self.assertEqual(admin.post(f"/api/accounts/{pending['id']}/approve", json={}).status_code, 409)
+
+    def test_each_lockout_notifies_admin(self) -> None:
+        """OBS-18: lần khóa sau vẫn tạo cảnh báo mới cho BQT."""
+        from app.db.database import db_session, transaction
+
+        client = TestClient(self.app)
+        for expected in (1, 2):
+            with patch("app.services.auth_service.datetime") as clock:
+                clock.now.return_value = datetime(2026, 12, 25, 10, 30, expected)
+                for _ in range(5):
+                    client.post("/api/auth/login", json={"username": "cudan1201", "password": "WrongPassword!1"})
+            with db_session() as conn:
+                contents = [row["content"] for row in conn.execute(
+                    "SELECT content FROM notifications WHERE type = 'CANH_BAO' ORDER BY id",
+                ).fetchall()]
+            self.assertEqual(len(contents), expected, contents)
+            self.assertIn(f"10:30:0{expected} ngày 25/12/2026", contents[-1])
+            with transaction() as conn:
+                conn.execute("UPDATE users SET status = 'ACTIVE', failed_login_attempts = 0 WHERE username = 'cudan1201'")
 
 
 if __name__ == "__main__":

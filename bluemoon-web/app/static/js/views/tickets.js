@@ -37,6 +37,13 @@ function parseFilenameFromDisposition(headerValue, fallbackName) {
   return fallbackName;
 }
 
+async function readFileAsBase64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
 async function downloadTicketAttachment(url, fallbackName) {
   let res;
   try {
@@ -282,7 +289,7 @@ export async function renderTicketsView(container, { user }) {
             <td>${escapeHtml(t.handler_name || "Chưa phân công")}</td>
             <td style="text-align:right;">
               <button type="button" class="btn btn-outline btn-sm" data-tk-view="${t.id}">
-                ${isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO") ? "Xem &amp; Duyệt" : "Chi tiết"}
+                ${isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO") ? "Xem &amp; Duyệt" : isResident && t.status === "NEED_INFO" ? "Xem &amp; Bổ sung" : "Chi tiết"}
               </button>
             </td>
           </tr>`
@@ -344,6 +351,7 @@ export async function renderTicketsView(container, { user }) {
     let currentTicket = res.ticket;
     const isProcessable = (t) => isAdmin && (t.status === "PENDING" || t.status === "NEED_INFO");
     const canProcessInitial = isProcessable(currentTicket);
+    const canSupplement = isResident && currentTicket.status === "NEED_INFO";
     const pInitial = currentTicket.proposed_json;
     const showApplyOptions = Boolean(pInitial && pInitial.action !== "DISPUTE_FEE");
 
@@ -412,11 +420,32 @@ export async function renderTicketsView(container, { user }) {
               </form>`
             : ""
         }
+        ${
+          canSupplement
+            ? `<form id="tk-supplement-form" class="form-stack" style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;" novalidate>
+                <div class="form-alert" hidden></div>
+                <div class="form-group">
+                  <label for="tk-supplement-content">Nội dung bổ sung <span class="req">*</span></label>
+                  <textarea id="tk-supplement-content" name="content" rows="3" placeholder="Nhập thông tin Ban Quản trị yêu cầu..."></textarea>
+                  <span class="field-error" data-error-for="content"></span>
+                </div>
+                <div class="form-group">
+                  <label for="tk-supplement-file">Chứng từ mới (JPG, PNG, PDF — tối đa 5 MB, tùy chọn)</label>
+                  <input type="file" id="tk-supplement-file" accept=".jpg,.jpeg,.png,.pdf" />
+                  ${currentTicket.has_attachment ? `<span class="muted" style="font-size:13px;">Tệp mới sẽ thay chứng từ đang đính kèm.</span>` : ""}
+                  <span class="field-error" data-error-for="attachment"></span>
+                </div>
+              </form>`
+            : ""
+        }
       `,
       footerHtml: canProcessInitial
         ? `<button type="button" class="btn btn-outline" id="tk-det-close">Đóng</button>
            <button type="submit" form="tk-process-form" class="btn btn-primary" id="tk-process-submit">Xác nhận xử lý</button>`
-        : `<button type="button" class="btn btn-primary" id="tk-det-close">Đóng</button>`,
+        : canSupplement
+          ? `<button type="button" class="btn btn-outline" id="tk-det-close">Đóng</button>
+             <button type="submit" form="tk-supplement-form" class="btn btn-primary" id="tk-supplement-submit">Gửi bổ sung</button>`
+          : `<button type="button" class="btn btn-primary" id="tk-det-close">Đóng</button>`,
     });
 
     document.getElementById("tk-det-close").onclick = closeModal;
@@ -438,6 +467,38 @@ export async function renderTicketsView(container, { user }) {
         } finally {
           dlAttBtn.disabled = false;
           dlAttBtn.textContent = originalText;
+        }
+      };
+    }
+
+    const supplementForm = document.getElementById("tk-supplement-form");
+    if (supplementForm) {
+      const sendBtn = document.getElementById("tk-supplement-submit");
+      supplementForm.onsubmit = async (e) => {
+        e.preventDefault();
+        if (sendBtn.disabled) return;
+        clearFormErrors(supplementForm);
+        sendBtn.disabled = true;
+        sendBtn.textContent = "Đang gửi...";
+        try {
+          const file = document.getElementById("tk-supplement-file").files[0];
+          const out = await apiRequest(`/api/tickets/${currentTicket.id}/supplement`, {
+            method: "POST",
+            body: {
+              content: supplementForm.content.value,
+              attachment_name: file ? file.name : null,
+              attachment_data_b64: file ? await readFileAsBase64(file) : null,
+            },
+          });
+          closeModal();
+          showToast(out.message, "success");
+          loadTickets();
+        } catch (err) {
+          if (err && err.status === 401) return;
+          showFormError(supplementForm, err?.message || "Không thể gửi thông tin bổ sung.", err?.field);
+        } finally {
+          sendBtn.disabled = false;
+          sendBtn.textContent = "Gửi bổ sung";
         }
       };
     }
@@ -790,11 +851,7 @@ export async function renderTicketsView(container, { user }) {
       }
       try {
         attName = f.name;
-        const buf = await f.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let bin = "";
-        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-        attB64 = btoa(bin);
+        attB64 = await readFileAsBase64(f);
       } catch (err) {
         attName = null;
         attB64 = null;

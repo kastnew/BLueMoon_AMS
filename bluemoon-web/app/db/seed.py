@@ -198,7 +198,7 @@ def seed_database(conn: sqlite3.Connection | MySQLConnectionAdapter) -> None:
                 ("Phí quản lý chung cư", "BAT_BUOC_DIEN_TICH", "7000.00", "2026-01-01", None, 25, "ACTIVE"),
                 ("Quỹ vì người nghèo 2026", "TU_NGUYEN", "0.00", "2026-10-01", "2026-12-31", None, "ACTIVE"),
                 ("Quỹ biển đảo Việt Nam 2026", "TU_NGUYEN", "0.00", "2026-10-01", "2026-12-31", None, "ACTIVE"),
-                ("Quỹ khuyến học & Trung thu", "TU_NGUYEN", "0.00", "2026-09-01", "2026-12-31", None, "ACTIVE"),
+                ("Quỹ khuyến học & Trung thu", "TU_NGUYEN", "0.00", "2026-09-01", "2027-12-31", None, "ACTIVE"),
             ],
         )
         backfill_fee_category_prices(conn)

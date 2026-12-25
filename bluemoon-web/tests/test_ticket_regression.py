@@ -151,6 +151,61 @@ class TicketRegressionTest(unittest.TestCase):
         self.assertEqual(len(titles), 2, titles)
         self.assertTrue(any(title.startswith(f"Yêu cầu mới #{ticket}:") for title in titles), titles)
 
+    def _check_supplement(self):
+        """OBS-22: cư dân bổ sung được phiếu BQT trả lại, đúng hộ và đúng trạng thái."""
+        maker, admin, other = (TestClient(app) for _ in range(3))
+        for client in (maker, admin, other):
+            self.addCleanup(client.close)
+        self._login(maker, "cudan1201")
+        self._login(admin, "admin_bqt")
+        self._login(other, "cudan1202")
+
+        first, second = b"%PDF-1.4\nlan 1", b"%PDF-1.4\nlan 2"
+        encoded = lambda raw: base64.b64encode(raw).decode("ascii")
+        title = "Đèn hành lang bị hỏng"
+        ticket = self._submit(maker, "KHAC", title, None, attachment_name="cu.pdf", attachment_data_b64=encoded(first))
+        url = f"/api/tickets/{ticket}/supplement"
+        extra = {"content": "Đèn cạnh thang máy tầng 12"}
+        self.assertEqual(maker.post(url, json=extra).status_code, 409)
+
+        asked = {"decision": "NEED_INFO", "response": "Cho biết vị trí"}
+        self.assertEqual(admin.post(f"/api/tickets/{ticket}/process", json=asked).status_code, 200)
+        again = maker.post("/api/tickets", json={"type": "KHAC", "title": title, "content": "Gửi lại"})
+        self.assertEqual(again.status_code, 409)
+        self.assertIn(f"#{ticket}", again.json()["error"])
+
+        self.assertEqual(other.post(url, json=extra).status_code, 403)
+        self.assertEqual(admin.post(url, json=extra).status_code, 403)
+        self.assertEqual(maker.post(url, json={"content": "  "}).status_code, 400)
+        self.assertEqual(maker.post(url, json={
+            **extra, "attachment_name": "sai.exe", "attachment_data_b64": encoded(second),
+        }).status_code, 400)
+        unchanged = maker.get(f"/api/tickets/{ticket}").json()["ticket"]
+        self.assertEqual((unchanged["status"], unchanged["content"]), ("NEED_INFO", "Đề xuất kiểm thử PL-22"))
+
+        # Chỉ gửi chữ thì giữ chứng từ cũ.
+        response = maker.post(url, json=extra)
+        self.assertEqual(response.status_code, 200, response.text)
+        detail = response.json()["ticket"]
+        self.assertEqual(detail["status"], "PENDING")
+        self.assertTrue(detail["content"].startswith("Đề xuất kiểm thử PL-22\n\n[Bổ sung lúc "), detail["content"])
+        self.assertTrue(detail["content"].endswith(extra["content"]), detail["content"])
+        self.assertEqual(admin.get(f"/api/tickets/{ticket}/attachment").content, first)
+        self.assertEqual(maker.post(url, json=extra).status_code, 409)
+
+        # Gửi tệp mới thì thay chứng từ, sau đó BQT duyệt được.
+        self.assertEqual(admin.post(f"/api/tickets/{ticket}/process", json=asked).status_code, 200)
+        response = maker.post(url, json={
+            "content": "Gửi ảnh rõ hơn", "attachment_name": "moi.pdf", "attachment_data_b64": encoded(second),
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(admin.get(f"/api/tickets/{ticket}/attachment").content, second)
+        inbox = admin.get("/api/notifications?page=1&page_size=100").json()["items"]
+        self.assertEqual(sum(n["title"].startswith(f"Cư dân bổ sung yêu cầu #{ticket}:") for n in inbox), 2)
+        response = admin.post(f"/api/tickets/{ticket}/process", json={"decision": "APPROVED"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(maker.post(url, json=extra).status_code, 409)
+
     def _run_backend(self, backend, database=""):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
             "BLUEMOON_DB_BACKEND": backend, "BLUEMOON_MYSQL_DATABASE": database,
@@ -167,6 +222,7 @@ class TicketRegressionTest(unittest.TestCase):
                 self._check_workflow()
                 self._check_seed_residence_ticket()
                 self._check_event_notifications()
+                self._check_supplement()
 
     def test_ticket_workflow_sqlite(self):
         self._run_backend("sqlite")

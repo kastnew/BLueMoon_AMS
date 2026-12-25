@@ -158,7 +158,7 @@ export async function renderBillingView(container, { user }) {
       if (retryBtn) retryBtn.onclick = renderQuickCollectTab;
       return;
     }
-    const voluntaryFunds = (feeRes.items || []).filter((f) => f.type === "TU_NGUYEN");
+    const voluntaryFunds = (feeRes.items || []).filter((f) => f.type === "TU_NGUYEN" && f.is_open);
 
     tabBody.innerHTML = `
       <div class="grid-2" style="grid-template-columns: 1fr 1.55fr;">
@@ -1665,7 +1665,7 @@ async function renderResidentBillingView(container, user) {
     apiRequest("/api/payments?page_size=50"),
     apiRequest("/api/fee-categories?type=TU_NGUYEN&status=ACTIVE"),
   ]);
-  const voluntaryFunds = feeRes.items;
+  const voluntaryFunds = feeRes.items.filter((f) => f.is_open);
 
   container.innerHTML = `
     <div class="kpi-grid">

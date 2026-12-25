@@ -76,7 +76,7 @@ def find_duplicate_open_ticket(conn: Any, household_id: int, ttype: str, title: 
     return fetch_one(
         conn,
         """
-        SELECT id FROM tickets
+        SELECT id, status FROM tickets
         WHERE household_id = ? AND type = ? AND LOWER(title) = LOWER(?) AND status IN ('PENDING', 'NEED_INFO')
         """,
         (household_id, ttype, title),
@@ -102,6 +102,20 @@ def insert_ticket(
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
         """,
         (ttype, title, content, household_id, author_id, proposed_data, attachment_name, attachment_path, created_at),
+    )
+
+
+def update_ticket_supplement(
+    conn: Any, ticket_id: int, content: str, attachment_name: str | None, attachment_path: str | None,
+) -> None:
+    execute_write(
+        conn,
+        """
+        UPDATE tickets
+        SET content = ?, attachment_name = ?, attachment_path = ?, status = 'PENDING'
+        WHERE id = ?
+        """,
+        (content, attachment_name, attachment_path, ticket_id),
     )
 
 

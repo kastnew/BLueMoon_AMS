@@ -23,6 +23,7 @@ from app.core.formatting import (
     validate_billing_month,
 )
 from app.core.security import ForbiddenError, ValidationError, require_active_user, require_role
+from app.dao import notification_dao
 from app.db.database import db_session, transaction
 from app.services.system_service import log_action_safe
 
@@ -73,13 +74,15 @@ def get_dashboard_summary(actor: dict[str, Any] | None) -> dict[str, Any]:
                 "SELECT COUNT(*) FROM tickets WHERE household_id = ? AND status IN ('PENDING', 'NEED_INFO')",
                 (hh_id,),
             ).fetchone()[0]
+            today_iso = date.today().isoformat()
             recent_notis = conn.execute(
-                """
-                SELECT id, title, type, created_at FROM notifications
-                WHERE status = 'PUBLISHED' AND target_group IN ('ALL', ?, ?, ?)
-                ORDER BY id DESC LIMIT 5
+                f"""
+                SELECT n.id, n.title, n.type, n.created_at FROM notifications n
+                WHERE n.status = 'PUBLISHED' AND n.target_group IN ('ALL', ?, ?, ?)
+                  AND {notification_dao.effective_on_condition(conn, "n")}
+                ORDER BY n.id DESC LIMIT 5
                 """,
-                (ROLE_RESIDENT, f"HOUSEHOLD:{hh_id}", f"USER:{user['id']}"),
+                (ROLE_RESIDENT, f"HOUSEHOLD:{hh_id}", f"USER:{user['id']}", today_iso, today_iso),
             ).fetchall()
             # Xu hướng nộp phí 6 tháng gần nhất của hộ
             trend_rows = conn.execute(

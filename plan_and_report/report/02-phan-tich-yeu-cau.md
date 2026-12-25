@@ -305,7 +305,7 @@ flowchart TD
 | Tác nhân, tiền điều kiện | BQT có phiên hợp lệ |
 | Dữ liệu | Tài khoản, vai trò, trạng thái, hộ gắn với cư dân và quyết định duyệt |
 | Luồng chính | 1. BQT lọc danh sách hoặc mở yêu cầu chờ. 2. Kiểm tra hồ sơ, gán vai trò và hộ thích hợp. 3. Lưu tạo mới, duyệt, chỉnh sửa hoặc vô hiệu hóa |
-| Luồng thay thế | Từ chối yêu cầu nếu dữ liệu không đạt. Chặn thao tác làm mất BQT hoạt động cuối cùng |
+| Luồng thay thế | Từ chối yêu cầu nếu dữ liệu không đạt. Chỉ duyệt hoặc từ chối được tài khoản đang chờ duyệt. Chặn thao tác làm mất BQT hoạt động cuối cùng |
 | Hậu điều kiện | Tài khoản phản ánh quyền mới và có audit. Thay đổi trạng thái hoặc quyền ảnh hưởng phiên theo quy tắc thu hồi |
 
 ### 3.6 UC005 – Quản lý căn hộ, hộ, nhân khẩu và biến động
@@ -345,7 +345,7 @@ flowchart TD
 | Tác nhân, tiền điều kiện | Cư dân đã đăng nhập và gắn với hộ |
 | Dữ liệu | Tiêu đề, loại, nội dung, dữ liệu đề xuất nếu có, chứng từ JPG/PNG/PDF tối đa 5 MB |
 | Luồng chính | 1. Cư dân chọn loại hồ sơ hoặc phản ánh phí. 2. Gửi đề xuất từ phạm vi hộ. 3. Hệ thống lưu ticket `PENDING`, ghi dữ liệu gốc khi có phần thay đổi và thông báo BQT |
-| Luồng thay thế | Báo lỗi nếu loại, dữ liệu hoặc tệp đính kèm không hợp lệ. Từ chối đề xuất tham chiếu ngoài hộ |
+| Luồng thay thế | Báo lỗi nếu loại, dữ liệu hoặc tệp đính kèm không hợp lệ. Từ chối đề xuất tham chiếu ngoài hộ. Khi BQT yêu cầu bổ sung, cư dân gửi thêm nội dung hoặc chứng từ ngay trên ticket đó và ticket trở lại `PENDING` |
 | Hậu điều kiện | Có ticket để theo dõi. Hồ sơ nghiệp vụ chỉ cập nhật khi qua UC009 |
 
 ### 3.10 UC009 – BQT xử lý yêu cầu
@@ -375,7 +375,7 @@ flowchart TD
 | Tác nhân, tiền điều kiện | BQT hoặc thủ quỹ, có hộ hoạt động và khoản bắt buộc |
 | Dữ liệu | Kỳ thu, loại phí hoặc toàn bộ phí bắt buộc, diện tích, đơn giá, hạn |
 | Luồng chính | 1. BQT hoặc thủ quỹ chọn kỳ và khoản phí cần lập. 2. Hệ thống chọn đơn giá theo kỳ, tính số phải thu cho từng hộ và hiển thị nợ kỳ trước để tham chiếu. 3. Người dùng xem bảng tính và xác nhận. 4. Hệ thống tạo hóa đơn chưa có và thông báo cho hộ tương ứng |
-| Luồng thay thế | Báo lỗi kỳ hoặc diện tích. Bỏ qua hóa đơn đã có. Khi toàn bộ hóa đơn đã tồn tại, phản hồi xung đột |
+| Luồng thay thế | Báo lỗi kỳ hoặc diện tích. Bỏ qua hóa đơn đã có. Khi toàn bộ hóa đơn đã tồn tại hoặc kỳ đã chốt sổ, phản hồi xung đột |
 | Hậu điều kiện | Mỗi hóa đơn mới có kỳ, diện tích, đơn giá và số tiền theo BR-04–05 |
 
 ### 3.13 UC012 – Tra cứu phí, công nợ và lịch sử
@@ -395,7 +395,7 @@ flowchart TD
 | Tác nhân, tiền điều kiện | Cư dân thuộc hộ có khoản phải thu hoặc quỹ đang mở |
 | Dữ liệu | Hóa đơn hoặc quỹ, số tiền và mã tham chiếu ngân hàng |
 | Luồng chính | 1. Cư dân chọn khoản và gửi thông tin. 2. Hệ thống kiểm tra, lưu giao dịch `PENDING_RECONCILIATION`. 3. Thủ quỹ xử lý qua UC014 |
-| Luồng thay thế | Báo lỗi mã trùng, khoản thu sai hoặc số tiền ngoài phạm vi |
+| Luồng thay thế | Báo lỗi mã trùng, khoản thu sai, quỹ ngoài thời gian của đợt hoặc số tiền ngoài phạm vi |
 | Hậu điều kiện | Đã tạo giao dịch chờ. Số đã đóng chỉ thay đổi khi đối soát xác nhận |
 
 ### 3.15 UC014 – Thu tại quầy và đối soát
@@ -405,7 +405,7 @@ flowchart TD
 | Tác nhân, tiền điều kiện | Thủ quỹ hoặc BQT được cấp quyền |
 | Dữ liệu | Hộ, hóa đơn hoặc quỹ, số thực thu, phương thức và mã tham chiếu khi chuyển khoản |
 | Luồng chính | 1. Chọn hộ và khoản. 2. Kiểm tra số dư và đối chiếu nếu chuyển khoản. 3. Xác nhận thu và ghi thời điểm. 4. Lưu giao dịch, cập nhật hóa đơn, audit, thông báo và biên lai |
-| Luồng thay thế | Báo lỗi nếu tiền ≤ 0, vượt dư nợ, trùng mã tham chiếu hoặc sai quan hệ. Khi từ chối đối soát, cập nhật trạng thái và lý do. Rollback nếu giao dịch lưu thất bại |
+| Luồng thay thế | Báo lỗi nếu tiền ≤ 0, vượt dư nợ, trùng mã tham chiếu, sai quan hệ hoặc quỹ ngoài thời gian của đợt. Khi từ chối đối soát, cập nhật trạng thái và lý do. Rollback nếu giao dịch lưu thất bại |
 | Hậu điều kiện | Giao dịch đã xác nhận có biên lai. Tiền đóng góp tự nguyện ghi riêng theo quỹ |
 
 ### 3.16 UC015 – Chốt công nợ và nhắc nợ

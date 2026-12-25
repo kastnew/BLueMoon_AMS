@@ -54,6 +54,26 @@ def _enrich_invoice(row: Any) -> dict[str, Any]:
 # 1. DANH MỤC KHOẢN THU (UC010)
 # ============================================================================
 
+def _is_open_on(fee: Any, today_iso: str) -> bool:
+    """Khoản thu đang hoạt động và ngày xét nằm trong thời gian hiệu lực."""
+    end_date = fee["end_date"]
+    return (
+        fee["status"] == "ACTIVE"
+        and str(fee["start_date"])[:10] <= today_iso
+        and (not end_date or today_iso <= str(end_date)[:10])
+    )
+
+
+def _ensure_fund_open(fee: Any) -> None:
+    """Quỹ tự nguyện chỉ nhận tiền trong thời gian của đợt vận động (UC010, UC013, UC014)."""
+    if _is_open_on(fee, date.today().isoformat()):
+        return
+    period = f"từ {format_date_vn(fee['start_date'])}"
+    if fee["end_date"]:
+        period += f" đến {format_date_vn(fee['end_date'])}"
+    raise ValidationError(f"Đợt đóng góp chỉ nhận tiền {period}.", field="fee_category_id")
+
+
 def list_fee_categories(
     actor: dict[str, Any] | None,
     ftype: str | None = None,
@@ -81,7 +101,8 @@ def list_fee_categories(
             """,
             params,
         ).fetchall()
-    return [dict(r) for r in rows]
+    today_iso = date.today().isoformat()
+    return [{**dict(r), "is_open": _is_open_on(r, today_iso)} for r in rows]
 
 
 def _parse_fee_unit_price(value: Any) -> Decimal:
@@ -296,6 +317,14 @@ def _last_day_of_month(year: int, month: int) -> int:
     return (date(year, month + 1, 1) - date(year, month, 1)).days
 
 
+def _ensure_period_not_closed(conn: Any, month_str: str) -> None:
+    """Kỳ đã chốt không nhận thêm hóa đơn để số phải thu khớp với bản chốt (UC011, UC015)."""
+    if billing_dao.find_debt_closing_by_month(conn, month_str):
+        raise ConflictError(
+            f"Kỳ {format_month_vn(month_str)} đã chốt sổ công nợ nên không thể phát hành thêm hóa đơn."
+        )
+
+
 def preview_monthly_billing(
     actor: dict[str, Any] | None,
     billing_month: str | None,
@@ -315,6 +344,7 @@ def preview_monthly_billing(
             raise ValidationError("Mã khoản thu không hợp lệ.", field="fee_category_id") from exc
 
     with db_session() as conn:
+        _ensure_period_not_closed(conn, month_str)
         fees = billing_dao.list_billable_fee_prices(conn, first_day, last_day, fee_id)
         if not fees:
             if fee_id is not None:
@@ -419,6 +449,8 @@ def issue_monthly_billing(
         )
 
     with transaction() as conn:
+        # Kiểm lại trong giao dịch ghi vì kỳ có thể vừa được chốt sau bước tính thử.
+        _ensure_period_not_closed(conn, preview["billing_month"])
         for item in items:
             inv_id = billing_dao.insert_invoice(
                 conn,
@@ -754,6 +786,7 @@ def submit_bank_transfer(actor: dict[str, Any] | None, data: dict[str, Any]) -> 
                 raise ValidationError("Đợt đóng góp không tồn tại hoặc đã đóng.", field="fee_category_id")
             if fc["type"] != "TU_NGUYEN":
                 raise ValidationError("Khoản thu bắt buộc phải thanh toán theo hóa đơn kỳ cụ thể.", field="invoice_id")
+            _ensure_fund_open(fc)
             billing_dao.ensure_reference_available(conn, ref)
 
     receipt_code = f"CK-{uuid.uuid4().hex[:8].upper()}"
@@ -837,6 +870,8 @@ def record_payment(actor: dict[str, Any] | None, data: dict[str, Any]) -> dict[s
             billing_dao.update_invoice_paid(conn, invoice_id, dec_str(new_paid), new_status)
         elif invoice_id is not None:
             raise ValidationError("Đóng góp quỹ tự nguyện phải được ghi riêng, không gắn với hóa đơn.", field="invoice_id")
+        else:
+            _ensure_fund_open(fc)
 
         receipt_code = f"BL-{uuid.uuid4().hex[:8].upper()}"
         paid_at = local_now_iso()

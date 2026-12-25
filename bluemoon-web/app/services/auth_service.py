@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from app.core.config import MAX_FAILED_LOGIN, ROLE_ADMIN, ROLE_RESIDENT, ROLE_TREASURER
@@ -166,7 +167,9 @@ def login(username: str | None, plain_password: str | None) -> dict[str, Any]:
                 publish_event_notification(
                     conn,
                     f"Cảnh báo khóa tài khoản {uname}",
-                    f"Tài khoản {uname} ({user['full_name']}) đã bị tự động khóa sau {MAX_FAILED_LOGIN} lần đăng nhập sai liên tiếp.",
+                    # Nêu thời điểm để lần khóa sau không bị coi là thông báo trùng.
+                    f"Tài khoản {uname} ({user['full_name']}) đã bị tự động khóa sau {MAX_FAILED_LOGIN} lần đăng nhập sai "
+                    f"liên tiếp, lúc {datetime.now():%H:%M:%S ngày %d/%m/%Y}.",
                     "CANH_BAO",
                     ROLE_ADMIN,
                     related_entity_id=user["id"],
@@ -389,6 +392,13 @@ def update_account_by_admin(actor: dict[str, Any] | None, user_id: int, data: di
     return get_user_by_id(user_id)  # type: ignore[return-value]
 
 
+def _decide_registration(conn: Any, user_id: int, set_sql: str, params: tuple[Any, ...]) -> None:
+    """Duyệt hoặc từ chối đúng một lần, chỉ với tài khoản đang chờ duyệt (UC004)."""
+    changed = conn.execute(f"UPDATE users SET {set_sql} WHERE id = ? AND status = 'PENDING'", (*params, user_id))
+    if changed.rowcount != 1:
+        raise ConflictError("Tài khoản này không ở trạng thái chờ duyệt. Hãy dùng chức năng Sửa / Mở khóa.")
+
+
 def approve_registration(
     actor: dict[str, Any] | None,
     user_id: int,
@@ -408,10 +418,9 @@ def approve_registration(
             raise ValidationError("Tài khoản Cư dân bắt buộc phải liên kết với một Hộ gia đình hợp lệ.", field="household_id")
 
     with transaction() as conn:
-        base_dao.execute_write(
-            conn,
-            "UPDATE users SET role = ?, household_id = ?, status = 'ACTIVE', failed_login_attempts = 0 WHERE id = ?",
-            (assigned_role, hh_id, user_id),
+        _decide_registration(
+            conn, user_id, "role = ?, household_id = ?, status = 'ACTIVE', failed_login_attempts = 0",
+            (assigned_role, hh_id),
         )
         log_action(conn, admin["id"], "REGISTER_APPROVE", f"user:{target['username']}", f"APPROVED:{assigned_role}", is_alert=False)
         publish_event_notification(
@@ -437,7 +446,7 @@ def reject_registration(actor: dict[str, Any] | None, user_id: int, reason: str 
         raise NotFoundError(f"Không tìm thấy tài khoản #{user_id}.")
 
     with transaction() as conn:
-        base_dao.execute_write(conn, "UPDATE users SET status = 'REJECTED', token_version = token_version + 1 WHERE id = ?", (user_id,))
+        _decide_registration(conn, user_id, "status = 'REJECTED', token_version = token_version + 1", ())
         log_action(conn, admin["id"], "REGISTER_REJECT", f"user:{target['username']}", clean_reason, is_alert=False)
     return get_user_by_id(user_id)  # type: ignore[return-value]
 

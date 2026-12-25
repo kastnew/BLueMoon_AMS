@@ -21,6 +21,12 @@
   - Ổn định phiên SPA (`401`), banner lỗi mạng có thử lại, đồng bộ bộ lọc bảng/CSV/bản in, giao diện lịch sử giá, chống bấm đúp khi thu và cảnh báo gói sao lưu hỏng.
   - Bổ sung đầy đủ bộ kiểm thử chấp nhận tài chính, phân quyền RBAC, thông báo, E2E staging và kịch bản demo (`06-kich-ban-demo.md`).
 
+### Sửa lỗi sau mốc `c212a6d` (25/12/2026 · `OBS-17`–`OBS-24`)
+- Kỳ đã chốt sổ không phát hành thêm hóa đơn. Quỹ tự nguyện chỉ nhận tiền trong thời gian của đợt. Số tiền `NaN` trả `400`.
+- Cư dân gửi bổ sung ngay trên phiếu được BQT yêu cầu (`POST /api/tickets/{id}/supplement`). Mỗi quyết định xử lý có một thông báo riêng.
+- Duyệt và từ chối đăng ký chỉ áp dụng cho tài khoản chờ duyệt. Mỗi lần khóa tài khoản có một cảnh báo.
+- Trang tổng quan của cư dân chỉ hiện thông báo còn hiệu lực. Dữ liệu mẫu chỉ nạp khi CSDL trống, nên cần tạo lại CSDL demo để nhận ticket mẫu và quỹ mẫu mới.
+
 ### Giới hạn đã ghi nhận tại mốc `c212a6d`
 - `OBS-14`: Chưa bổ sung đủ lượt bấm kiểm chéo UI trực tiếp trên trình duyệt bởi thành viên thứ hai (`PL-40`).
 - `OBS-15`: Tính năng sao lưu/phục hồi MySQL yêu cầu MySQL Client `8.4.x` (trên `mysqldump` `8.0.46` gặp lỗi cờ `--no-login-paths`).
