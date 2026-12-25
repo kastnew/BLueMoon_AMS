@@ -33,3 +33,7 @@ __pycache__/
 .venv/
 venv/
 bluemoon-web/data/
+
+# Hồ sơ nội bộ và báo cáo của nhóm, chỉ giữ trên máy
+/docs/
+/plan_and_report/

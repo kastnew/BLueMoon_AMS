@@ -1,6 +1,6 @@
 # Hệ thống Quản lý Thu phí và Nhân khẩu Chung cư BlueMoon (`bluemoon-web` v1.0)
 
-Ứng dụng Web (Web Application) phục vụ bài tập lớn **Nhập môn Công nghệ Phần mềm – SoICT / HUST**, xây dựng đầy đủ theo **Tài liệu Đặc tả Yêu cầu Phần mềm (`docs/05_Tai_lieu_Dac_ta_Yeu_cau_Phan_mem_SRS_BlueMoon.md`)**.
+Ứng dụng Web (Web Application) phục vụ bài tập lớn **Nhập môn Công nghệ Phần mềm – SoICT / HUST**, xây dựng đầy đủ theo **Tài liệu Đặc tả Yêu cầu Phần mềm** của nhóm.
 
 ---
 
