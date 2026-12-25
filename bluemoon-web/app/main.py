@@ -23,6 +23,7 @@ from app.api import (
     household_routes,
     notification_routes,
     report_routes,
+    service_fee_routes,
     system_routes,
     ticket_routes,
 )
