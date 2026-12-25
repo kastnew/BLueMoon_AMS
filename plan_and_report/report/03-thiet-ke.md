@@ -525,7 +525,7 @@ API cùng nguồn với giao diện và sử dụng tiền tố `/api`. Bản de
 | Căn hộ, hộ, nhân khẩu | GET/POST `/apartments`, `/households`, `/residents`<br>PUT/DELETE `/apartments/{id}`, `/households/{id}`, `/residents/{id}`<br>GET `/households/{id}` | Lọc, phân trang, thuộc tính hồ sơ. Sửa bởi BQT, đọc theo vai trò và phạm vi hộ |
 | Cư trú | GET/POST `/residence-records`<br>PUT `/residence-records/{id}` | Loại, khoảng ngày, địa chỉ, gia hạn/kết thúc sớm. Ghi bởi BQT |
 | Nhập liệu | GET `/import/template/{data_type}`, `/import/histories`<br>POST `/import/preview`, `/import/confirm` | `csv_text` hoặc `xlsx_base64`, `data_type`, tên tệp khi xác nhận. BQT |
-| Ticket | GET/POST `/tickets`<br>GET `/tickets/{id}`, `/tickets/{id}/attachment`<br>POST `/tickets/{id}/process` | Đề xuất và chứng từ theo hộ. Cư dân gửi, BQT quyết định |
+| Ticket | GET/POST `/tickets`<br>GET `/tickets/{id}`, `/tickets/{id}/attachment`<br>POST `/tickets/{id}/supplement`, `/tickets/{id}/process` | Đề xuất và chứng từ theo hộ. Cư dân gửi và bổ sung khi được yêu cầu, BQT quyết định |
 | Danh mục | GET/POST `/fee-categories`<br>PUT/DELETE `/fee-categories/{id}`<br>GET/POST `/fee-categories/{id}/prices` | Loại, đơn giá, hiệu lực, hạn. BQT quản lý và lên lịch giá. BQT/thủ quỹ đọc lịch sử giá |
 | Lập kỳ và tra cứu | POST `/billing/preview`, `/billing/issue`<br>GET `/invoices`, `/payments`, `/payments/{id}/receipt` | Kỳ, loại phí, bộ lọc hộ. Lập kỳ bởi BQT/thủ quỹ, đọc theo phạm vi |
 | Thu và đối soát | POST `/payments/transfer`, `/payments/record`, `/payments/{id}/reconcile` | Cư dân gửi thông tin chuyển khoản. BQT/thủ quỹ ghi nhận và đối soát |
@@ -543,9 +543,9 @@ API cùng nguồn với giao diện và sử dụng tiền tố `/api`. Bản de
 | POST `/api/fee-categories` | `name`, `type`, `unit_price` cho phí bắt buộc, `start_date`, `end_date`, `due_day` | 201, `fee_category` | 400 dữ liệu sai, 403 thiếu quyền |
 | GET `/api/fee-categories/{id}/prices` | Mã khoản phí, phiên BQT/thủ quỹ | 200, `items` theo ngày bắt đầu | 403 thiếu quyền, 404 khoản thu không tồn tại |
 | POST `/api/fee-categories/{id}/prices` | `unit_price`, `start_date`, phiên BQT | 201, `price` gồm mã phí, giá, ngày bắt đầu và kết thúc | 400 giá/ngày/loại phí sai, 409 mốc xung đột hoặc ảnh hưởng kỳ đã phát hành |
-| POST `/api/billing/preview` | `billing_month`, `fee_category_id` hoặc `ALL` | 200, `items`, `count`, tổng số tiền và số bản ghi bỏ qua | 400 kỳ/danh mục sai |
-| POST `/api/billing/issue` | Cùng đầu vào xem trước | 201, `issued_count`, kỳ thu và tổng | 409 khi toàn bộ hóa đơn đã tồn tại |
-| POST `/api/payments/record` | `household_id`, `fee_category_id`, `invoice_id` cho hóa đơn, `amount`, `method`, `reference_code` khi chuyển khoản | 201, `payment` có mã biên lai và trạng thái | 400 tiền/quan hệ sai, 409 trùng mã hoặc hóa đơn đã trả đủ. Lỗi dư nợ tại quầy kèm `details.remaining_amount` |
+| POST `/api/billing/preview` | `billing_month`, `fee_category_id` hoặc `ALL` | 200, `items`, `count`, tổng số tiền và số bản ghi bỏ qua | 400 kỳ/danh mục sai, 409 kỳ đã chốt sổ |
+| POST `/api/billing/issue` | Cùng đầu vào xem trước | 201, `issued_count`, kỳ thu và tổng | 409 khi toàn bộ hóa đơn đã tồn tại hoặc kỳ đã chốt sổ |
+| POST `/api/payments/record` | `household_id`, `fee_category_id`, `invoice_id` cho hóa đơn, `amount`, `method`, `reference_code` khi chuyển khoản | 201, `payment` có mã biên lai và trạng thái | 400 tiền/quan hệ sai hoặc quỹ ngoài thời gian của đợt, 409 trùng mã hoặc hóa đơn đã trả đủ. Lỗi dư nợ tại quầy kèm `details.remaining_amount` |
 | POST `/api/payments/{id}/reconcile` | `approve`, `note` | 200, giao dịch đã xử lý | 409 trạng thái không còn chờ |
 | POST `/api/debt-closings/preview` | `billing_month` | 200, `total_receivable`, `total_collected`, `total_remaining`, `closed_snapshot` nếu có và số khoản chờ | 400 kỳ sai, 403 thiếu quyền |
 | POST `/api/debt-closings/close` | `billing_month`, `force_close` kiểu boolean | 201, `closed_snapshot`, tổng tại lúc chốt, `already_closed=true` và `message` | 400 kỳ rỗng/dữ liệu sai, 409 kỳ đã chốt hoặc khoản chờ chưa được xác nhận bảo lưu |

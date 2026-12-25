@@ -344,6 +344,24 @@ Hoàng Trọng Đức Anh kiểm tra lược đồ bàn giao trên `work/ducanh/
 
 **Giới hạn.** Lượt PL-46 tại [7a87b01](https://github.com/kastnew/BLueMoon_AMS/commit/7a87b01) ghi nhận hai ca sao lưu thất bại với client 8.0.46. PL-47 dùng client 8.4.7. Thử riêng SQLite 14 bảng tại `327b6cf` gặp lỗi `no such column: id_number_hash` khi tạo chỉ mục. Xem [nhật ký vấn đề](issues.md) trước khi xử lý dữ liệu cũ hơn mốc gốc.
 
+#### Sửa lỗi sau rà soát OBS-18 đến OBS-24 · 25/12/2026
+
+Kiểm tra trên nhánh `work/nam/closing-ticket-fixes`, nền `main@2378fdd`. Môi trường Linux, Python 3.13.13, SQLite 3.51.2, Google Chrome 156.0.8078.47. Chi tiết từng lỗi ở [nhật ký vấn đề](issues.md).
+
+| Mã | Phép kiểm | Mã nguồn `2378fdd` | Sau khi sửa |
+| --- | --- | --- | --- |
+| OBS-18 | Khóa cùng một tài khoản hai lần | Lần hai không có cảnh báo | Mỗi lần khóa có một cảnh báo ghi thời điểm |
+| OBS-19 | Tính thử và phát hành kỳ đã chốt | `200`, `201`, tạo thêm 15 hóa đơn trên bộ mẫu | `409`, số hóa đơn giữ nguyên |
+| OBS-20 | Thu tiền mặt và chuyển khoản cho quỹ hết đợt hoặc chưa mở | `201` | `400`, không phát sinh giao dịch. Ngày đầu và ngày cuối đợt vẫn thu được |
+| OBS-21 | Trang tổng quan của cư dân | Có thông báo hết hạn và chưa hiệu lực | Chỉ còn thông báo đang hiệu lực |
+| OBS-22 | Cư dân bổ sung phiếu BQT trả lại | `404`, chưa có chức năng | `200`, phiếu về Chờ duyệt. Hộ khác nhận `403`, phiếu sai trạng thái nhận `409` |
+| OBS-23 | Duyệt hoặc từ chối tài khoản không chờ duyệt | `200` | `409`, tài khoản giữ nguyên |
+| OBS-24 | Gửi số tiền `NaN` tới API | `500` | `400`, trường `amount` |
+
+**69 ca, 57 đạt, 12 bỏ qua** vì cần MySQL. Các phép kiểm mới nằm trong [test_billing_regression.py](../../bluemoon-web/tests/test_billing_regression.py), [test_ticket_regression.py](../../bluemoon-web/tests/test_ticket_regression.py), [test_auth_regression.py](../../bluemoon-web/tests/test_auth_regression.py) và [test_notification_regression.py](../../bluemoon-web/tests/test_notification_regression.py). Phần thu phí và ticket chạy thêm trên MySQL 8.4 trong CI của pull request.
+
+Trên Chrome, cư dân gửi bổ sung kèm tệp và thấy phiếu về Chờ duyệt, danh sách quỹ không còn quỹ hết đợt, màn hình lập kỳ báo kỳ đã chốt. Trình duyệt không ghi nhận lỗi JavaScript.
+
 ### 4.2 Kiểm tra giao diện và đối soát số liệu
 
 | Mã | Kịch bản trên SQLite demo | Kết quả quan sát | Đánh giá |
