@@ -1,9 +1,8 @@
-"""Kiểm thử nghiệm thu độc lập về phân quyền API giữa hai hộ (H1201, H1202) và ba vai trò (PL-27).
+"""Kiểm thử nghiệm thu độc lập về phân quyền API giữa hai hộ (H1201, H1202) và ba vai trò.
 
 Đối chiếu:
 - Phạm vi UC / NFR: UC001–009, UC012–014, UC019, NFR-02
 - Ca kiểm thử: TC-02–06, TC-09–10, TC-15, TC-24
-- Mốc tích hợp phụ thuộc: PL-08, PL-09, PL-22
 
 Nguyên tắc thực thi:
 - Mỗi hàm kiểm thử chạy trên thư mục tạm, kho upload và CSDL SQLite cô lập riêng.
@@ -53,7 +52,7 @@ class AccessAcceptanceTestCase(unittest.TestCase):
                 "BLUEMOON_UPLOAD_DIR": str(workdir / "uploads"),
                 "BLUEMOON_BACKUP_DIR": str(workdir / "backups"),
                 "BLUEMOON_DISABLE_SCHEDULER": "1",
-                "BLUEMOON_SECRET_KEY": f"pl27-access-{prefix}",
+                "BLUEMOON_SECRET_KEY": f"test-access-{prefix}",
             }
             stack.enter_context(patch.dict(os.environ, env_overrides))
             yield stack
@@ -69,7 +68,7 @@ class AccessAcceptanceTestCase(unittest.TestCase):
             self.assertNotIn(marker, body_text, f"Phản hồi từ chối bị rò rỉ dữ liệu nhạy cảm: {marker}")
 
     def test_tc02_tc03_tc04_auth_session_lockout_and_account_boundaries(self) -> None:
-        """TC-02, TC-03, TC-04 (PL-08): Chặn khách chưa đăng nhập, khóa sau 5 lần sai, thu hồi phiên và RBAC tài khoản."""
+        """TC-02, TC-03, TC-04: Chặn khách chưa đăng nhập, khóa sau 5 lần sai, thu hồi phiên và RBAC tài khoản."""
         with self._isolated_environment("tc02_04_") as stack:
             anon = stack.enter_context(TestClient(app))
             protected_gets = (
@@ -186,7 +185,7 @@ class AccessAcceptanceTestCase(unittest.TestCase):
             )
 
     def test_tc05_tc06_household_resident_cccd_and_role_boundaries(self) -> None:
-        """TC-05, TC-06 (PL-09): Cô lập phạm vi hai hộ, che CCCD theo vai trò và chặn ghi trái quyền."""
+        """TC-05, TC-06: Cô lập phạm vi hai hộ, che CCCD theo vai trò và chặn ghi trái quyền."""
         with self._isolated_environment("tc05_06_") as stack:
             admin, _ = self._login_client(stack, "admin_bqt")
             treasurer, _ = self._login_client(stack, "thuquy")
@@ -404,7 +403,7 @@ class AccessAcceptanceTestCase(unittest.TestCase):
             )
 
     def test_tc09_tc10_tickets_and_attachments_scoping(self) -> None:
-        """TC-09, TC-10 (PL-22): Cô lập ticket, chứng từ PDF đính kèm theo hộ và quyền xử lý BQT."""
+        """TC-09, TC-10: Cô lập ticket, chứng từ PDF đính kèm theo hộ và quyền xử lý BQT."""
         with self._isolated_environment("tc09_10_") as stack:
             admin, _ = self._login_client(stack, "admin_bqt")
             treasurer, _ = self._login_client(stack, "thuquy")

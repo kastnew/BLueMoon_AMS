@@ -1,4 +1,4 @@
-"""Kiểm thử cấu hình bảo mật TLS MySQL & HTTPS cho hồ sơ staging/production (PL-21)."""
+"""Kiểm thử cấu hình bảo mật TLS MySQL & HTTPS cho hồ sơ staging/production."""
 
 from __future__ import annotations
 

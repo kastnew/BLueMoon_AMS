@@ -349,7 +349,7 @@ class CounterCollectionTest(BillingTestCase):
         return tuple(invoice), payments, audit_entries, notifications
 
     def _assert_fund_period(self, admin: TestClient, treasurer: TestClient, household_id: int, invoice_id: int) -> None:
-        """OBS-20: quỹ chỉ nhận tiền trong đợt vận động, tính cả ngày đầu và ngày cuối."""
+        """Quỹ chỉ nhận tiền trong đợt vận động, tính cả ngày đầu và ngày cuối."""
         resident, _ = self._login("cudan1201")
         today = date.today()
         yesterday, tomorrow = (str(today + timedelta(days=step)) for step in (-1, 1))
@@ -371,7 +371,7 @@ class CounterCollectionTest(BillingTestCase):
                 cash = treasurer.post("/api/payments/record", json={
                     **donation, "household_id": household_id, "method": "CASH",
                 })
-                transfer = resident.post("/api/payments/transfer", json={**donation, "reference_code": f"OBS20-{index}"})
+                transfer = resident.post("/api/payments/transfer", json={**donation, "reference_code": f"QUY-{index}"})
                 for response in (cash, transfer):
                     self.assertEqual(response.status_code, 201 if is_open else 400, response.text)
                     if not is_open:
@@ -380,11 +380,11 @@ class CounterCollectionTest(BillingTestCase):
                     self.assertEqual(self._collection_state(invoice_id), before)
                 self.assertEqual(listed[name]["is_open"], is_open)
 
-        # OBS-24: số không hữu hạn bị từ chối như dữ liệu sai, không gây lỗi máy chủ.
+        # Số không hữu hạn bị từ chối như dữ liệu sai, không gây lỗi máy chủ.
         for amount in ("NaN", "-NaN", "Infinity"):
             with self.subTest(amount=amount):
                 response = resident.post("/api/payments/transfer", json={
-                    "invoice_id": invoice_id, "amount": amount, "reference_code": "OBS24",
+                    "invoice_id": invoice_id, "amount": amount, "reference_code": "SO-SAI",
                 })
                 self.assertEqual(response.status_code, 400, response.text)
                 self.assertEqual(response.json()["field"], "amount")
@@ -595,7 +595,7 @@ class CounterCollectionTest(BillingTestCase):
         # Đối soát và thu quầy cùng cập nhật số dư của một hóa đơn.
         payload = prepare("2027-03")
         pending = resident.post("/api/payments/transfer", json={
-            "invoice_id": payload["invoice_id"], "amount": "300000", "reference_code": "PL18-MIXED-TRANSFER",
+            "invoice_id": payload["invoice_id"], "amount": "300000", "reference_code": "CK-MIXED-TRANSFER",
         })
         self.assertEqual(pending.status_code, 201, pending.text)
         transfer_id = pending.json()["payment"]["id"]
@@ -685,13 +685,13 @@ class TransferIdempotencyTest(BillingTestCase):
 
         invoice_id = invoice()["id"]
         transfer = "/api/payments/transfer"
-        payload = {"invoice_id": invoice_id, "amount": "200000", "reference_code": "PL24-REF"}
+        payload = {"invoice_id": invoice_id, "amount": "200000", "reference_code": "CK01-REF"}
         report = "/api/reports/financial"
         before = collector.get(report, params={"billing_month": month})
         self.assertEqual(before.status_code, 200, before.text)
         left, right = self._overlap(
             lambda: resident.post(transfer, json=payload),
-            lambda: resident_other.post(transfer, json={**payload, "reference_code": "  pl24-ref  "}),
+            lambda: resident_other.post(transfer, json={**payload, "reference_code": "  ck01-ref  "}),
             mysql=mysql, write="INSERT INTO payments",
         )
         self.assertEqual(left.status_code, 201, left.text)
@@ -706,7 +706,7 @@ class TransferIdempotencyTest(BillingTestCase):
 
         manual = collector.post("/api/payments/record", json={
             **payload, "household_id": invoice()["household_id"], "fee_category_id": management,
-            "method": "BANK_TRANSFER", "reference_code": "pl24-ref",
+            "method": "BANK_TRANSFER", "reference_code": "ck01-ref",
         })
         self.assertEqual(manual.status_code, 409, manual.text)
 
@@ -725,7 +725,7 @@ class TransferIdempotencyTest(BillingTestCase):
         self.assertEqual(resident.post(transfer, json=payload).status_code, 409)
         with db_session() as conn:
             self.assertEqual(conn.execute(
-                "SELECT COUNT(*) FROM payments WHERE UPPER(TRIM(reference_code)) = 'PL24-REF'"
+                "SELECT COUNT(*) FROM payments WHERE UPPER(TRIM(reference_code)) = 'CK01-REF'"
             ).fetchone()[0], 1)
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM audit_logs WHERE action = 'TRANSFER_APPROVE'"
@@ -735,7 +735,7 @@ class TransferIdempotencyTest(BillingTestCase):
                 (payment_id,),
             ).fetchone()[0], 1)
 
-        another = {**payload, "reference_code": "PL24-RETRY", "amount": "50000"}
+        another = {**payload, "reference_code": "CK01-RETRY", "amount": "50000"}
         pending = resident.post(transfer, json=another)
         self.assertEqual(pending.status_code, 201, pending.text)
         rejected_id = pending.json()["payment"]["id"]
@@ -785,7 +785,7 @@ class TransferIdempotencyTest(BillingTestCase):
                 """
                 INSERT INTO payments (receipt_code, household_id, invoice_id, fee_category_id,
                                       amount, method, reference_code, status)
-                SELECT 'PL24-LEGACY-DUPLICATE', household_id, invoice_id, fee_category_id,
+                SELECT 'CK01-LEGACY-DUPLICATE', household_id, invoice_id, fee_category_id,
                        amount, method, LOWER(reference_code), status
                 FROM payments WHERE id = ?
                 """,
@@ -797,7 +797,7 @@ class TransferIdempotencyTest(BillingTestCase):
             self.assertEqual(conn.execute(
                 """
                 SELECT COUNT(*) FROM payments
-                WHERE UPPER(reference_code) = 'PL24-RETRY' AND status = 'PENDING_RECONCILIATION'
+                WHERE UPPER(reference_code) = 'CK01-RETRY' AND status = 'PENDING_RECONCILIATION'
                 """
             ).fetchone()[0], 2)
 
@@ -854,7 +854,7 @@ class DebtClosingTest(BillingTestCase):
             nonlocal pending
             if pending is None:
                 with patch.object(billing_service, "transaction", transaction):
-                    pending = start_transfer("PL31-PENDING")
+                    pending = start_transfer("CHOT-PENDING")
             with transaction(*args, **kwargs) as conn:
                 yield conn
 
@@ -950,7 +950,7 @@ class DebtClosingTest(BillingTestCase):
                 "SELECT COUNT(*) FROM notifications WHERE type = 'NHAC_NO' AND related_entity_id = ?", (invoice["id"],),
             ).fetchone()[0], 1)
 
-        # OBS-19: kỳ đã chốt không nhận thêm hóa đơn, kể cả khoản phí chưa phát hành.
+        # Kỳ đã chốt không nhận thêm hóa đơn, kể cả khoản phí chưa phát hành.
         def invoice_count():
             with db_session() as conn:
                 return conn.execute("SELECT COUNT(*) FROM invoices WHERE billing_month = '2026-12'").fetchone()[0]
@@ -985,7 +985,7 @@ class DebtClosingTest(BillingTestCase):
 
         def pay_between_reads(conn, period):
             transfer = resident.post("/api/payments/transfer", json={
-                "invoice_id": invoice["id"], "amount": "50000", "reference_code": "PL31-AFTER-SNAPSHOT",
+                "invoice_id": invoice["id"], "amount": "50000", "reference_code": "CHOT-AFTER-SNAPSHOT",
             })
             self.assertEqual(transfer.status_code, 201, transfer.text)
             payment = cashier.post("/api/payments/record", json={

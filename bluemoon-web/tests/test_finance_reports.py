@@ -18,9 +18,9 @@ from app.main import app
 
 
 class FinanceReportTestCase(unittest.TestCase):
-    def test_pl37_multi_period_demo_matches_independent_totals(self) -> None:
+    def test_multi_period_demo_matches_independent_totals(self) -> None:
         """Đối chiếu bộ demo 15 hộ qua hai kỳ, số chốt và thu bù."""
-        with tempfile.TemporaryDirectory(prefix="bluemoon_pl37_") as temporary_dir:
+        with tempfile.TemporaryDirectory(prefix="bluemoon_reports_") as temporary_dir:
             data_dir = Path(temporary_dir)
             settings = {
                 "BLUEMOON_DB_BACKEND": "sqlite",
@@ -28,7 +28,7 @@ class FinanceReportTestCase(unittest.TestCase):
                 "BLUEMOON_UPLOAD_DIR": str(data_dir / "uploads"),
                 "BLUEMOON_BACKUP_DIR": str(data_dir / "backups"),
                 "BLUEMOON_DISABLE_SCHEDULER": "1",
-                "BLUEMOON_SECRET_KEY": "test-secret-for-pl37",
+                "BLUEMOON_SECRET_KEY": "test-secret-for-reports",
             }
             with patch.dict(os.environ, settings), TestClient(app) as client:
                 login = client.post("/api/auth/login", json={
@@ -36,7 +36,7 @@ class FinanceReportTestCase(unittest.TestCase):
                 })
                 self.assertEqual(login.status_code, 200, login.text)
                 created = client.post("/api/fee-categories", json={
-                    "name": "Phí đối chiếu PL-37", "type": "BAT_BUOC_DIEN_TICH",
+                    "name": "Phí đối chiếu số liệu", "type": "BAT_BUOC_DIEN_TICH",
                     "unit_price": "7000.00", "start_date": "2026-12-01",
                 })
                 self.assertEqual(created.status_code, 201, created.text)

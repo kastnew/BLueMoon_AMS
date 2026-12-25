@@ -1,4 +1,4 @@
-"""Hồi quy căn hộ, cư trú, nhập dữ liệu và báo cáo hành chính (PL-09/15/16/36)."""
+"""Hồi quy căn hộ, cư trú, nhập dữ liệu và báo cáo hành chính."""
 
 from __future__ import annotations
 
@@ -50,8 +50,8 @@ class HouseholdIntegrityTest(unittest.TestCase):
         return response.json()["household"]["id"]
 
     def _race_for_apartment(self, client: TestClient) -> None:
-        apt_id = self._add_apartment(client, "PL09-RACE")
-        old_hh = self._add_household(client, apt_id, "PL09-OLD", "INACTIVE")
+        apt_id = self._add_apartment(client, "CAN09-RACE")
+        old_hh = self._add_household(client, apt_id, "CAN09-OLD", "INACTIVE")
         start = Barrier(2, timeout=10)
 
         def create_or_reactivate(reactivate: bool) -> int:
@@ -62,7 +62,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
                     response = separate_client.put(f"/api/households/{old_hh}", json={"status": "ACTIVE"})
                 else:
                     response = separate_client.post("/api/households", json={
-                        "apartment_id": apt_id, "household_code": "PL09-NEW",
+                        "apartment_id": apt_id, "household_code": "CAN09-NEW",
                     })
                 if response.status_code == 409:
                     self.assertEqual(response.json()["field"], "apartment_id", response.text)
@@ -82,21 +82,21 @@ class HouseholdIntegrityTest(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT status FROM apartments WHERE id = ?", (apt_id,)).fetchone()[0], "OCCUPIED")
 
     def _check_import(self, client: TestClient) -> None:
-        self._add_apartment(client, "PL09-IMPORT")
+        self._add_apartment(client, "CAN09-IMPORT")
         data = {
             "data_type": "HOUSEHOLD",
             "csv_text": "household_code,apartment_number,phone,status\n"
-                        "PL09-IM1,PL09-IMPORT,,ACTIVE\n"
-                        "PL09-IM2,PL09-IMPORT,,ACTIVE\n"
-                        "PL09-IM3,PL09-IMPORT,,MOVED_OUT\n",
+                        "CAN09-IM1,CAN09-IMPORT,,ACTIVE\n"
+                        "CAN09-IM2,CAN09-IMPORT,,ACTIVE\n"
+                        "CAN09-IM3,CAN09-IMPORT,,MOVED_OUT\n",
         }
         for route in ("preview", "confirm"):
             response = client.post(f"/api/import/{route}", json=data)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["valid_count"], 2)
             self.assertEqual([error["line"] for error in response.json()["errors"]], [3])
-        self.assertEqual(self._get_household(client, "PL09-IM1")["status"], "ACTIVE")
-        self.assertEqual(self._get_household(client, "PL09-IM3")["status"], "MOVED_OUT")
+        self.assertEqual(self._get_household(client, "CAN09-IM1")["status"], "ACTIVE")
+        self.assertEqual(self._get_household(client, "CAN09-IM3")["status"], "MOVED_OUT")
 
     def _check_apartment_and_history(self, client: TestClient) -> None:
         household = self._get_household(client, "H1201")
@@ -133,11 +133,11 @@ class HouseholdIntegrityTest(unittest.TestCase):
         response = client.delete(f"/api/households/{hh_id}")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["action"], "INACTIVE")
-        replacement = self._add_household(client, apt_id, "PL09-REPLACEMENT")
+        replacement = self._add_household(client, apt_id, "CAN09-REPLACEMENT")
         response = client.put(f"/api/households/{hh_id}", json={"status": "ACTIVE"})
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(client.delete(f"/api/households/{hh_id}").json()["action"], "INACTIVE")
-        self.assertEqual(self._get_household(client, "PL09-REPLACEMENT")["apartment_status"], "OCCUPIED")
+        self.assertEqual(self._get_household(client, "CAN09-REPLACEMENT")["apartment_status"], "OCCUPIED")
         self.assertEqual(client.delete(f"/api/households/{replacement}").json()["action"], "DELETED")
         self.assertEqual(client.delete(f"/api/apartments/{apt_id}").json()["action"], "INACTIVE")
         response = client.put(f"/api/households/{hh_id}", json={"status": "ACTIVE"})
@@ -147,7 +147,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
 
     def _check_residence_history(self, client: TestClient) -> None:
         household = self._get_household(client, "H1202")
-        resident = {"full_name": "Nhân khẩu kiểm thử PL15", "date_of_birth": "1994-08-25",
+        resident = {"full_name": "Nhân khẩu kiểm thử cư trú", "date_of_birth": "1994-08-25",
                     "household_id": household["id"], "id_number": "001094887766", "relationship": "Thành viên"}
         response = client.post("/api/residents", json=resident)
         self.assertEqual(response.status_code, 201, response.text)
@@ -216,7 +216,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
         headers = ["apartment_number", "floor", "area", "status"]
 
         def import_data(rows: list[list[str]], xlsx: bool = False) -> dict:
-            data = {"data_type": "APARTMENT", "file_name": "pl16.xlsx" if xlsx else "pl16.csv"}
+            data = {"data_type": "APARTMENT", "file_name": "nhap.xlsx" if xlsx else "nhap.csv"}
             if xlsx:
                 data["xlsx_base64"] = base64.b64encode(rows_to_xlsx_bytes([headers, *rows])).decode("ascii")
             else:
@@ -231,7 +231,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
                         conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'DATA_IMPORT'").fetchone()[0])
 
         initial = counts()
-        sample = [["PL16-EQUIV", "2", "45.50", "VACANT"], [], ["PL16-BAD", "31", "40.50", "VACANT"]]
+        sample = [["NHAP-EQUIV", "2", "45.50", "VACANT"], [], ["NHAP-BAD", "31", "40.50", "VACANT"]]
         previews = [client.post("/api/import/preview", json=import_data(sample, fmt)) for fmt in (False, True)]
         for preview in previews:
             self.assertEqual(preview.status_code, 200, preview.text)
@@ -239,13 +239,13 @@ class HouseholdIntegrityTest(unittest.TestCase):
         self.assertEqual([row["line"] for row in previews[0].json()["errors"]], [4])
         self.assertEqual(counts(), initial)
 
-        self._add_apartment(client, "PL16-EQUIV")
+        self._add_apartment(client, "NHAP-EQUIV")
         stale = client.post("/api/import/confirm", json=import_data(sample, True))
         self.assertEqual(stale.status_code, 400, stale.text)
         self.assertEqual([row["line"] for row in stale.json()["details"]["errors"]], [2, 4])
         self.assertEqual(counts(), initial)
 
-        for xlsx, code in ((False, "PL16-CSV"), (True, "PL16-XLSX")):
+        for xlsx, code in ((False, "NHAP-CSV"), (True, "NHAP-XLSX")):
             payload = import_data([[code, "2", "45.50", "VACANT"], sample[-1]], xlsx)
             response = client.post("/api/import/confirm", json=payload)
             self.assertEqual(response.status_code, 200, response.text)
@@ -259,16 +259,16 @@ class HouseholdIntegrityTest(unittest.TestCase):
         execute_insert = base_dao.execute_insert
 
         def cause_write_conflict(conn, sql, params=()):
-            if params and params[0] == "PL16-FAIL-LATE":
-                params = ("PL16-FIRST", *params[1:])
+            if params and params[0] == "NHAP-FAIL-LATE":
+                params = ("NHAP-FIRST", *params[1:])
             return execute_insert(conn, sql, params)
 
-        batch = [["PL16-FIRST", "2", "45.50", "VACANT"], ["PL16-FAIL-LATE", "2", "45.50", "VACANT"]]
+        batch = [["NHAP-FIRST", "2", "45.50", "VACANT"], ["NHAP-FAIL-LATE", "2", "45.50", "VACANT"]]
         with patch.object(base_dao, "execute_insert", side_effect=cause_write_conflict):
             response = client.post("/api/import/confirm", json=import_data(batch, True))
         self.assertEqual(response.status_code, 409, response.text)
         with db_session() as conn:
-            rows = conn.execute("SELECT COUNT(*) FROM apartments WHERE apartment_number LIKE ?", ("PL16-F%",)).fetchone()
+            rows = conn.execute("SELECT COUNT(*) FROM apartments WHERE apartment_number LIKE ?", ("NHAP-F%",)).fetchone()
             self.assertEqual(rows[0], 0)
         self.assertEqual(counts(), completed)
 
@@ -296,7 +296,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
 
     def _check_admin_reports(self, client: TestClient) -> None:
         """TC-22: đối chiếu cùng bộ lọc trên API và tệp CSV tải về."""
-        household = self._add_household(client, self._add_apartment(client, "PL36"), "H-PL36")
+        household = self._add_household(client, self._add_apartment(client, "BC36"), "H-BC36")
         with db_session() as conn:
             conn.executemany(
                 "INSERT INTO residents (household_id, full_name, date_of_birth, status, gender) "
@@ -340,7 +340,7 @@ class HouseholdIntegrityTest(unittest.TestCase):
                 self.assertFalse({"id_number", "id_number_hash", "phone", "address"} & item.keys())
             expected = [["" if item[key] is None else str(item[key]) for key in fields] for item in data["items"]]
             self.assertEqual(rows, expected)
-            return [item for item in data["items"] if item["household_code"] == "H-PL36"]
+            return [item for item in data["items"] if item["household_code"] == "H-BC36"]
 
         voters = {item["full_name"]: item for item in report("CU_TRI")}
         self.assertEqual({name: item["age"] for name, item in voters.items()}, {"An, Bình": 18, "Dung": None, "Hà": 19})

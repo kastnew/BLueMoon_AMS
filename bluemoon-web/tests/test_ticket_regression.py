@@ -1,4 +1,4 @@
-"""PL-22: kiểm thử duyệt đồng thời và phân quyền chứng từ."""
+"""Kiểm thử duyệt đồng thời và phân quyền chứng từ."""
 
 import base64
 import os
@@ -24,7 +24,7 @@ class TicketRegressionTest(unittest.TestCase):
 
     def _submit(self, client, ttype, title, proposed, **attachment):
         response = client.post("/api/tickets", json={
-            "type": ttype, "title": title, "content": "Đề xuất kiểm thử PL-22", "proposed_data": proposed, **attachment,
+            "type": ttype, "title": title, "content": "Đề xuất kiểm thử", "proposed_data": proposed, **attachment,
         })
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["ticket"]["id"]
@@ -39,8 +39,8 @@ class TicketRegressionTest(unittest.TestCase):
         self._login(treasurer, "thuquy")
 
         name = "Nhân khẩu kiểm thử duyệt một lần"
-        evidence = b"%PDF-1.4\nPL-22"
-        ticket = self._submit(maker, "NHAN_KHAU", "Duyệt đồng thời PL-22", {
+        evidence = b"%PDF-1.4\nchung tu thu"
+        ticket = self._submit(maker, "NHAN_KHAU", "Duyệt đồng thời", {
             "action": "ADD_RESIDENT", "full_name": name,
             "date_of_birth": (date.today() - timedelta(days=365 * 7)).isoformat(),
         }, attachment_name="chung-tu.pdf", attachment_data_b64=base64.b64encode(evidence).decode("ascii"))
@@ -74,7 +74,7 @@ class TicketRegressionTest(unittest.TestCase):
             notifications = conn.execute("SELECT COUNT(*) FROM notifications WHERE type = 'KET_QUA_TICKET' AND related_entity_id = ?", (ticket,))
             self.assertEqual(notifications.fetchone()[0], 1)
 
-        ticket = self._submit(maker, "HO_CAN_HO", "Đối chiếu điện thoại PL-22", {
+        ticket = self._submit(maker, "HO_CAN_HO", "Đối chiếu điện thoại", {
             "action": "UPDATE_HOUSEHOLD", "phone": "0912345678",
         })
         changed = admin.put(f"/api/households/{household}", json={"phone": "0912345679"})
@@ -152,7 +152,7 @@ class TicketRegressionTest(unittest.TestCase):
         self.assertTrue(any(title.startswith(f"Yêu cầu mới #{ticket}:") for title in titles), titles)
 
     def _check_supplement(self):
-        """OBS-22: cư dân bổ sung được phiếu BQT trả lại, đúng hộ và đúng trạng thái."""
+        """Cư dân bổ sung được phiếu BQT trả lại, đúng hộ và đúng trạng thái."""
         maker, admin, other = (TestClient(app) for _ in range(3))
         for client in (maker, admin, other):
             self.addCleanup(client.close)
@@ -181,14 +181,14 @@ class TicketRegressionTest(unittest.TestCase):
             **extra, "attachment_name": "sai.exe", "attachment_data_b64": encoded(second),
         }).status_code, 400)
         unchanged = maker.get(f"/api/tickets/{ticket}").json()["ticket"]
-        self.assertEqual((unchanged["status"], unchanged["content"]), ("NEED_INFO", "Đề xuất kiểm thử PL-22"))
+        self.assertEqual((unchanged["status"], unchanged["content"]), ("NEED_INFO", "Đề xuất kiểm thử"))
 
         # Chỉ gửi chữ thì giữ chứng từ cũ.
         response = maker.post(url, json=extra)
         self.assertEqual(response.status_code, 200, response.text)
         detail = response.json()["ticket"]
         self.assertEqual(detail["status"], "PENDING")
-        self.assertTrue(detail["content"].startswith("Đề xuất kiểm thử PL-22\n\n[Bổ sung lúc "), detail["content"])
+        self.assertTrue(detail["content"].startswith("Đề xuất kiểm thử\n\n[Bổ sung lúc "), detail["content"])
         self.assertTrue(detail["content"].endswith(extra["content"]), detail["content"])
         self.assertEqual(admin.get(f"/api/tickets/{ticket}/attachment").content, first)
         self.assertEqual(maker.post(url, json=extra).status_code, 409)

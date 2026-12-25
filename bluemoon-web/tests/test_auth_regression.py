@@ -1,4 +1,4 @@
-"""Hồi quy vòng đời tài khoản, thu hồi phiên và bảo vệ BQT cuối (PL-08)."""
+"""Hồi quy vòng đời tài khoản, thu hồi phiên và bảo vệ BQT cuối."""
 
 from __future__ import annotations
 
@@ -183,7 +183,7 @@ class AuthLifecycleRegressionTest(unittest.TestCase):
         self.assertIn(r_lock.status_code, (400, 409), r_lock.text)
 
     def test_registration_decisions_apply_only_to_pending_accounts(self) -> None:
-        """OBS-23: duyệt và từ chối đăng ký không đổi được tài khoản đã qua bước chờ duyệt."""
+        """Duyệt và từ chối đăng ký không đổi được tài khoản đã qua bước chờ duyệt."""
         from app.db.database import db_session, transaction
 
         admin = TestClient(self.app)
@@ -213,7 +213,7 @@ class AuthLifecycleRegressionTest(unittest.TestCase):
         self.assertEqual(admin.post(f"/api/accounts/{pending['id']}/approve", json={}).status_code, 409)
 
     def test_each_lockout_notifies_admin(self) -> None:
-        """OBS-18: lần khóa sau vẫn tạo cảnh báo mới cho BQT."""
+        """Lần khóa sau vẫn tạo cảnh báo mới cho BQT."""
         from app.db.database import db_session, transaction
 
         client = TestClient(self.app)

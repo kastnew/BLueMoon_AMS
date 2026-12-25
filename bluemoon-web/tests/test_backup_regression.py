@@ -1,4 +1,4 @@
-"""Sao lưu và diễn tập phục hồi trên MySQL và SQLite (PL-23/30/35/42)."""
+"""Sao lưu và diễn tập phục hồi trên MySQL và SQLite."""
 
 import base64
 import hashlib
@@ -76,7 +76,7 @@ class BackupRegressionTest(unittest.TestCase):
 
     def _write_ticket_attachment(self, maker, title, content):
         response = maker.post("/api/tickets", json={
-            "type": "KHAC", "title": title, "content": "Chứng từ kiểm thử PL-23", "attachment_name": "phieu.pdf",
+            "type": "KHAC", "title": title, "content": "Chứng từ kiểm thử", "attachment_name": "phieu.pdf",
             "attachment_data_b64": base64.b64encode(content).decode("ascii"),
         })
         self.assertEqual(response.status_code, 201, response.text)
@@ -99,7 +99,7 @@ class BackupRegressionTest(unittest.TestCase):
         return response.json()["payment"]
 
     def _prepare_drill(self, admin, maker, evidence) -> RestoreDrill:
-        before = self._write_ticket_attachment(maker, "PL42-before-B1", evidence)
+        before = self._write_ticket_attachment(maker, "RESTORE-before-B1", evidence)
         document = admin.get(f"/api/tickets/{before['id']}/attachment")
         self.assertEqual(document.status_code, 200)
         self.assertEqual(document.content, evidence)
@@ -117,7 +117,7 @@ class BackupRegressionTest(unittest.TestCase):
 
         response = admin.post("/api/apartments", json={"apartment_number": "RESTORE-B1-LATE", "floor": 1, "area": "42"})
         self.assertEqual(response.status_code, 201, response.text)
-        after = self._write_ticket_attachment(maker, "PL42-after-B1", b"%PDF-1.4\nAfter backup")
+        after = self._write_ticket_attachment(maker, "RESTORE-after-B1", b"%PDF-1.4\nAfter backup")
         late_payment = self._collect(admin, invoice, "20000.00")
         self.assertEqual(self._invoice(admin)["paid_amount"], "230000.00")
         self.assertEqual(admin.get(f"/api/tickets/{after['id']}/attachment").status_code, 200)
@@ -151,7 +151,7 @@ class BackupRegressionTest(unittest.TestCase):
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
         self.assertEqual(manifest["sha256"]["attachments/" + before["attachment_path"]], digest)
-        print(f"[PL-42] {manifest['backend']} B1={manifest['captured_at_utc']} {drill.backup['status']} "
+        print(f"[Phục hồi] {manifest['backend']} B1={manifest['captured_at_utc']} {drill.backup['status']} "
               f"tickets={before['id']}/{after['id']} sha256={digest} invoice={invoice['id']} "
               f"paid={invoice['paid_amount']} remaining={invoice['remaining_amount']} "
               f"receipts={payment['receipt_code']}/{late_payment['receipt_code']} "
@@ -219,7 +219,7 @@ class BackupRegressionTest(unittest.TestCase):
         target = os.environ.get("BLUEMOON_TEST_RESTORE_MYSQL_DATABASE")
         user = os.environ.get("BLUEMOON_TEST_RESTORE_MYSQL_USER")
         if not source or not target or not user:
-            self.skipTest("Cần hai schema MySQL thử và tài khoản riêng để chạy PL-30.")
+            self.skipTest("Cần hai schema MySQL thử và tài khoản riêng để chạy ca phục hồi.")
         self.assertTrue(source.startswith("bluemoon_test_") and target.startswith("bluemoon_test_") and source != target)
         self._setup_backend("mysql", source)
         password = os.environ.get("BLUEMOON_TEST_RESTORE_MYSQL_PASSWORD", "")
@@ -309,7 +309,7 @@ class BackupRegressionTest(unittest.TestCase):
             self._login(admin, "admin_bqt")
             self._login(maker, "cudan1201")
             document = b"%PDF-1.4\nBEFORE B1"
-            ticket = self._write_ticket_attachment(maker, "PL23-before-B1", document)
+            ticket = self._write_ticket_attachment(maker, "DUMP-before-B1", document)
             (self.uploads / "orphan.pdf").write_bytes(b"unreferenced")
             member = "attachments/" + ticket["attachment_path"]
             dump = mysql_backup._dump_mysql
@@ -332,7 +332,7 @@ class BackupRegressionTest(unittest.TestCase):
             self.assertEqual(response.status_code, 201, response.text)
             backup = response.json()["backup"]
             self.assertEqual(backup["status"], "VERIFIED")
-            self._write_ticket_attachment(maker, "PL23-after-B1", b"%PDF-1.4\nAFTER B1")
+            self._write_ticket_attachment(maker, "DUMP-after-B1", b"%PDF-1.4\nAFTER B1")
             self.assertEqual(admin.post(f"/api/backups/{backup['id']}/verify").json()["backup"]["status"], "VERIFIED")
             downloaded = admin.get(f"/api/backups/{backup['id']}/download")
             self.assertEqual(downloaded.status_code, 200, downloaded.text if downloaded.status_code != 200 else "")
@@ -343,9 +343,9 @@ class BackupRegressionTest(unittest.TestCase):
             self.assertEqual(manifest["backend"], "mysql")
             self.assertEqual(contents[member], document)
             self.assertEqual(manifest["sha256"][member], hashlib.sha256(document).hexdigest())
-            self.assertIn(b"PL23-before-B1", contents["database.sql"])
+            self.assertIn(b"DUMP-before-B1", contents["database.sql"])
             self.assertIn(ticket["attachment_path"].encode("ascii"), contents["database.sql"])
-            self.assertNotIn(b"PL23-after-B1", contents["database.sql"])
+            self.assertNotIn(b"DUMP-after-B1", contents["database.sql"])
             self.assertEqual(admin.post(f"/api/backups/{backup['id']}/restore").status_code, 400)
             self._verify_rejects_damage(admin, backup, contents, member)
 
@@ -381,7 +381,7 @@ class ScheduledBackupSingleLeaderTest(unittest.TestCase):
             "BLUEMOON_DB_PATH": str(self.db_path),
             "BLUEMOON_BACKUP_DIR": str(self.backups),
             "BLUEMOON_UPLOAD_DIR": str(self.uploads),
-            "BLUEMOON_SECRET_KEY": "test-secret-pl35",
+            "BLUEMOON_SECRET_KEY": "test-secret-schedule",
         }
         self.patcher = patch.dict(os.environ, self.env)
         self.patcher.start()

@@ -1,4 +1,4 @@
-"""Hồi quy Nhật ký hoạt động, bộ lọc, cảnh báo và xác nhận append-only (PL-28 / TC-24)."""
+"""Hồi quy Nhật ký hoạt động, bộ lọc, cảnh báo và xác nhận append-only (TC-24)."""
 
 from __future__ import annotations
 
@@ -52,21 +52,21 @@ class AuditLogAndAlertRegressionTest(unittest.TestCase):
         with get_connection() as conn:
             uid = conn.execute("SELECT id FROM users WHERE username = 'thuquy'").fetchone()["id"]
             system_dao.insert_audit_log(
-                conn, uid, "PL28_OLD_EVENT", "invoice:10", "OK", 0, f"{two_days_ago} 09:00:00"
+                conn, uid, "TEST_OLD_EVENT", "invoice:10", "OK", 0, f"{two_days_ago} 09:00:00"
             )
             system_dao.insert_audit_log(
-                conn, uid, "PL28_YESTERDAY_ALERT", "auth:thuquy", "WARN", 1, f"{yesterday} 14:30:00"
+                conn, uid, "TEST_YESTERDAY_ALERT", "auth:thuquy", "WARN", 1, f"{yesterday} 14:30:00"
             )
             conn.commit()
 
         admin = self._login("admin_bqt")
 
         # Lọc theo người dùng (keyword='thuquy') và action
-        r_user = admin.get("/api/audit-logs?keyword=thuquy&action=PL28_YESTERDAY_ALERT&page=1&page_size=20")
+        r_user = admin.get("/api/audit-logs?keyword=thuquy&action=TEST_YESTERDAY_ALERT&page=1&page_size=20")
         self.assertEqual(r_user.status_code, 200, r_user.text)
         items = r_user.json()["items"]
         self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]["action"], "PL28_YESTERDAY_ALERT")
+        self.assertEqual(items[0]["action"], "TEST_YESTERDAY_ALERT")
         self.assertEqual(items[0]["is_alert"], 1)
 
         # Lọc theo khoảng ngày: từ yesterday đến yesterday chỉ thấy bản ghi hôm qua
@@ -75,8 +75,8 @@ class AuditLogAndAlertRegressionTest(unittest.TestCase):
         )
         self.assertEqual(r_range.status_code, 200, r_range.text)
         actions = {row["action"] for row in r_range.json()["items"]}
-        self.assertIn("PL28_YESTERDAY_ALERT", actions)
-        self.assertNotIn("PL28_OLD_EVENT", actions)
+        self.assertIn("TEST_YESTERDAY_ALERT", actions)
+        self.assertNotIn("TEST_OLD_EVENT", actions)
 
         # Khoảng ngày tương lai trả rỗng
         r_empty = admin.get(f"/api/audit-logs?from_date={tomorrow}&to_date={tomorrow}")
