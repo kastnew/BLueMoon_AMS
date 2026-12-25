@@ -5,6 +5,19 @@ from __future__ import annotations
 from typing import Any
 
 from app.dao.base_dao import execute_insert, execute_write, fetch_all, fetch_one, fetch_scalar
+from app.db.database import MySQLConnectionAdapter
+
+
+def effective_on_condition(conn: Any, alias: str) -> str:
+    """Điều kiện còn hiệu lực, nhận hai tham số cùng là ngày xét. SQLite cũ có thể lưu chuỗi rỗng, MySQL thì không."""
+    empty_from, empty_to = (
+        ("", "") if isinstance(conn, MySQLConnectionAdapter)
+        else (f" OR {alias}.effective_from = ''", f" OR {alias}.effective_to = ''")
+    )
+    return (
+        f"({alias}.effective_from IS NULL{empty_from} OR {alias}.effective_from <= ?)"
+        f" AND ({alias}.effective_to IS NULL{empty_to} OR {alias}.effective_to >= ?)"
+    )
 
 
 def find_duplicate_event_notification(

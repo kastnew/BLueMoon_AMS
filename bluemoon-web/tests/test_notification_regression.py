@@ -87,6 +87,12 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
             self.assertNotIn("PL14-EXPIRED", titles)
             self.assertNotIn("PL14-DRAFT", titles)
 
+        # OBS-21: trang chủ cư dân dùng cùng điều kiện hiệu lực với hộp thư.
+        dashboard = res1_client.get("/api/reports/dashboard")
+        self.assertEqual(dashboard.status_code, 200, dashboard.text)
+        recent = {item["title"] for item in dashboard.json()["recent_notifications"]}
+        self.assertEqual({title for title in recent if title.startswith("PL14-")}, {"PL14-ACTIVE-BOUNDARY"})
+
         # BQT trong scope=manage thấy cả 4 bản ghi
         manage_titles = self._inbox_titles(admin_client, scope="manage")
         for title in created_ids:
