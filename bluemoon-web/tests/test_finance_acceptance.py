@@ -1,8 +1,7 @@
-"""Kiểm thử nghiệm thu độc lập cho số tiền, hiệu lực lập kỳ, ghi thu đồng thời và báo cáo quỹ (PL-20).
+"""Kiểm thử nghiệm thu độc lập cho số tiền, hiệu lực lập kỳ, ghi thu đồng thời và báo cáo quỹ.
 
 Đối chiếu:
-- Lỗi nền & đặc tả: BM-01–03, TC-11–12, TC-16–17, TC-20
-- Fixture đầu vào / đầu ra: DI-02, DI-05, DI-06, DI-07, DI-12, DI-13; DO-02, DO-03, DO-04, DO-05, DO-09, DO-11
+- Ca kiểm thử: TC-11–12, TC-16–17, TC-20
 
 Nguyên tắc thực thi:
 - Mỗi test case và mỗi biến thể chạy trên thư mục tạm + CSDL SQLite riêng biệt (tự dọn sau khi xong).
@@ -40,7 +39,7 @@ SERVICE_FEE_NAME = "Phí dịch vụ chung cư"
 
 
 class FixedScheduleDate(date):
-    """Giả lập ngày hệ thống cố định để kiểm tra quy tắc lên lịch đơn giá (DI-12)."""
+    """Giả lập ngày hệ thống cố định để kiểm tra quy tắc lên lịch đơn giá."""
 
     @classmethod
     def today(cls) -> date:
@@ -72,7 +71,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
                 "BLUEMOON_DB_PATH": str(workdir / "acceptance.db"),
                 "BLUEMOON_BACKUP_DIR": str(workdir / "backups"),
                 "BLUEMOON_DISABLE_SCHEDULER": "1",
-                "BLUEMOON_SECRET_KEY": f"pl20-acceptance-{prefix}",
+                "BLUEMOON_SECRET_KEY": f"test-finance-{prefix}",
             }
             stack.enter_context(patch.dict(os.environ, env_overrides))
             yield stack
@@ -252,7 +251,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
             self.assertEqual(valid_fund.status_code, 201, valid_fund.text)
             self.assertEqual(valid_fund.json()["fee_category"]["unit_price"], "0.00")
 
-            # 3. DI-12: Phát hành 12/2026 (7.000 đ/m²), chặn sửa hồi tố, lên lịch 8.000 đ/m² từ 16/12.
+            # 3. Phát hành 12/2026 (7.000 đ/m²), chặn sửa hồi tố, lên lịch 8.000 đ/m² từ 16/12.
             mgt_id = self._find_fee_by_name(admin, MANAGEMENT_FEE_NAME)["id"]
             issue_dec = admin.post("/api/billing/issue", json={"billing_month": "2026-12", "fee_category_id": mgt_id})
             self.assertEqual(issue_dec.status_code, 201, issue_dec.text)
@@ -314,8 +313,8 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
             )
 
     def test_tc12_effective_period_filtering_and_mid_month_price_change(self) -> None:
-        """TC-12 (BM-02, DO-09): Lọc hiệu lực theo kỳ, lịch 2 mức giá và nợ chuyển kỳ sau điều chỉnh."""
-        # Biến thể 1 (DI-05, BM-02): Xem trước & phát hành ALL chỉ lấy đúng khoản hiệu lực theo kỳ.
+        """TC-12: Lọc hiệu lực theo kỳ, lịch 2 mức giá và nợ chuyển kỳ sau điều chỉnh."""
+        # Biến thể 1: Xem trước & phát hành ALL chỉ lấy đúng khoản hiệu lực theo kỳ.
         with self._isolated_environment("tc12_di05_") as stack:
             admin = self._login_client(stack, "admin_bqt")
             for seeded in admin.get("/api/fee-categories", params={"type": "BAT_BUOC_DIEN_TICH"}).json()["items"]:
@@ -366,7 +365,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
             self.assertEqual(len(dec_h1201), 1)
             self.assertEqual((dec_h1201[0]["fee_category_id"], dec_h1201[0]["amount"]), (fee_mgt, "598500.00"))
 
-        # Biến thể 2 (05A §2.1): Kỳ chưa lập đã lên lịch 2 mức giá -> 12/2026 dùng 7.000, 01/2027 dùng 8.000.
+        # Biến thể 2: Kỳ chưa lập đã lên lịch 2 mức giá -> 12/2026 dùng 7.000, 01/2027 dùng 8.000.
         with self._isolated_environment("tc12_unbilled_two_prices_") as stack:
             stack.enter_context(patch.object(billing_service, "date", FixedScheduleDate))
             admin = self._login_client(stack, "admin_bqt")
@@ -399,7 +398,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
             self.assertEqual((dec_row["unit_price"], dec_row["amount"]), ("7000.00", "598500.00"))
             self.assertEqual((jan_row["unit_price"], jan_row["amount"]), ("8000.00", "684000.00"))
 
-        # Biến thể 3 (DI-12, DO-09): Đã lập 12/2026 & thu 200k -> lên lịch 8.000 -> chặn phát hành lại 12/2026, lập 01/2027 kèm nợ cũ.
+        # Biến thể 3: Đã lập 12/2026 & thu 200k -> lên lịch 8.000 -> chặn phát hành lại 12/2026, lập 01/2027 kèm nợ cũ.
         with self._isolated_environment("tc12_di12_do09_") as stack:
             stack.enter_context(patch.object(billing_service, "date", FixedScheduleDate))
             admin = self._login_client(stack, "admin_bqt")
@@ -477,12 +476,12 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
 
             self._report_tc(
                 "TC-12",
-                "BM-02 đã khóa (DI-05 lọc đúng T11=A/T12=598500.00/T01=B, chặn phát hành chéo kỳ); "
-                "DO-02=598500.00 (7000.00) & DO-09=684000.00 (8000.00, nợ cũ 398500.00)",
+                "Lọc đúng khoản hiệu lực theo kỳ (T11=A/T12=598500.00/T01=B), chặn phát hành chéo kỳ; "
+                "Phí 598500.00 (giá 7000.00) và 684000.00 (giá 8000.00, nợ cũ 398500.00)",
             )
 
     def test_tc16_counter_cash_collection_and_receipt(self) -> None:
-        """TC-16 (DO-03): Thu tiền mặt tại quầy từng phần -> PARTIAL, thu nốt -> PAID và đối chiếu biên lai."""
+        """TC-16: Thu tiền mặt tại quầy từng phần -> PARTIAL, thu nốt -> PAID và đối chiếu biên lai."""
         with self._isolated_environment("tc16_") as stack:
             admin = self._login_client(stack, "admin_bqt")
             treasurer = self._login_client(stack, "thuquy")
@@ -543,14 +542,14 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
 
             self._report_tc(
                 "TC-16",
-                f"Biên lai {rec['receipt_code']} khớp H1201/{mgt['name']} 200000.00 -> PARTIAL (còn 398500.00, DO-03); "
+                f"Biên lai {rec['receipt_code']} khớp H1201/{mgt['name']} 200000.00 -> PARTIAL (còn 398500.00); "
                 "thu nốt 398500.00 -> PAID (598500.00 / còn 0.00)",
             )
 
-    def test_tc17_invalid_inputs_bm03_and_concurrent_collection(self) -> None:
-        """TC-17 (BM-03, DI-13, DO-11): Chặn dữ liệu sai không đổi snapshot & kiểm thử tranh chấp ghi thu."""
-        # Phần A: 6 ca đầu vào sai (gồm BM-03 lệch loại phí) không được làm đổi DB hay báo cáo.
-        with self._isolated_environment("tc17_invalid_bm03_") as stack:
+    def test_tc17_invalid_inputs_and_concurrent_collection(self) -> None:
+        """TC-17: Chặn dữ liệu sai không đổi snapshot & kiểm thử tranh chấp ghi thu."""
+        # Phần A: 6 ca đầu vào sai (gồm lệch loại phí) không được làm đổi DB hay báo cáo.
+        with self._isolated_environment("tc17_invalid_") as stack:
             admin = self._login_client(stack, "admin_bqt")
             treasurer = self._login_client(stack, "thuquy")
             fees = admin.get("/api/fee-categories", params={"status": "ACTIVE"}).json()["items"]
@@ -577,7 +576,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
                 ("overpay", {"amount": "398501.00"}, "amount"),
                 ("zero", {"amount": "0"}, "amount"),
                 ("negative", {"amount": "-1000"}, "amount"),
-                ("bm03_fee_mismatch", {"fee_category_id": svc["id"]}, "fee_category_id"),
+                ("fee_mismatch", {"fee_category_id": svc["id"]}, "fee_category_id"),
                 ("other_household", {"household_id": other_hh["id"]}, "invoice_id"),
                 ("missing_invoice", {"invoice_id": None}, "invoice_id"),
             )
@@ -589,7 +588,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
                     self.assertEqual(self._collection_snapshot(inv["id"]), snapshot_before)
             self.assertEqual(treasurer.get("/api/reports/financial", params={"billing_month": "2026-12"}).json(), report_before)
 
-        # Phần B (DI-13, DO-11): Mỗi biến thể thu đồng thời chạy trên 1 DB SQLite cô lập hoàn toàn mới.
+        # Phần B: Mỗi biến thể thu đồng thời chạy trên 1 DB SQLite cô lập hoàn toàn mới.
         variants = (
             ("variant_1_within_debt", "150000.00", "200000.00", 201, "550000.00", "48500.00", 2),
             ("variant_2_exceed_debt", "300000.00", "300000.00", 400, "500000.00", "98500.00", 1),
@@ -660,11 +659,11 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
 
         self._report_tc(
             "TC-17",
-            "6 ca dữ liệu sai + BM-03 (lệch loại phí) giữ nguyên snapshot/báo cáo; " + "; ".join(variant_reports),
+            "6 ca dữ liệu sai (gồm lệch loại phí) giữ nguyên snapshot/báo cáo; " + "; ".join(variant_reports),
         )
 
-    def test_tc20_voluntary_fund_report_and_csv_bm01(self) -> None:
-        """TC-20 (BM-01, DI-07, DO-04, DO-05): Đối chiếu báo cáo quỹ & CSV UTF-8 BOM theo tháng/khoảng."""
+    def test_tc20_voluntary_fund_report_and_csv(self) -> None:
+        """TC-20: Đối chiếu báo cáo quỹ & CSV UTF-8 BOM theo tháng/khoảng."""
         with self._isolated_environment("tc20_") as stack:
             treasurer = self._login_client(stack, "thuquy")
 
@@ -689,8 +688,8 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     [
-                        ("PL20-DEC-BOUNDARY", hh_id, fund_id, "120000.00", "CASH", "2026-12-01 00:00:00", "CONFIRMED"),
-                        ("PL20-NOV-PENDING", hh_id, fund_id, "75000.00", "BANK_TRANSFER", "2026-11-25 10:30:00", "PENDING_RECONCILIATION"),
+                        ("QUY-DEC-BOUNDARY", hh_id, fund_id, "120000.00", "CASH", "2026-12-01 00:00:00", "CONFIRMED"),
+                        ("QUY-NOV-PENDING", hh_id, fund_id, "75000.00", "BANK_TRANSFER", "2026-11-25 10:30:00", "PENDING_RECONCILIATION"),
                     ],
                 )
 
@@ -710,7 +709,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
 
                 csv_res = treasurer.get("/api/reports/export", params={"kind": "FINANCIAL", **params})
                 self.assertEqual(csv_res.status_code, 200, csv_res.text)
-                self.assertTrue(csv_res.content.startswith(b"\xef\xbb\xbf"), "CSV thiếu UTF-8 BOM (DO-05).")
+                self.assertTrue(csv_res.content.startswith(b"\xef\xbb\xbf"), "CSV thiếu UTF-8 BOM.")
                 csv_rows = list(csv.reader(io.StringIO(csv_res.content.decode("utf-8-sig"))))
                 self.assertEqual(csv_rows[0][1], f"Kỳ: {expected_label}")
                 by_label = {row[0]: row[1:] for row in csv_rows if row}
@@ -737,7 +736,7 @@ class FinanceAcceptanceTestCase(unittest.TestCase):
 
             self._report_tc(
                 "TC-20",
-                f"BM-01 đã sửa: 2026-11 API/CSV={single_nov['voluntary_total']} == "
-                f"2026-11..2026-11 API/CSV={range_nov['voluntary_total']} (DO-04/DO-05), "
+                f"Báo cáo quỹ 2026-11 API/CSV={single_nov['voluntary_total']} == "
+                f"2026-11..2026-11 API/CSV={range_nov['voluntary_total']}, "
                 f"loại trừ 800000.00 T10, 120000.00 lúc 01/12 00:00 và 75000.00 chờ đối soát",
             )

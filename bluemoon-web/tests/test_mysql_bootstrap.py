@@ -1,4 +1,4 @@
-"""PL-02/03: kiểm tra khởi tạo và hợp đồng API trên SQLite và MySQL 8.x."""
+"""Kiểm tra khởi tạo và hợp đồng API trên SQLite và MySQL 8.x."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ class DatabaseCompatibilityTest(unittest.TestCase):
             with transaction() as conn:
                 conn.execute(
                     "INSERT INTO apartments (apartment_number, floor, area) VALUES (?, ?, ?)",
-                    ("PL02-TEMP", 1, "35.50"),
+                    ("TEMP-02", 1, "35.50"),
                 )
                 conn.execute(
                     "INSERT INTO apartments (apartment_number, floor, area) VALUES (?, ?, ?)",

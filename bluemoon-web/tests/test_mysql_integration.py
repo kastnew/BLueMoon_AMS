@@ -1,4 +1,4 @@
-"""Kiểm thử tích hợp đầu-cuối trên MySQL 8 thật (PL-29 / TC-27)."""
+"""Kiểm thử tích hợp đầu-cuối trên MySQL 8 thật (TC-27)."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ class MySqlEndToEndIntegrationTest(unittest.TestCase):
         r_noti = client.post(
             "/api/notifications",
             json={
-                "title": "PL29-MYSQL-SMOKE",
+                "title": "MYSQL-SMOKE",
                 "content": "Kiểm thử ghi thông báo trên MySQL 8",
                 "type": "THONG_BAO",
                 "target_group": "ALL",

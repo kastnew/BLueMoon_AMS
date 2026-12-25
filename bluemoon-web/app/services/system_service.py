@@ -303,7 +303,7 @@ def get_backup_rpo_status(max_age_hours: int = 24) -> dict[str, Any]:
 
 
 def run_scheduled_backup_if_due(max_age_hours: int = 24) -> dict[str, Any] | None:
-    """Bộ lập lịch sao lưu tự động một đầu mối, ghi log UTC và cảnh báo lỗi (UC020, PL-35)."""
+    """Bộ lập lịch sao lưu tự động một đầu mối, ghi log UTC và cảnh báo lỗi (UC020)."""
     if not _SCHEDULE_THREAD_LOCK.acquire(blocking=False):
         return None
     owned_lock_path: Path | None = None

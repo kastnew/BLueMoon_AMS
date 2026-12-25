@@ -1,166 +1,85 @@
-# Hệ thống Quản lý Thu phí và Nhân khẩu Chung cư BlueMoon (`bluemoon-web` v1.0)
+# BlueMoon AMS
 
-Ứng dụng Web phục vụ bài tập lớn **Nhập môn Công nghệ Phần mềm – SoICT / HUST**.
+Phần mềm Web quản lý thu phí và dân cư cho chung cư BlueMoon. Đây là sản phẩm bài tập lớn học phần IT3180 – Nhập môn Công nghệ phần mềm, Đại học Bách khoa Hà Nội.
 
-**Mục tiêu kiến trúc** là dùng **MySQL Server tập trung** qua TLS, lưu tiền và diện tích bằng `DECIMAL`, tự động sao lưu hằng ngày và tách tầng **UI – Service – DAO** theo Tuyên ngôn, WBS và SRS. Bản Web hiện chạy bằng Python/Starlette và SQLite.
+Ban quản trị, thủ quỹ và cư dân cùng làm việc trên một hệ thống: khai báo hộ và nhân khẩu, tạo khoản thu, phát hành hóa đơn, thu phí tại quầy, đối soát chuyển khoản, chốt sổ và lập báo cáo.
 
----
+## Chức năng
 
-## 1. Phạm vi của bản Web (`UC001`–`UC020`)
-
-| Phân hệ | Use Case | Chức năng chính trên Web App |
+| Nhóm chức năng | Use case | Nội dung |
 |---|---|---|
-| **Tài khoản & Phân quyền (RBAC)** | `UC001`–`UC004` | Đăng ký tài khoản chờ duyệt, Đăng nhập/Đăng xuất (tự khóa sau 5 lần sai + cảnh báo BQT), Hồ sơ cá nhân & đổi mật khẩu mạnh, Quản lý & phân quyền tài khoản |
-| **Căn hộ, Hộ khẩu & Nhân khẩu** | `UC005`–`UC007` | Quản lý căn hộ, hộ gia đình và nhân khẩu, tạo và tra cứu hồ sơ tạm trú/tạm vắng, tìm kiếm và phân trang, nhập CSV có bước kiểm tra dữ liệu |
-| **Yêu cầu / Phản ánh (Maker–Checker)** | `UC008`–`UC009` | Cư dân gửi yêu cầu, BQT duyệt hoặc trả lời. Sau khi duyệt, hệ thống có thể áp dụng đề nghị thêm nhân khẩu và đăng ký tạm trú/tạm vắng |
-| **Thu phí, Chuyển khoản & Chốt sổ** | `UC010`–`UC015` | Danh mục thu bắt buộc theo m² và quỹ tự nguyện, lập kỳ với `Diện tích × Đơn giá`, thu phí nhanh tại quầy, in biên lai, đối soát chuyển khoản, chốt sổ và nhắc nợ |
-| **Thống kê & Xuất báo cáo** | `UC016` | Báo cáo tài chính theo kỳ và tổng thu quỹ tự nguyện, báo cáo cử tri, tiêm phòng, tạm trú/tạm vắng và quỹ từ thiện, xuất CSV và in PDF |
-| **Thông báo, Nhật ký & Sao lưu** | `UC017`–`UC020` | Công bố và thu hồi thông báo, thông báo theo sự kiện, nhật ký thao tác, sao lưu SQLite thủ công, kiểm tra toàn vẹn và phục hồi |
+| Tài khoản và phân quyền | UC001 – UC004 | Đăng ký chờ duyệt, đăng nhập, hồ sơ cá nhân, quản lý tài khoản theo ba vai trò |
+| Căn hộ, hộ và cư trú | UC005 – UC009 | Căn hộ, hộ gia đình, nhân khẩu, tạm trú, tạm vắng, nhập CSV hoặc Excel, yêu cầu của cư dân |
+| Khoản thu, thanh toán và báo cáo | UC010 – UC016 | Khoản thu và lịch sử đơn giá, lập kỳ, hóa đơn, thu tại quầy, chuyển khoản, chốt sổ, thống kê |
+| Thông báo và vận hành | UC017 – UC020 | Thông báo, nhật ký thao tác, cảnh báo, sao lưu và phục hồi |
 
----
+## Công nghệ
 
-## 2. Cấu trúc thư mục
+- **Máy chủ:** Python 3.10 trở lên, Starlette, Uvicorn.
+- **Giao diện:** HTML, CSS và JavaScript thuần, một trang (SPA), không cần bước build.
+- **Cơ sở dữ liệu:** SQLite (mặc định, không phải cài thêm) hoặc MySQL 8.4.
+- **Kiểm thử:** `unittest`, chạy tự động trên GitHub Actions với cả hai cơ sở dữ liệu.
+
+## Cấu trúc repository
 
 ```text
-bluemoon-web/
-├── run.py                          # Điểm khởi chạy Web Server (Uvicorn)
-├── start_windows.bat               # Khởi chạy nhanh 1 bước trên Windows
-├── start_unix.sh                   # Khởi chạy nhanh 1 bước trên macOS / Linux
-├── requirements.txt                # Danh sách thư viện Python cần thiết
-├── README.md                       # Hướng dẫn cài đặt, chạy và kiểm thử
-├── data/                           # Cơ sở dữ liệu SQLite & thư mục sao lưu (tự sinh khi chạy)
-│   ├── bluemoon.db
-│   └── backups/
-├── app/
-│   ├── main.py                     # Khởi tạo Starlette ASGI, lifespan, routes & static files
-│   ├── core/
-│   │   ├── config.py               # Cấu hình đường dẫn, hằng số vai trò, session
-│   │   ├── formatting.py           # Xử lý Decimal tiền tệ/diện tích, ngày tháng VN, ẩn CCCD/SĐT
-│   │   └── security.py             # Băm mật khẩu PBKDF2-SHA256, cookie ký số, ngoại lệ chuẩn
-│   ├── db/
-│   │   ├── schema.sql              # Lược đồ SQLite hiện tại
-│   │   ├── database.py             # Kết nối SQLite, PRAGMA foreign_keys, transaction nguyên tử
-│   │   └── seed.py                 # Dữ liệu mẫu thực tế (18 căn hộ, 15 hộ, 32 nhân khẩu, 6 kỳ thu)
-│   ├── services/
-│   │   ├── auth_service.py         # UC001 - UC004
-│   │   ├── household_service.py    # UC005 - UC007
-│   │   ├── ticket_service.py       # UC008 - UC009
-│   │   ├── billing_service.py      # UC010 - UC015
-│   │   ├── report_service.py       # UC016
-│   │   ├── notification_service.py # UC017 - UC018
-│   │   └── system_service.py       # UC019 - UC020
-│   ├── api/
-│   │   ├── helpers.py              # Phân tích JSON, xác thực phiên, xử lý lỗi tiếng Việt
-│   │   ├── auth_routes.py
-│   │   ├── household_routes.py
-│   │   ├── ticket_routes.py
-│   │   ├── billing_routes.py
-│   │   ├── report_routes.py
-│   │   ├── notification_routes.py
-│   │   └── system_routes.py
-│   └── static/
-│       ├── index.html              # Giao diện SPA hoàn chỉnh (Auth + App Shell + Dialogs)
-│       ├── css/
-│       │   └── styles.css          # Thiết kế hiện đại, tương phản cao, hỗ trợ in ấn
-│       └── js/
-│           ├── app.js              # Router, Auth bootstrap, RBAC Menu
-│           ├── api.js              # Fetch client chuẩn hóa
-│           ├── utils.js            # Định dạng VNĐ/ngày, Toast, Modal, Phân trang, Biên lai
-│           ├── charts.js           # Biểu đồ SVG tương tác (Cột nhóm, Donut, Thanh ngang)
-│           └── views/
-│               ├── dashboard.js    # Tổng quan & biểu đồ theo vai trò
-│               ├── households.js   # Căn hộ, Hộ gia đình, Nhân khẩu, Tạm trú & Import CSV
-│               ├── billing.js      # Thu phí nhanh, Hóa đơn, Đối soát, Lập kỳ, Chốt sổ
-│               ├── reports.js      # Thống kê tài chính & Báo cáo hành chính
-│               ├── tickets.js      # Phản ánh & Yêu cầu Maker-Checker
-│               ├── notifications.js# Thông báo & Nội quy
-│               ├── accounts.js     # Quản lý tài khoản & Hồ sơ cá nhân
-│               └── system.js       # Audit Log, Cảnh báo & Backup/Restore
-└── tests/
-    └── test_bluemoon_api.py        # Bốn nhóm ca kiểm thử tích hợp API
+BLueMoon_AMS/
+├── README.md                 Giới thiệu và hướng dẫn nhanh
+├── .github/workflows/        Chạy kiểm thử tự động khi có thay đổi
+└── bluemoon-web/
+    ├── app/                  Mã nguồn: giao diện, API, nghiệp vụ, truy cập dữ liệu
+    ├── tests/                Bộ kiểm thử tự động
+    ├── scripts/              Công cụ kiểm tra máy chủ đang chạy
+    ├── deploy/               Cấu hình triển khai với HTTPS và MySQL
+    ├── requirements.txt      Danh sách thư viện Python
+    ├── .env.example          Mẫu tệp cấu hình
+    ├── run.py                Lệnh khởi động máy chủ
+    ├── start_windows.bat     Cài và chạy nhanh trên Windows
+    └── start_unix.sh         Cài và chạy nhanh trên macOS, Linux
 ```
 
----
+Cấu trúc chi tiết của mã nguồn nằm trong [bluemoon-web/README.md](bluemoon-web/README.md).
 
-## 3. Yêu cầu hệ thống & Hướng dẫn cài đặt (Dành cho mọi máy)
+## Chạy nhanh
 
-### Yêu cầu môi trường chạy bản hiện tại
+Máy cần có Python 3.10 trở lên và trình duyệt Google Chrome.
 
-- **Python 3.10 trở lên** (Windows, macOS hoặc Linux). Lần chạy đầu tự khởi tạo SQLite và dữ liệu mẫu.
-- Trình duyệt hiện đại: Chrome, Edge, Firefox hoặc Safari.
-
-### Tải mã nguồn về máy
 ```bash
 git clone https://github.com/kastnew/BLueMoon_AMS.git
 cd BLueMoon_AMS/bluemoon-web
 ```
 
-### Cách 1: Chạy tự động 1 bước (Khuyên dùng)
-- **Trên Windows:** Nhấp đúp tệp `start_windows.bat` hoặc chạy trong CMD/PowerShell:
-  ```cmd
-  start_windows.bat
-  ```
-- **Trên macOS / Linux:**
-  ```bash
-  bash start_unix.sh
-  ```
-Script sẽ tự động tạo môi trường ảo `.venv`, cài đặt các thư viện trong `requirements.txt` và khởi động máy chủ Web.
+- **Windows:** nhấp đúp `start_windows.bat`.
+- **macOS, Linux:** chạy `bash start_unix.sh`.
 
-### Cách 2: Cài đặt & chạy thủ công bằng môi trường ảo
+Tệp khởi động tự tạo môi trường ảo, cài thư viện và nạp dữ liệu mẫu ở lần chạy đầu. Khi cửa sổ hiện dòng `Uvicorn running on http://127.0.0.1:8000`, mở địa chỉ này trên trình duyệt.
 
-#### Trên Windows (PowerShell / CMD)
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe run.py
-```
-*(Nếu muốn kích hoạt shell `.venv` trong PowerShell mà gặp lỗi ExecutionPolicy, chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` trước `.\.venv\Scripts\Activate.ps1`)*
+## Tài khoản dùng thử
 
-#### Trên macOS / Linux
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python run.py
-```
+Mật khẩu chung là `BlueMoon@2026`. Toàn bộ dữ liệu là dữ liệu giả lập.
 
----
-
-## 4. Truy cập ứng dụng & Tài khoản mẫu
-
-Sau khi khởi động thành công, mở trình duyệt và truy cập:
-- **URL ứng dụng:** `http://127.0.0.1:8000`
-- *(Tùy chọn đổi địa chỉ hoặc cổng bằng biến môi trường `BLUEMOON_HOST` và `BLUEMOON_PORT`, ví dụ trên PowerShell: `$env:BLUEMOON_PORT="8080"; .\.venv\Scripts\python.exe run.py`)*
-
-### Danh sách tài khoản mẫu (Mật khẩu chung: `BlueMoon@2026`)
-
-| Tên đăng nhập | Vai trò | Phạm vi thao tác |
+| Tên đăng nhập | Vai trò | Dùng để xem |
 |---|---|---|
-| `admin_bqt` | **Ban Quản trị (`ADMIN_BQT`)** | Toàn quyền quản trị, duyệt tài khoản/ticket, cấu hình khoản thu, báo cáo hành chính, audit log & sao lưu/phục hồi |
-| `thuquy` | **Thủ quỹ / Kế toán (`THU_QUY`)** | Thu phí nhanh tại quầy, đối soát chuyển khoản, lập kỳ tính phí, chốt sổ công nợ, thống kê tài chính (ẩn CCCD khi tra cứu hộ) |
-| `cudan1201` | **Cư dân (`CU_DAN`) — Hộ `H1201`** | Tra cứu hộ gia đình, xem công nợ, gửi chuyển khoản, gửi ticket đề xuất cập nhật nhân khẩu, xem thông báo/nội quy |
-| `cudan1202` | **Cư dân (`CU_DAN`) — Hộ `H1202`** | Tra cứu hộ `H1202` (có sẵn giao dịch chờ đối soát & ticket để kiểm thử) |
+| `admin_bqt` | Ban quản trị | Tài khoản, căn hộ, khoản thu, báo cáo, thông báo, nhật ký, sao lưu |
+| `thuquy` | Thủ quỹ | Lập kỳ, thu phí tại quầy, đối soát, chốt sổ, báo cáo tài chính |
+| `cudan1201` | Cư dân hộ H1201 | Hóa đơn, gửi thông tin chuyển khoản, gửi yêu cầu |
+| `cudan1202` | Cư dân hộ H1202 | Có sẵn giao dịch chờ đối soát và yêu cầu chờ duyệt |
+| `cudan1205` | Cư dân hộ H1205 | Tài khoản đang chờ duyệt, chưa đăng nhập được |
 
-> Màn hình Đăng nhập có sẵn 4 nút **chọn nhanh tài khoản mẫu** để kiểm thử ngay từng vai trò.
-
----
-
-## 5. Hướng dẫn chạy kiểm thử tự động
-
-Bộ kiểm thử `tests/test_bluemoon_api.py` có bốn nhóm ca tích hợp API và chạy trên cơ sở dữ liệu SQLite tạm thời. Chạy lệnh sau từ thư mục `bluemoon-web`.
+## Kiểm thử
 
 ```bash
-# Windows
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-
-# macOS / Linux
-.venv/bin/python -m unittest discover -s tests -v
+# chạy trong thư mục bluemoon-web, sau khi đã khởi động phần mềm ít nhất một lần
+.venv/bin/python -m unittest discover -s tests            # macOS, Linux
+.venv\Scripts\python -m unittest discover -s tests        # Windows
 ```
 
----
+Bộ kiểm thử có 69 ca trong 15 tệp. Với SQLite, 57 ca chạy và 12 ca dành riêng cho MySQL được bỏ qua. Mỗi ca dùng cơ sở dữ liệu tạm nên không ảnh hưởng dữ liệu đang dùng.
 
-## 6. Tính toán và bảo vệ dữ liệu hiện tại
+## Quy trình làm việc
 
-- Các phép tính tiền và diện tích dùng `decimal.Decimal` với `ROUND_HALF_UP`. SQLite lưu giá trị dưới dạng `TEXT`.
-- Thu tiền, đối soát, duyệt ticket có áp dụng thay đổi, lập kỳ và nhập CSV dùng giao dịch SQLite.
-- Mật khẩu được băm bằng `PBKDF2-HMAC-SHA256` với salt ngẫu nhiên. Ứng dụng khóa tài khoản sau 5 lần sai, kiểm tra quyền theo vai trò và giới hạn dữ liệu cư dân theo hộ.
+1. Tạo nhánh từ `main` theo dạng `work/<tên thành viên>/<nội dung>`.
+2. Chạy bộ kiểm thử trên máy, đẩy nhánh lên và mở pull request vào `main`.
+3. GitHub Actions chạy kiểm thử trên SQLite và MySQL 8.4. Chỉ hợp nhất khi cả hai đều đạt.
+
+Tiêu đề commit theo dạng `loại(phạm vi): nội dung`, ví dụ `fix(tickets): ...`, `feat(finance): ...`, `test(fees): ...`.

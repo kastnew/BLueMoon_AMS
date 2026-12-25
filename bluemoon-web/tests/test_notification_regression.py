@@ -1,4 +1,4 @@
-"""Hồi quy thông báo theo vai trò, hộ gia đình, thời hạn hiệu lực và thu hồi (PL-14 / TC-23)."""
+"""Hồi quy thông báo theo vai trò, hộ gia đình, thời hạn hiệu lực và thu hồi (TC-23)."""
 
 from __future__ import annotations
 
@@ -57,10 +57,10 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
         today_iso = today.isoformat()
 
         cases = [
-            ("PL14-FUTURE", tomorrow, (today + timedelta(days=5)).isoformat(), "PUBLISHED"),
-            ("PL14-ACTIVE-BOUNDARY", today_iso, today_iso, "PUBLISHED"),
-            ("PL14-EXPIRED", (today - timedelta(days=5)).isoformat(), yesterday, "PUBLISHED"),
-            ("PL14-DRAFT", today_iso, tomorrow, "DRAFT"),
+            ("TB-FUTURE", tomorrow, (today + timedelta(days=5)).isoformat(), "PUBLISHED"),
+            ("TB-ACTIVE-BOUNDARY", today_iso, today_iso, "PUBLISHED"),
+            ("TB-EXPIRED", (today - timedelta(days=5)).isoformat(), yesterday, "PUBLISHED"),
+            ("TB-DRAFT", today_iso, tomorrow, "DRAFT"),
         ]
         created_ids: dict[str, int] = {}
         for title, eff_from, eff_to, status in cases:
@@ -82,16 +82,16 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
         # Cư dân và thủ quỹ chỉ thấy thông báo đang trong hạn & PUBLISHED
         for client in (res1_client, treasurer_client):
             titles = self._inbox_titles(client)
-            self.assertIn("PL14-ACTIVE-BOUNDARY", titles)
-            self.assertNotIn("PL14-FUTURE", titles)
-            self.assertNotIn("PL14-EXPIRED", titles)
-            self.assertNotIn("PL14-DRAFT", titles)
+            self.assertIn("TB-ACTIVE-BOUNDARY", titles)
+            self.assertNotIn("TB-FUTURE", titles)
+            self.assertNotIn("TB-EXPIRED", titles)
+            self.assertNotIn("TB-DRAFT", titles)
 
-        # OBS-21: trang chủ cư dân dùng cùng điều kiện hiệu lực với hộp thư.
+        # Trang chủ cư dân dùng cùng điều kiện hiệu lực với hộp thư.
         dashboard = res1_client.get("/api/reports/dashboard")
         self.assertEqual(dashboard.status_code, 200, dashboard.text)
         recent = {item["title"] for item in dashboard.json()["recent_notifications"]}
-        self.assertEqual({title for title in recent if title.startswith("PL14-")}, {"PL14-ACTIVE-BOUNDARY"})
+        self.assertEqual({title for title in recent if title.startswith("TB-")}, {"TB-ACTIVE-BOUNDARY"})
 
         # BQT trong scope=manage thấy cả 4 bản ghi
         manage_titles = self._inbox_titles(admin_client, scope="manage")
@@ -99,11 +99,11 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
             self.assertIn(title, manage_titles)
 
         # Thu hồi thông báo đang hiệu lực -> biến mất khỏi inbox nhưng còn trong manage
-        r_rev = admin_client.post(f"/api/notifications/{created_ids['PL14-ACTIVE-BOUNDARY']}/revoke")
+        r_rev = admin_client.post(f"/api/notifications/{created_ids['TB-ACTIVE-BOUNDARY']}/revoke")
         self.assertEqual(r_rev.status_code, 200, r_rev.text)
         self.assertEqual(r_rev.json()["notification"]["status"], "REVOKED")
-        self.assertNotIn("PL14-ACTIVE-BOUNDARY", self._inbox_titles(res1_client))
-        self.assertIn("PL14-ACTIVE-BOUNDARY", self._inbox_titles(admin_client, scope="manage"))
+        self.assertNotIn("TB-ACTIVE-BOUNDARY", self._inbox_titles(res1_client))
+        self.assertIn("TB-ACTIVE-BOUNDARY", self._inbox_titles(admin_client, scope="manage"))
 
     def test_audience_scoping_across_two_households_and_three_roles(self) -> None:
         admin_client, _ = self._login("admin_bqt")
@@ -115,11 +115,11 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
         res2_id = int(res2_user["id"])
 
         targets = [
-            ("PL14-AUD-ALL", "ALL"),
-            ("PL14-AUD-TREASURER", "THU_QUY"),
-            ("PL14-AUD-RESIDENT", "CU_DAN"),
-            ("PL14-AUD-H1201", f"HOUSEHOLD:{h1201_id}"),
-            ("PL14-AUD-U1202", f"USER:{res2_id}"),
+            ("TB-AUD-ALL", "ALL"),
+            ("TB-AUD-TREASURER", "THU_QUY"),
+            ("TB-AUD-RESIDENT", "CU_DAN"),
+            ("TB-AUD-H1201", f"HOUSEHOLD:{h1201_id}"),
+            ("TB-AUD-U1202", f"USER:{res2_id}"),
         ]
         for title, tg in targets:
             r = admin_client.post(
@@ -135,30 +135,30 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
             self.assertEqual(r.status_code, 201, r.text)
 
         admin_inbox = self._inbox_titles(admin_client, scope="inbox")
-        self.assertIn("PL14-AUD-ALL", admin_inbox)
-        self.assertNotIn("PL14-AUD-TREASURER", admin_inbox)
-        self.assertNotIn("PL14-AUD-H1201", admin_inbox)
+        self.assertIn("TB-AUD-ALL", admin_inbox)
+        self.assertNotIn("TB-AUD-TREASURER", admin_inbox)
+        self.assertNotIn("TB-AUD-H1201", admin_inbox)
 
         treasurer_inbox = self._inbox_titles(treasurer_client)
-        self.assertIn("PL14-AUD-ALL", treasurer_inbox)
-        self.assertIn("PL14-AUD-TREASURER", treasurer_inbox)
-        self.assertNotIn("PL14-AUD-RESIDENT", treasurer_inbox)
-        self.assertNotIn("PL14-AUD-H1201", treasurer_inbox)
-        self.assertNotIn("PL14-AUD-U1202", treasurer_inbox)
+        self.assertIn("TB-AUD-ALL", treasurer_inbox)
+        self.assertIn("TB-AUD-TREASURER", treasurer_inbox)
+        self.assertNotIn("TB-AUD-RESIDENT", treasurer_inbox)
+        self.assertNotIn("TB-AUD-H1201", treasurer_inbox)
+        self.assertNotIn("TB-AUD-U1202", treasurer_inbox)
 
         res1_inbox = self._inbox_titles(res1_client)
-        self.assertIn("PL14-AUD-ALL", res1_inbox)
-        self.assertIn("PL14-AUD-RESIDENT", res1_inbox)
-        self.assertIn("PL14-AUD-H1201", res1_inbox)
-        self.assertNotIn("PL14-AUD-TREASURER", res1_inbox)
-        self.assertNotIn("PL14-AUD-U1202", res1_inbox)
+        self.assertIn("TB-AUD-ALL", res1_inbox)
+        self.assertIn("TB-AUD-RESIDENT", res1_inbox)
+        self.assertIn("TB-AUD-H1201", res1_inbox)
+        self.assertNotIn("TB-AUD-TREASURER", res1_inbox)
+        self.assertNotIn("TB-AUD-U1202", res1_inbox)
 
         res2_inbox = self._inbox_titles(res2_client)
-        self.assertIn("PL14-AUD-ALL", res2_inbox)
-        self.assertIn("PL14-AUD-RESIDENT", res2_inbox)
-        self.assertIn("PL14-AUD-U1202", res2_inbox)
-        self.assertNotIn("PL14-AUD-H1201", res2_inbox)
-        self.assertNotIn("PL14-AUD-TREASURER", res2_inbox)
+        self.assertIn("TB-AUD-ALL", res2_inbox)
+        self.assertIn("TB-AUD-RESIDENT", res2_inbox)
+        self.assertIn("TB-AUD-U1202", res2_inbox)
+        self.assertNotIn("TB-AUD-H1201", res2_inbox)
+        self.assertNotIn("TB-AUD-TREASURER", res2_inbox)
 
         # Thủ quỹ và cư dân không có quyền tạo thông báo hoặc mở scope=manage
         self.assertEqual(
@@ -168,7 +168,7 @@ class NotificationAudienceAndDatesTest(unittest.TestCase):
             ).status_code,
             403,
         )
-        self.assertNotIn("PL14-AUD-H1201", self._inbox_titles(res2_client, scope="manage"))
+        self.assertNotIn("TB-AUD-H1201", self._inbox_titles(res2_client, scope="manage"))
 
     def test_mysql_query_omits_empty_string_date_comparison(self) -> None:
         from app.db.database import MySQLConnectionAdapter
