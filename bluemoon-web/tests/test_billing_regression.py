@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Barrier, Event
 from unittest.mock import patch
@@ -348,6 +348,47 @@ class CounterCollectionTest(BillingTestCase):
             ).fetchone()[0]
         return tuple(invoice), payments, audit_entries, notifications
 
+    def _assert_fund_period(self, admin: TestClient, treasurer: TestClient, household_id: int, invoice_id: int) -> None:
+        """OBS-20: quỹ chỉ nhận tiền trong đợt vận động, tính cả ngày đầu và ngày cuối."""
+        resident, _ = self._login("cudan1201")
+        today = date.today()
+        yesterday, tomorrow = (str(today + timedelta(days=step)) for step in (-1, 1))
+        periods = {
+            "Quỹ đã kết thúc hôm qua": ("2026-01-01", yesterday, False),
+            "Quỹ bắt đầu ngày mai": (tomorrow, None, False),
+            "Quỹ chỉ mở hôm nay": (str(today), str(today), True),
+            "Quỹ không thời hạn": ("2026-01-01", None, True),
+        }
+        for index, (name, (start, end, is_open)) in enumerate(periods.items()):
+            with self.subTest(fund=name):
+                created = admin.post("/api/fee-categories", json={
+                    "name": name, "type": "TU_NGUYEN", "start_date": start, "end_date": end,
+                })
+                self.assertEqual(created.status_code, 201, created.text)
+                listed = {fee["name"]: fee for fee in resident.get("/api/fee-categories?type=TU_NGUYEN").json()["items"]}
+                before = self._collection_state(invoice_id)
+                donation = {"fee_category_id": listed[name]["id"], "amount": "50000"}
+                cash = treasurer.post("/api/payments/record", json={
+                    **donation, "household_id": household_id, "method": "CASH",
+                })
+                transfer = resident.post("/api/payments/transfer", json={**donation, "reference_code": f"OBS20-{index}"})
+                for response in (cash, transfer):
+                    self.assertEqual(response.status_code, 201 if is_open else 400, response.text)
+                    if not is_open:
+                        self.assertEqual(response.json()["field"], "fee_category_id")
+                if not is_open:
+                    self.assertEqual(self._collection_state(invoice_id), before)
+                self.assertEqual(listed[name]["is_open"], is_open)
+
+        # OBS-24: số không hữu hạn bị từ chối như dữ liệu sai, không gây lỗi máy chủ.
+        for amount in ("NaN", "-NaN", "Infinity"):
+            with self.subTest(amount=amount):
+                response = resident.post("/api/payments/transfer", json={
+                    "invoice_id": invoice_id, "amount": amount, "reference_code": "OBS24",
+                })
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertEqual(response.json()["field"], "amount")
+
     def _assert_counter_collection(self) -> None:
         admin, _ = self._login()
         treasurer, _ = self._login("thuquy")
@@ -424,6 +465,7 @@ class CounterCollectionTest(BillingTestCase):
         after = self._collection_state(invoice_id)
         self.assertEqual(after[0], before[0])
         self.assertEqual(after[1:], tuple(count + 1 for count in before[1:]))
+        self._assert_fund_period(admin, treasurer, invoice["household_id"], invoice_id)
 
         response = treasurer.post(url, json={**payload, "amount": "398500.00"})
         self.assertEqual(response.status_code, 201, response.text)
@@ -907,6 +949,29 @@ class DebtClosingTest(BillingTestCase):
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM notifications WHERE type = 'NHAC_NO' AND related_entity_id = ?", (invoice["id"],),
             ).fetchone()[0], 1)
+
+        # OBS-19: kỳ đã chốt không nhận thêm hóa đơn, kể cả khoản phí chưa phát hành.
+        def invoice_count():
+            with db_session() as conn:
+                return conn.execute("SELECT COUNT(*) FROM invoices WHERE billing_month = '2026-12'").fetchone()[0]
+
+        issued_count = invoice_count()
+        for route in ("preview", "issue"):
+            response = admin.post(f"/api/billing/{route}", json=month)
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertIn("đã chốt sổ", response.json()["error"])
+        # Kỳ được chốt giữa lúc tính thử và lúc ghi vẫn phải bị chặn trong giao dịch.
+        original_check, calls = billing_service._ensure_period_not_closed, []
+
+        def skip_first_check(conn, period):
+            calls.append(period)
+            if len(calls) > 1:
+                original_check(conn, period)
+
+        with patch.object(billing_service, "_ensure_period_not_closed", skip_first_check):
+            self.assertEqual(admin.post("/api/billing/issue", json=month).status_code, 409)
+        self.assertEqual(calls, ["2026-12", "2026-12"])
+        self.assertEqual(invoice_count(), issued_count)
 
         if mysql:
             self._assert_mysql_closing_read_snapshot(admin, cashier, resident, management)

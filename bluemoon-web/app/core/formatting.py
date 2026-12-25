@@ -32,9 +32,12 @@ def to_decimal(val: Any, field: str | None = None, allow_none: bool = False) -> 
         # Hỗ trợ chuỗi số thuần hoặc có dấu phẩy thập phân kiểu Việt nếu không có dấu chấm
         if "," in cleaned and "." not in cleaned:
             cleaned = cleaned.replace(",", ".")
-        return Decimal(cleaned).quantize(QUANT_2, rounding=ROUND_HALF_UP)
+        number = Decimal(cleaned).quantize(QUANT_2, rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError) as exc:
         raise ValidationError("Định dạng số không hợp lệ.", field=field) from exc
+    if not number.is_finite():
+        raise ValidationError("Định dạng số không hợp lệ.", field=field)
+    return number
 
 
 def dec_str(val: Any) -> str:
