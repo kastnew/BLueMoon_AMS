@@ -34,6 +34,10 @@ __pycache__/
 venv/
 bluemoon-web/data/
 
-# Hồ sơ nội bộ và báo cáo của nhóm, chỉ giữ trên máy
+# Hồ sơ, báo cáo và ghi chú nội bộ của nhóm, chỉ giữ trên máy
 /docs/
 /plan_and_report/
+/AGENTS.md
+/bluemoon-web/CHANGELOG
+/bluemoon-web/tests/report/
+/bluemoon-web/tests/fixtures/

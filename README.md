@@ -2,7 +2,7 @@
 
 Ứng dụng Web phục vụ bài tập lớn **Nhập môn Công nghệ Phần mềm – SoICT / HUST**.
 
-**Mục tiêu kiến trúc** là dùng **MySQL Server tập trung** qua TLS, lưu tiền và diện tích bằng `DECIMAL`, tự động sao lưu hằng ngày và tách tầng **UI – Service – DAO** theo Tuyên ngôn, WBS và SRS. Bản Web hiện chạy bằng Python/Starlette và SQLite. Xem [checklist triển khai](#7-checklist-triển-khai-theo-đặc-tả) để theo dõi các thay đổi cần làm.
+**Mục tiêu kiến trúc** là dùng **MySQL Server tập trung** qua TLS, lưu tiền và diện tích bằng `DECIMAL`, tự động sao lưu hằng ngày và tách tầng **UI – Service – DAO** theo Tuyên ngôn, WBS và SRS. Bản Web hiện chạy bằng Python/Starlette và SQLite.
 
 ---
 
@@ -164,40 +164,3 @@ Bộ kiểm thử `tests/test_bluemoon_api.py` có bốn nhóm ca tích hợp AP
 - Các phép tính tiền và diện tích dùng `decimal.Decimal` với `ROUND_HALF_UP`. SQLite lưu giá trị dưới dạng `TEXT`.
 - Thu tiền, đối soát, duyệt ticket có áp dụng thay đổi, lập kỳ và nhập CSV dùng giao dịch SQLite.
 - Mật khẩu được băm bằng `PBKDF2-HMAC-SHA256` với salt ngẫu nhiên. Ứng dụng khóa tài khoản sau 5 lần sai, kiểm tra quyền theo vai trò và giới hạn dữ liệu cư dân theo hộ.
-
-## 7. Checklist triển khai theo đặc tả
-
-Nhóm 20 chọn ứng dụng Web làm sản phẩm duy nhất trong giai đoạn hiện tại. Mã use case trong checklist được đối chiếu với SRS của bản Web. Thiết kế MySQL và phân tầng được nêu trong WBS mục 2.0.4. Tài liệu phân tích, thiết kế và kiểm thử được nộp riêng.
-
-### Kiến trúc và cơ sở dữ liệu
-
-- [x] **Hỗ trợ MySQL Server tập trung qua TLS & lược đồ `DECIMAL`** (`NFR-03`, `NFR-005`). Đã bổ sung lược đồ MySQL (`bluemoon-web/app/db/schema_mysql.sql`) dùng `DECIMAL(10,2)`/`DECIMAL(15,2)` và adapter kết nối MySQL + TLS qua biến môi trường `BLUEMOON_DB_BACKEND=mysql` (giữ SQLite mặc định để chạy nhanh không cần cài đặt).
-- [x] **Tách tầng UI – Service – DAO** (WBS 2.0.4 và 2.3, `NFR-05`). Đã tạo tầng `bluemoon-web/app/dao/` (`base_dao`, `auth_dao`, `household_dao`, `ticket_dao`, `billing_dao`, `notification_dao`, `system_dao`) tách riêng truy cập dữ liệu khỏi tầng `services/`.
-- [x] **Lập lịch sao lưu tự động hằng ngày** (`UC020`, `RAW-020`, `NFR-007`). Đã bổ sung vòng lặp nền trong `app/main.py` gọi `run_scheduled_backup_if_due(24)` tự động sao lưu, kiểm tra toàn vẹn + SHA-256 đảm bảo RPO ≤ 24 giờ.
-
-### Nghiệp vụ
-
-- [x] **Tìm kiếm Thu phí nhanh trên máy chủ** (`NFR-011`). Đã chuyển màn hình Thu phí nhanh (`billing.js`) sang tìm kiếm & phân trang server-side qua API `/api/households?keyword=...&page=...`, đã kiểm thử quy mô 500+ hộ.
-- [x] **Bổ sung nội dung có cấu trúc cho ticket** (`UC008`–`UC009`, `RAW-002`, `RAW-004`). Đã bổ sung `UPDATE_RESIDENT`, `UPDATE_HOUSEHOLD`, và `DISPUTE_FEE` (gắn hóa đơn bị phản ánh sai phí) cùng tự động áp dụng trong giao dịch khi BQT duyệt.
-- [x] **Đối chiếu hồ sơ khi duyệt ticket** (`UC009` luồng 1 và 2b). Đã lưu `original_data`, hiển thị bảng đối chiếu Cũ → Mới → Hiện tại, và chặn duyệt (HTTP 409) khi phát hiện hồ sơ gốc đã thay đổi trừ khi BQT xác nhận ghi đè (`force_overwrite`).
-- [x] **Đính kèm chứng từ** (`UC008`, SRS §3.21.4). Đã hỗ trợ tải lên và tải xuống chứng từ JPG/PNG/PDF (≤ 5 MB) kèm kiểm soát phân quyền RBAC (`/api/tickets/{id}/attachment`).
-- [x] **Hoàn thiện hồ sơ tạm trú/tạm vắng** (`UC005`). Đã bổ sung trường địa chỉ tạm trú/nơi đến, kiểm tra trùng khoảng ngày (HTTP 409), thao tác Gia hạn (`EXTEND`) và Kết thúc sớm (`END_EARLY`) có lưu lịch sử, cùng bộ lọc hiệu lực (`ACTIVE`, `EXPIRING_SOON`, `EXPIRED`).
-- [x] **Ghi lịch sử biến động khi cập nhật nhân khẩu** (`UC005`). Đã tự động ghi bản ghi biến động vào `residence_records` trong cùng giao dịch khi thêm/sửa thông tin hoặc đổi trạng thái nhân khẩu.
-- [x] **Hỗ trợ nhập Excel (`.xlsx`) bên cạnh CSV** (`UC007`, RR#11, `TBD-09`). Đã bổ sung `app/core/xlsx_util.py` đọc/tạo tệp `.xlsx` chuẩn OOXML, tải biểu mẫu `.xlsx` và xem trước lỗi thống nhất như CSV.
-- [x] **Lưu đơn giá lúc phát hành hóa đơn** (`UC011`). Đã bổ sung cột `unit_price` snapshot vào bảng `invoices` và ghi lại đơn giá áp dụng tại thời điểm phát hành kỳ.
-- [x] **Tra cứu công nợ từ kỳ đến kỳ** (`UC012`). Đã bổ sung bộ lọc `from_month` – `to_month` (bao gồm cả hai mốc) ở API `/api/invoices` và giao diện.
-- [x] **Chốt quy tắc xử lý chuyển khoản chờ đối soát** (`UC015` luồng 2a). Đã đếm giao dịch `PENDING_RECONCILIATION` theo đúng kỳ chốt và chặn chốt (HTTP 409) trừ khi Thủ quỹ xác nhận rõ ràng `force_close=True`.
-- [x] **Thống nhất ý nghĩa `CLOSED` và bảo toàn số liệu sau chốt** (`UC015` luồng 4a). Số liệu lịch sử tại thời điểm chốt được bảo toàn bất biến trong `debt_closings`, trong khi hóa đơn vẫn cho phép thu bổ sung sau chốt và tự cập nhật số dư hiện tại.
-- [x] **Đánh dấu ngày sinh thiếu trong báo cáo cử tri** (`UC016` luồng 3a). Báo cáo `CU_TRI` đã đưa nhân khẩu thiếu ngày sinh vào diện **CẦN XÁC MINH** thay vì bỏ qua.
-- [x] **Thống kê và xuất báo cáo tài chính theo khoảng** (`UC016`, `NFR-01`). Đã bổ sung lọc `from_month` – `to_month`, nút tổng hợp 5 năm, và xuất CSV đầy đủ cả 3 phần (Phí bắt buộc theo loại, Quỹ tự nguyện, Danh sách hộ còn nợ).
-- [ ] **Xác nhận nguồn dữ liệu chi quỹ từ thiện** (`RAW-029`, `TBD-07`). Báo cáo hiện trả `verified_expense = None` đúng theo `TBD-07` do chưa chốt nguồn dữ liệu chi xác minh từ BQT.
-- [x] **Áp dụng thời điểm hiệu lực cho thông báo và nội quy** (`UC017`–`UC018`). Đã bổ sung `effective_from` và `effective_to`, tự động ẩn thông báo hết hạn khỏi danh sách người xem.
-
-### Bảo mật, giao diện và kiểm thử
-
-- [x] **Bảo vệ dữ liệu khi lưu trữ** (`NFR-005`). Đã mã hóa trường PII (`id_number`, `phone`, `email`) bằng `app/core/crypto.py` (`enc:v1:...`) kèm blind index HMAC cho CCCD.
-- [x] **Bảo vệ cookie và thu hồi phiên** (`UC002`, `NFR-02`). Đã bật cờ `Secure` tự động theo HTTPS/`BLUEMOON_COOKIE_SECURE`, lưu danh sách `revoked_sessions` khi đăng xuất và tăng `token_version` khi đổi mật khẩu/khóa tài khoản.
-- [x] **Dùng một thông báo chung khi đăng nhập sai** (`UC002` luồng 2a). Đã thống nhất thông báo lỗi đăng nhập sai để chống dò tài khoản (User Enumeration), vẫn giữ nguyên đếm sai và khóa sau 5 lần.
-- [x] **Đạt cỡ chữ tối thiểu 12 pt** (`NFR-04`). Đã nâng cỡ chữ gốc trong `styles.css` lên `16px` (`12pt`) và các nhãn/nút lên `14px–16px`.
-- [x] **Hiển thị kỳ thu theo `mm/yyyy`** (SRS §3.21.2, `FR-C08`). Đã bổ sung `formatBillingMonth` / `format_month_vn` hiển thị dạng `11/2026` trên giao diện, biên lai và CSV xuất ra.
-- [x] **Đo tải và thời gian phản hồi** (`NFR-01`, `NFR-011`). Đã bổ sung `tests/test_srs_compliance_and_nfr.py` kiểm thử quy mô 500+ hộ (tìm kiếm ≤ 2s, lập kỳ 500 hộ ≤ 30s, báo cáo 5 năm ≤ 10s).
