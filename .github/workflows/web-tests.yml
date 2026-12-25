@@ -93,7 +93,6 @@ jobs:
             bluemoon_test_transfer \
             bluemoon_test_closing \
             bluemoon_test_ticket \
-            bluemoon_test_service \
             bluemoon_test_backup \
             bluemoon_test_integration; do
             docker exec bluemoon-ci-mysql mysql -h 127.0.0.1 -uroot -pbluemoon_ci_root -e \
@@ -121,7 +120,6 @@ jobs:
           BLUEMOON_TEST_TRANSFER_MYSQL_DATABASE: bluemoon_test_transfer
           BLUEMOON_TEST_CLOSING_MYSQL_DATABASE: bluemoon_test_closing
           BLUEMOON_TEST_TICKET_MYSQL_DATABASE: bluemoon_test_ticket
-          BLUEMOON_TEST_SERVICE_MYSQL_DATABASE: bluemoon_test_service
           BLUEMOON_TEST_BACKUP_MYSQL_DATABASE: bluemoon_test_backup
           BLUEMOON_TEST_INTEGRATION_MYSQL_DATABASE: bluemoon_test_integration
         run: python -m unittest discover -s tests -v

@@ -1,4 +1,4 @@
-# Hệ thống Quản lý Thu phí và Nhân khẩu Chung cư BlueMoon (`bluemoon-web` v2.0)
+# Hệ thống Quản lý Thu phí và Nhân khẩu Chung cư BlueMoon (`bluemoon-web` v1.0)
 
 Ứng dụng Web (Web Application) phục vụ bài tập lớn **Nhập môn Công nghệ Phần mềm – SoICT / HUST**, xây dựng đầy đủ theo **Tài liệu Đặc tả Yêu cầu Phần mềm** của nhóm.
 
@@ -14,14 +14,6 @@
 | **Thu phí, Chuyển khoản & Chốt sổ** | `UC010`–`UC015` | Danh mục khoản thu (bắt buộc theo m² & quỹ tự nguyện), Lập kỳ & tính phí tự động `Diện tích × Đơn giá` bằng `Decimal` chính xác 100%, Thu phí nhanh tại quầy ≤ 3 bước click + In biên lai, Cư dân gửi chuyển khoản & Thủ quỹ đối soát, Chốt sổ công nợ & tự động nhắc nợ |
 | **Thống kê & Xuất báo cáo** | `UC016` | Biểu đồ Dashboard trực quan, Thống kê tài chính kỳ thu & quỹ tự nguyện, Trích xuất báo cáo Chính quyền (Danh sách cử tri ≥ 18 tuổi, Dân cư sự kiện/tiêm phòng theo độ tuổi, Tạm trú/tạm vắng, Quỹ từ thiện công khai ẩn CCCD/SĐT theo Nghị định 13/2023/NĐ-CP), Xuất CSV & In PDF |
 | **Thông báo, Nhật ký & Sao lưu** | `UC017`–`UC020` | Công bố/thu hồi Thông báo & Nội quy, thông báo tự động theo sự kiện, Nhật ký Audit Log bất biến & xử lý cảnh báo bảo mật, Sao lưu nóng SQLite, kiểm tra toàn vẹn & phục hồi dữ liệu |
-
-### Phiên bản 2.0
-
-Tab **Gửi xe & Thu hộ (V2)** trong Quản lý Thu phí, dành cho BQT và thủ quỹ:
-
-- **Phí gửi xe:** nhập số xe của từng hộ, hệ thống tính 70.000 đ/xe máy và 1.200.000 đ/ô tô mỗi tháng. Kỳ sau gợi ý lại số xe của kỳ gần nhất.
-- **Thu hộ điện, nước, internet:** nhập số tiền của từng hộ theo thông báo của nhà cung cấp.
-- Mỗi khoản là một hóa đơn của kỳ, nên thu tiền, chuyển khoản, đối soát, chốt sổ và báo cáo dùng chung luồng của V1. Cơ sở dữ liệu của V1 dùng tiếp được, không cần nâng cấp.
 
 ---
 
@@ -52,7 +44,6 @@ bluemoon-web/
 │   │   ├── household_service.py    # UC005 - UC007
 │   │   ├── ticket_service.py       # UC008 - UC009
 │   │   ├── billing_service.py      # UC010 - UC015
-│   │   ├── service_fee_service.py  # V2: Gửi xe & thu hộ
 │   │   ├── report_service.py       # UC016
 │   │   ├── notification_service.py # UC017 - UC018
 │   │   └── system_service.py       # UC019 - UC020
@@ -62,7 +53,6 @@ bluemoon-web/
 │   │   ├── household_routes.py
 │   │   ├── ticket_routes.py
 │   │   ├── billing_routes.py
-│   │   ├── service_fee_routes.py
 │   │   ├── report_routes.py
 │   │   ├── notification_routes.py
 │   │   └── system_routes.py

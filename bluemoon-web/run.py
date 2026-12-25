@@ -70,7 +70,7 @@ def main() -> None:
     port = int(os.environ.get("BLUEMOON_PORT", "8000"))
     scheme = "https" if (certfile and keyfile) else "http"
     print("=" * 72, flush=True)
-    print("  HỆ THỐNG QUẢN LÝ THU PHÍ & NHÂN KHẨU CHUNG CƯ BLUEMOON (v2.0)", flush=True)
+    print("  HỆ THỐNG QUẢN LÝ THU PHÍ & NHÂN KHẨU CHUNG CƯ BLUEMOON (v1.0)", flush=True)
     print(f"  Hồ sơ vận hành   : {profile}", flush=True)
     print(f"  Địa chỉ truy cập : {scheme}://{host}:{port}", flush=True)
     print("  Tài khoản mẫu (Mật khẩu chung: BlueMoon@2026):", flush=True)

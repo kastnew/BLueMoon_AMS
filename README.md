@@ -1,4 +1,4 @@
-# Hệ thống Quản lý Thu phí và Nhân khẩu Chung cư BlueMoon (`bluemoon-web` v2.0)
+# Hệ thống Quản lý Thu phí và Nhân khẩu Chung cư BlueMoon (`bluemoon-web` v1.0)
 
 Ứng dụng Web phục vụ bài tập lớn **Nhập môn Công nghệ Phần mềm – SoICT / HUST**.
 
@@ -16,14 +16,6 @@
 | **Thu phí, Chuyển khoản & Chốt sổ** | `UC010`–`UC015` | Danh mục thu bắt buộc theo m² và quỹ tự nguyện, lập kỳ với `Diện tích × Đơn giá`, thu phí nhanh tại quầy, in biên lai, đối soát chuyển khoản, chốt sổ và nhắc nợ |
 | **Thống kê & Xuất báo cáo** | `UC016` | Báo cáo tài chính theo kỳ và tổng thu quỹ tự nguyện, báo cáo cử tri, tiêm phòng, tạm trú/tạm vắng và quỹ từ thiện, xuất CSV và in PDF |
 | **Thông báo, Nhật ký & Sao lưu** | `UC017`–`UC020` | Công bố và thu hồi thông báo, thông báo theo sự kiện, nhật ký thao tác, sao lưu SQLite thủ công, kiểm tra toàn vẹn và phục hồi |
-
-### Phiên bản 2.0
-
-Tab **Gửi xe & Thu hộ (V2)** trong Quản lý Thu phí, dành cho BQT và thủ quỹ:
-
-- **Phí gửi xe:** nhập số xe của từng hộ, hệ thống tính 70.000 đ/xe máy và 1.200.000 đ/ô tô mỗi tháng. Kỳ sau gợi ý lại số xe của kỳ gần nhất.
-- **Thu hộ điện, nước, internet:** nhập số tiền của từng hộ theo thông báo của nhà cung cấp.
-- Mỗi khoản là một hóa đơn của kỳ, nên thu tiền, chuyển khoản, đối soát, chốt sổ và báo cáo dùng chung luồng của V1. Cơ sở dữ liệu của V1 dùng tiếp được, không cần nâng cấp.
 
 ---
 
@@ -54,7 +46,6 @@ bluemoon-web/
 │   │   ├── household_service.py    # UC005 - UC007
 │   │   ├── ticket_service.py       # UC008 - UC009
 │   │   ├── billing_service.py      # UC010 - UC015
-│   │   ├── service_fee_service.py  # V2: Gửi xe & thu hộ
 │   │   ├── report_service.py       # UC016
 │   │   ├── notification_service.py # UC017 - UC018
 │   │   └── system_service.py       # UC019 - UC020
@@ -64,7 +55,6 @@ bluemoon-web/
 │   │   ├── household_routes.py
 │   │   ├── ticket_routes.py
 │   │   ├── billing_routes.py
-│   │   ├── service_fee_routes.py
 │   │   ├── report_routes.py
 │   │   ├── notification_routes.py
 │   │   └── system_routes.py
