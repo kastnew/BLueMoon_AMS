@@ -67,7 +67,7 @@ Tổng kết: 3/3 mẫu đạt (100.00%).
 
 1. **Chứng thư tạm thiếu `Authority Key Identifier` (lỗi script test tạm, không phải lỗi sản phẩm):** Python/OpenSSL trên môi trường này từ chối chứng thư CA/server tạm ở lượt thử đầu khi thiếu `SKI`/`AKI` và `KeyUsage`. Sau khi sinh chứng thư đúng chuẩn RFC 5280, bắt tay HTTPS xác minh CA đạt bình thường.
 2. **Lưu ý vận hành/theo dõi:** Phản hồi `POST /api/billing/issue` trả trường số lượng hóa đơn tạo mới với tên khác `created_count` (trong JSON tóm tắt trả `issued_count: null`, không ảnh hưởng kết quả phát hành đủ 15 hóa đơn `2026-12` đã đối chiếu trực tiếp qua `/api/reports/financial`).
-3. **Phạm vi các lượt tiếp theo:** PL-40 kiểm chéo bằng thao tác trực tiếp trên trình duyệt. TC-27 ghi riêng bằng chứng MySQL và HTTPS/TLS theo cấu hình đã chạy. [Bản tích hợp PL-34 đến PL-36](../../../plan_and_report/report/05-kiem-thu.md#bản-tích-hợp-pl-34-đến-pl-36--22122026)
+3. **Phạm vi các lượt tiếp theo:** PL-40 kiểm chéo bằng thao tác trực tiếp trên trình duyệt. TC-27 ghi riêng bằng chứng MySQL và HTTPS/TLS theo cấu hình đã chạy. Bản tích hợp PL-34 đến PL-36
 
 ---
 
@@ -81,4 +81,4 @@ Tổng kết: 3/3 mẫu đạt (100.00%).
 | **`E2E-01`** | Đăng ký `pl46_mysql_user` (`PENDING` → `401` → duyệt `ACTIVE`), tạo phí mới `Phí vận hành E2E PL-46` (`7.000 đ/m²`, `2026-12`), phát hành `issued_count=15`, thu `200.000 đ` cho `H1201` (hóa đơn `#187`, giao dịch `#180`, biên lai `BL-F9570926`, còn `398.500 đ`, `PARTIAL`). Quỹ tháng `2026-11`: API 1 tháng / API khoảng `11–11` / 2 CSV `UTF-8 BOM` cùng trả **`2.450.000 đ`**. | **Pass** |
 | **`E2E-02`** | Ticket `#5` kèm `pl46-chung-tu.pdf` (`SHA-256 = 209c92852fe4f5fa61df8465d64f06ccace10d19ee6434b512f6ccc1e382e355`, `Cache-Control: private, no-store`); `cudan1202` & `thuquy` tải bị `403`; sửa nền tạo xung đột `409` → duyệt `force_overwrite=true` trả `200` (`APPROVED`); báo cáo `CU_TRI` phản ánh `Nguyễn Văn An (PL46)`; `thuquy` bị `403`. | **Pass** |
 | **Khởi động lại & Probe** | Dừng và chạy lại `run.py` trên cùng schema MySQL: giữ nguyên `invoice_id=187`, `payment_id=180`, `receipt_code=BL-F9570926`, dư `398.500 đ` (`PARTIAL`). `availability_probe.py`: **3/3 mẫu PASS (`100.00%`)** (`2026-12-23T15:23:15Z`, `health=1.69–8.05 ms`, `invoices=97.15–143.53 ms`). | **Pass** |
-| **Lưu ý lỗi môi trường MySQL 8.0 (`OBS-15`)** | Hai ca backup/restore MySQL trong `test_backup_regression.py` thất bại trên `mysqldump.exe` 8.0.46 do cờ `--no-login-paths` không tồn tại (khác MySQL 8.4 ở `PL-42`). Xem [05 §4.1](../../../plan_and_report/report/05-kiem-thu.md#pl-46--23122026-rà-hồi-quy-ứng-viên-trên-mysql-8046--cập-nhật-kết-quả). | **Fail (`OBS-15`)** |
+| **Lưu ý lỗi môi trường MySQL 8.0 (`OBS-15`)** | Hai ca backup/restore MySQL trong `test_backup_regression.py` thất bại trên `mysqldump.exe` 8.0.46 do cờ `--no-login-paths` không tồn tại (khác MySQL 8.4 ở `PL-42`). Xem 05 §4.1. | **Fail (`OBS-15`)** |

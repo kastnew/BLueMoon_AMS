@@ -1,6 +1,6 @@
 # PL-42 · Diễn tập phục hồi dữ liệu và chứng từ
 
-Ngày 23/12/2026, Hoàng Trọng Đức Anh chạy [bộ hồi quy sao lưu](../test_backup_regression.py) trên nhánh `work/ducanh/backup-evidence`, nền `main@7967afa`. **Đạt 7/7 bài trong 22,933 giây**, không bỏ qua bài nào. Phạm vi gồm DI-10, DO-08, TC-25, phần phục hồi của TC-27 và E2E-03 theo [đặc tả 05A](../../../plan_and_report/report/05A-test-cases.md).
+Ngày 23/12/2026, Hoàng Trọng Đức Anh chạy [bộ hồi quy sao lưu](../test_backup_regression.py) trên nhánh `work/ducanh/backup-evidence`, nền `main@7967afa`. **Đạt 7/7 bài trong 22,933 giây**, không bỏ qua bài nào. Phạm vi gồm DI-10, DO-08, TC-25, phần phục hồi của TC-27 và E2E-03 theo đặc tả 05A.
 
 ## Kết quả đối chiếu H1201
 
@@ -39,5 +39,5 @@ Hai tệp thử chứa chuỗi nhận diện backend khác nhau. Chỉ đối ch
 ## Chạy lại
 
 1. Dùng Windows, Python 3.14.7 và phụ thuộc trong `bluemoon-web/requirements.txt`. Lượt đo dùng MySQL trên `127.0.0.1` với TLS bắt buộc. Chứng thư MySQL mặc định thiếu `Authority Key Identifier` nên Python từ chối kết nối lần đầu. Lượt đạt dùng CA thử và chứng thư máy chủ có địa chỉ IP phù hợp, bật xác minh CA và tên máy chủ.
-2. Cấu hình kết nối theo [05B](../../../plan_and_report/report/05B-huong-dan-cai-dat.md). Trỏ `BLUEMOON_MYSQLDUMP` và `BLUEMOON_MYSQL_CLIENT` tới `mysqldump` và `mysql`. Dùng ba schema thử **trống, khác nhau** có tiền tố `bluemoon_test_`. Gán lần lượt vào `BLUEMOON_TEST_BACKUP_MYSQL_DATABASE`, `BLUEMOON_TEST_RESTORE_SOURCE_MYSQL_DATABASE` và `BLUEMOON_TEST_RESTORE_MYSQL_DATABASE`. Tài khoản ứng dụng dùng hai schema đầu. Đặt `BLUEMOON_TEST_RESTORE_MYSQL_USER` và `BLUEMOON_TEST_RESTORE_MYSQL_PASSWORD` cho tài khoản riêng chỉ quản lý schema đích.
+2. Cấu hình kết nối theo 05B. Trỏ `BLUEMOON_MYSQLDUMP` và `BLUEMOON_MYSQL_CLIENT` tới `mysqldump` và `mysql`. Dùng ba schema thử **trống, khác nhau** có tiền tố `bluemoon_test_`. Gán lần lượt vào `BLUEMOON_TEST_BACKUP_MYSQL_DATABASE`, `BLUEMOON_TEST_RESTORE_SOURCE_MYSQL_DATABASE` và `BLUEMOON_TEST_RESTORE_MYSQL_DATABASE`. Tài khoản ứng dụng dùng hai schema đầu. Đặt `BLUEMOON_TEST_RESTORE_MYSQL_USER` và `BLUEMOON_TEST_RESTORE_MYSQL_PASSWORD` cho tài khoản riêng chỉ quản lý schema đích.
 3. Từ `bluemoon-web`, chạy `python -m unittest discover -s tests -p test_backup_regression.py -v`. Bài thử tạo kho chứng từ tạm và gọi bộ lập lịch trực tiếp để B1 đến hạn ngay. Đối chiếu hai dòng `[PL-42]` trong đầu ra. Mã biên lai và thời gian thay đổi theo lượt. Thiếu cấu hình MySQL sẽ làm các bài tương ứng bị bỏ qua.

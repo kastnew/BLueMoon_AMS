@@ -167,7 +167,7 @@ Bộ kiểm thử `tests/test_bluemoon_api.py` có bốn nhóm ca tích hợp AP
 
 ## 7. Checklist triển khai theo đặc tả
 
-Nhóm 20 chọn ứng dụng Web làm sản phẩm duy nhất trong giai đoạn hiện tại. Mã use case trong checklist được đối chiếu với SRS của bản Web. Thiết kế MySQL và phân tầng được nêu trong WBS mục 2.0.4. [Tài liệu dự án](plan_and_report/report/01-tai-lieu-du-an.md) · [SRS](plan_and_report/report/02-phan-tich-yeu-cau.md) · [SDD](plan_and_report/report/03-thiet-ke.md)
+Nhóm 20 chọn ứng dụng Web làm sản phẩm duy nhất trong giai đoạn hiện tại. Mã use case trong checklist được đối chiếu với SRS của bản Web. Thiết kế MySQL và phân tầng được nêu trong WBS mục 2.0.4. Tài liệu phân tích, thiết kế và kiểm thử được nộp riêng.
 
 ### Kiến trúc và cơ sở dữ liệu
 
