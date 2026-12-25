@@ -1,5 +1,16 @@
 # Changelog · BlueMoon AMS (`bluemoon-web`)
 
+## [2.0.0] - 2026-12-25
+
+### Thêm mới
+- Tab **Gửi xe & Thu hộ (V2)**: phí gửi xe máy 70.000 đ/xe, ô tô 1.200.000 đ/xe mỗi tháng, thu hộ điện, nước, internet theo số tiền từng hộ.
+- API `GET /api/service-fees` và `POST /api/service-fees/issue`, dành cho BQT và thủ quỹ.
+- Các khoản này là hóa đơn thường, dùng chung thu tiền, chuyển khoản, đối soát, chốt sổ và báo cáo của V1. Không đổi cấu trúc cơ sở dữ liệu và dữ liệu mẫu.
+
+### Giới hạn
+- Chỉ lưu số xe của từng hộ, chưa lưu biển số.
+- Hóa đơn đã phát hành không sửa hoặc xóa được, giống V1.
+
 ## [1.0.0] - 2026-12-25 (Mốc nghiệm thu `main@c212a6d`, kèm các sửa lỗi sau mốc)
 
 ### Tính năng & Cải tiến chính (Đợt hoàn thiện 8 ngày · `PL-01`–`PL-47`)
