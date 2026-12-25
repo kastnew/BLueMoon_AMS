@@ -86,7 +86,7 @@ FAVICON_SVG = (
 
 
 async def health_check(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok", "app": "BlueMoon AMS v1.0"})
+    return JSONResponse({"status": "ok", "app": "BlueMoon AMS v2.0"})
 
 
 async def serve_favicon(_request: Request) -> Response:
@@ -109,6 +109,7 @@ routes = [
     *ticket_routes.routes,
     *billing_routes.routes,
     *report_routes.routes,
+    *service_fee_routes.routes,
     *notification_routes.routes,
     *system_routes.routes,
     Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),

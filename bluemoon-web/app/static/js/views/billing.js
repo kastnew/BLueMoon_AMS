@@ -22,6 +22,14 @@ import {
   showFormError,
   showToast,
 } from "../utils.js";
+import { renderServiceFeesTab } from "./service-fees.js";
+
+// V2: hóa đơn gửi xe lưu số xe, hóa đơn thu hộ chỉ có số tiền.
+function formatInvoiceBasis(inv) {
+  if (inv.fee_type === "GUI_XE") return [`${formatArea(inv.area)} xe`, `${formatVnd(inv.unit_price)}/xe`];
+  if (inv.fee_type === "THU_HO") return ["—", "—"];
+  return [formatArea(inv.area), formatVnd(inv.unit_price)];
+}
 
 function getLocalTodayIso() {
   const now = new Date();
@@ -115,6 +123,7 @@ export async function renderBillingView(container, { user }) {
       <button type="button" class="tab-btn" data-btab="issue">Lập kỳ &amp; Tính phí tự động</button>
       <button type="button" class="tab-btn" data-btab="closing">Chốt sổ &amp; Nhắc nợ</button>
       <button type="button" class="tab-btn" data-btab="categories">Danh mục khoản thu</button>
+      <button type="button" class="tab-btn" data-btab="services">Gửi xe &amp; Thu hộ (V2)</button>
     </div>
     <div id="billing-tab-content"></div>
   `;
@@ -136,6 +145,7 @@ export async function renderBillingView(container, { user }) {
     else if (state.tab === "issue") await renderIssueBillingTab();
     else if (state.tab === "closing") await renderClosingTab();
     else if (state.tab === "categories") await renderCategoriesTab();
+    else if (state.tab === "services") renderServiceFeesTab(tabBody, getLocalTodayIso().slice(0, 7));
   }
 
   // --- TAB 1: THU PHÍ NHANH (<= 3 BƯỚC CLICK - NFR-010, TÌM KIẾM SERVER-SIDE CHO 500-1000 HỘ - NFR-011) ---
@@ -548,8 +558,7 @@ export async function renderBillingView(container, { user }) {
             <td class="mono">${formatBillingMonth(i.billing_month)}</td>
             <td><strong>${escapeHtml(i.household_code)}</strong> (Căn ${escapeHtml(i.apartment_number)})</td>
             <td>${escapeHtml(i.fee_name)}</td>
-            <td class="num">${formatArea(i.area)}</td>
-            <td class="num">${formatVnd(i.unit_price)}</td>
+            ${formatInvoiceBasis(i).map((text) => `<td class="num">${text}</td>`).join("")}
             <td class="num">${formatVnd(i.amount)}</td>
             <td class="num">${formatVnd(i.previous_debt)}</td>
             <td class="num text-success">${formatVnd(i.paid_amount)}</td>
@@ -1339,6 +1348,8 @@ export async function renderBillingView(container, { user }) {
     let res;
     try {
       res = await apiRequest("/api/fee-categories");
+      // Khoản V2 quản lý ở tab riêng.
+      res.items = (res.items || []).filter((fc) => fc.type !== "GUI_XE" && fc.type !== "THU_HO");
     } catch (err) {
       if (err && err.status === 401) return;
       tabBody.innerHTML = `
@@ -1717,8 +1728,7 @@ async function renderResidentBillingView(container, user) {
                   <tr>
                     <td class="mono">${formatBillingMonth(i.billing_month)}</td>
                     <td class="fw-600">${escapeHtml(i.fee_name)}</td>
-                    <td class="num">${formatArea(i.area)}</td>
-                    <td class="num">${formatVnd(i.unit_price)}</td>
+                    ${formatInvoiceBasis(i).map((text) => `<td class="num">${text}</td>`).join("")}
                     <td class="num">${formatVnd(i.amount)}</td>
                     <td class="num">${formatVnd(i.previous_debt)}</td>
                     <td class="num text-success">${formatVnd(i.paid_amount)}</td>
